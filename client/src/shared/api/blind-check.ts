@@ -1,6 +1,7 @@
 // 暗标合规检查 Web API（/api/blind-check/*），按当前项目（X-Project-Id）隔离。
 import { http } from './http';
 import type {
+  BlindCheckCredentialWord,
   BlindCheckPreset,
   BlindCheckProfile,
   BlindCheckTenderSources,
@@ -37,6 +38,9 @@ export const blindCheckApi = {
   listPresets(): Promise<BlindCheckPreset[]> {
     return http.get<BlindCheckPreset[]>('/blind-check/presets').then((res) => res.data);
   },
+  credentialWords(): Promise<BlindCheckCredentialWord[]> {
+    return http.get<BlindCheckCredentialWord[]>('/blind-check/credential-words').then((res) => res.data);
+  },
   importFile(file: File): Promise<BlindCheckWebState> {
     const form = new FormData();
     form.append('file', file, file.name);
@@ -48,7 +52,7 @@ export const blindCheckApi = {
   clear(): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>('/blind-check/clear').then((res) => res.data);
   },
-  saveUiState(patch: { step?: string; presetTab?: string; resultTab?: string; fixRules?: string[]; fixAiEnabled?: boolean }): Promise<BlindCheckWebState> {
+  saveUiState(patch: { step?: string; presetTab?: string; resultTab?: string; fixRules?: string[]; fixAiEnabled?: boolean; useCredentialWords?: boolean }): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>('/blind-check/ui-state', patch).then((res) => res.data);
   },
   selectPreset(presetId: string): Promise<BlindCheckWebState> {

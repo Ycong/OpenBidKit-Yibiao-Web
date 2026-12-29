@@ -884,6 +884,12 @@ test('service: 程序修复 + AI 文字级修复完成修改、复查与逐条�
   assert.equal(fixedById.get('a1')?.edits.length, 2);
   assert.equal(fixed.fixResult.fixes?.['page.margins'], 1);
   assert.equal(fixed.fixResult.groups.length, 1);
+  assert.equal(fixed.fixResult.disposition?.items.length, 2);
+  const dispositionPath = resolveWorkspacePath(3, fixed.fixResult.dispositionPath || '');
+  const savedDisposition = JSON.parse(await fs.readFile(dispositionPath, 'utf8'));
+  assert.deepEqual(savedDisposition, fixed.fixResult.disposition);
+  assert.equal(fixed.review.review?.clauses.find((clause) => clause.id === 'c2')?.status, 'pass');
+  assert.equal(fixed.review.review?.clauses.find((clause) => clause.id === 'c3')?.status, 'pass');
   const outputPath = resolveWorkspacePath(3, fixed.fixResult.outputPath || '');
   assert.equal((await fs.stat(outputPath)).isFile(), true);
   assert.match(docText, /投标人/);

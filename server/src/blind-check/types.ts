@@ -466,6 +466,9 @@ export interface BlindCheckFixResultState {
   /** 修复范围内逐条的修复结论，以及修复后新出现的问题。 */
   items?: BlindCheckFixItem[];
   agent?: BlindCheckFixAgent | null;
+  /** AI 修复提交的完整处理结果（已另存到 dispositionPath）。 */
+  disposition?: BlindCheckDisposition | null;
+  dispositionPath?: string;
 }
 
 export interface BlindCheckTaskState {
@@ -499,6 +502,7 @@ export interface BlindCheckWorkspaceState {
   fixRules: string[];
   fixResult: BlindCheckFixResultState;
   fixTask?: BlindCheckTaskState;
+  reviewTask?: BlindCheckTaskState;
   extractionTask?: BlindCheckTaskState;
 }
 

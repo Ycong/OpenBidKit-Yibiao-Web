@@ -121,6 +121,7 @@ export async function saveAppConfig(prisma: PrismaClient, incoming: any): Promis
     api_key: activeTextProfile.api_key,
     base_url: activeTextProfile.base_url,
     model_name: activeTextProfile.model_name,
+    multimodal_enabled: activeTextProfile.multimodal_enabled,
     context_length_limit: activeTextProfile.context_length_limit,
     concurrency_limit: activeTextProfile.concurrency_limit,
     request_mode: activeTextProfile.request_mode,

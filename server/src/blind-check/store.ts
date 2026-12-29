@@ -23,8 +23,10 @@ import type {
   BlindCheckResultState,
   BlindCheckReviewState,
   BlindCheckStep,
+  BlindCheckTaskState,
   BlindCheckWorkspaceState,
 } from './types';
+import { isBlindCheckTaskActive, type BlindCheckTaskField } from './taskRegistry';
 
 const DIR_NAME = 'blind-check';
 const STATE_FILE = 'state.json';
@@ -48,6 +50,10 @@ interface PersistedState {
   review: BlindCheckReviewState | null;
   fixRules: string[];
   fixResult: BlindCheckFixResultState | null;
+  checkTask?: BlindCheckTaskState | null;
+  reviewTask?: BlindCheckTaskState | null;
+  fixTask?: BlindCheckTaskState | null;
+  extractionTask?: BlindCheckTaskState | null;
 }
 
 interface PersistedPresets {
@@ -73,6 +79,27 @@ export interface BlindCheckInput {
   profile: BlindCheckProfile;
   sensitiveWords: Array<{ text: string; source: string }>;
   signature: string;
+}
+
+export interface BlindCheckCredentialWord {
+  label: string;
+  value: string;
+}
+
+let credentialWordsResolver: ((projectId: number) => Promise<BlindCheckCredentialWord[]>) | null = null;
+
+/** 注入当前项目的资信库企业信息读取器；由路由配置，store 自身不依赖 Prisma。 */
+export function setCredentialWordsResolver(resolver: ((projectId: number) => Promise<BlindCheckCredentialWord[]>) | null): void {
+  credentialWordsResolver = resolver;
+}
+
+export async function listCredentialWords(projectId: number): Promise<BlindCheckCredentialWord[]> {
+  if (!credentialWordsResolver) return [];
+  try {
+    return await credentialWordsResolver(projectId);
+  } catch {
+    return [];
+  }
 }
 
 function now(): string {
@@ -139,6 +166,10 @@ function defaultState(): PersistedState {
     review: null,
     fixRules: [...DEFAULT_FIX_RULES],
     fixResult: null,
+    checkTask: null,
+    reviewTask: null,
+    fixTask: null,
+    extractionTask: null,
   };
 }
 
@@ -164,7 +195,43 @@ function normalizePersistedState(raw: unknown): PersistedState {
     review: source.review && typeof source.review === 'object' ? (source.review as BlindCheckReviewState) : null,
     fixRules: normalizeFixRules(source.fixRules),
     fixResult: source.fixResult && typeof source.fixResult === 'object' ? (source.fixResult as BlindCheckFixResultState) : null,
+    checkTask: normalizeTaskState(source.checkTask),
+    reviewTask: normalizeTaskState(source.reviewTask),
+    fixTask: normalizeTaskState(source.fixTask),
+    extractionTask: normalizeTaskState(source.extractionTask),
   };
+}
+
+function normalizeTaskState(raw: unknown): BlindCheckTaskState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const task = raw as Partial<BlindCheckTaskState>;
+  if (!task.task_id || !task.type || (task.status !== 'running' && task.status !== 'success' && task.status !== 'error')) return null;
+  return {
+    task_id: String(task.task_id),
+    type: String(task.type),
+    status: task.status,
+    progress: Math.max(0, Math.min(100, Number.isFinite(Number(task.progress)) ? Math.round(Number(task.progress)) : 0)),
+    logs: Array.isArray(task.logs) ? task.logs.map((item) => String(item)).slice(-200) : [],
+    started_at: String(task.started_at || ''),
+    updated_at: String(task.updated_at || task.started_at || ''),
+    ...(task.error ? { error: String(task.error) } : {}),
+    ...(task.stats && typeof task.stats === 'object' ? { stats: task.stats } : {}),
+  };
+}
+
+function taskForState(projectId: number, field: BlindCheckTaskField, task: BlindCheckTaskState | null | undefined): BlindCheckTaskState | undefined {
+  if (!task) return undefined;
+  if (task.status === 'running' && !isBlindCheckTaskActive(projectId, field)) {
+    const message = '任务已中断，请重新运行。';
+    return {
+      ...task,
+      status: 'error',
+      error: message,
+      logs: [...task.logs, message].slice(-200),
+      updated_at: new Date().toISOString(),
+    };
+  }
+  return task;
 }
 
 async function readState(projectId: number): Promise<PersistedState> {
@@ -205,13 +272,15 @@ async function resolvePreset(projectId: number, presetId: string): Promise<Blind
   return custom || findBuiltinPreset(DEFAULT_PRESET_ID)!;
 }
 
-function sensitiveWordsFor(profile: BlindCheckProfile, useCredentialWords: boolean, credentialWords: string[] = []): Array<{ text: string; source: string }> {
+async function sensitiveWordsFor(profile: BlindCheckProfile, useCredentialWords: boolean, projectId: number): Promise<Array<{ text: string; source: string }>> {
   const result: Array<{ text: string; source: string }> = [];
   for (const text of profile.privacy.keywords || []) {
     if (String(text || '').trim()) result.push({ text: String(text).trim(), source: 'custom' });
   }
   if (useCredentialWords) {
-    for (const text of credentialWords) {
+    const credentialWords = await listCredentialWords(projectId);
+    for (const item of credentialWords) {
+      const text = item.value;
       if (String(text || '').trim()) result.push({ text: String(text).trim(), source: 'credential' });
     }
   }
@@ -238,7 +307,7 @@ export async function prepareInput(projectId: number): Promise<BlindCheckInput> 
   const paths = createWorkspacePaths(projectId);
   const sourcePath = paths.resolve(state.sourcePath);
   const fileName = state.file.fileName;
-  const sensitiveWords = sensitiveWordsFor(preset.profile, state.useCredentialWords);
+  const sensitiveWords = await sensitiveWordsFor(preset.profile, state.useCredentialWords, projectId);
   const signature = signatureFor(state.contentHash, preset, sensitiveWords);
   if (!signature) throw new Error('待检文件缺少内容签名，请重新选择文件');
   return {
@@ -259,13 +328,13 @@ export async function currentSignature(projectId: number): Promise<string | null
   const state = await readState(projectId);
   if (!state.contentHash) return null;
   const preset = await resolvePreset(projectId, state.presetId);
-  const sensitiveWords = sensitiveWordsFor(preset.profile, state.useCredentialWords);
+  const sensitiveWords = await sensitiveWordsFor(preset.profile, state.useCredentialWords, projectId);
   return signatureFor(state.contentHash, preset, sensitiveWords);
 }
 
 async function stateToWorkspace(projectId: number, state: PersistedState): Promise<BlindCheckWebState> {
   const preset = await resolvePreset(projectId, state.presetId);
-  const sensitiveWords = sensitiveWordsFor(preset.profile, state.useCredentialWords);
+  const sensitiveWords = await sensitiveWordsFor(preset.profile, state.useCredentialWords, projectId);
   const currentSignature = signatureFor(state.contentHash, preset, sensitiveWords);
   const result = state.result || { status: 'idle', groups: [] };
   const fixResult = state.fixResult || { status: 'idle', groups: [] };
@@ -291,11 +360,12 @@ async function stateToWorkspace(projectId: number, state: PersistedState): Promi
     result,
     review,
     issues,
-    checkTask: undefined,
+    checkTask: taskForState(projectId, 'checkTask', state.checkTask),
     fixRules: state.fixRules,
     fixResult,
-    fixTask: undefined,
-    extractionTask: undefined,
+    fixTask: taskForState(projectId, 'fixTask', state.fixTask),
+    reviewTask: taskForState(projectId, 'reviewTask', state.reviewTask),
+    extractionTask: taskForState(projectId, 'extractionTask', state.extractionTask),
     currentSignature,
     resultStale,
     fixStale,
@@ -317,8 +387,16 @@ export async function saveUiState(
   if (patch.resultTab !== undefined) state.resultTab = pick(patch.resultTab, RESULT_TABS, state.resultTab);
   if (patch.fixRules !== undefined) state.fixRules = normalizeFixRules(patch.fixRules);
   if (patch.fixAiEnabled !== undefined) state.fixAiEnabled = patch.fixAiEnabled === true;
+  if (patch.useCredentialWords !== undefined) state.useCredentialWords = patch.useCredentialWords === true;
   await writeState(projectId, state);
   return loadState(projectId);
+}
+
+/** 持久化某类暗标任务的进度快照；由 taskProgress 调用。 */
+export async function saveBlindCheckTask(projectId: number, field: BlindCheckTaskField, task: BlindCheckTaskState): Promise<void> {
+  const state = await readState(projectId);
+  state[field] = task;
+  await writeState(projectId, state);
 }
 
 async function removeDirectoryContents(dir: string): Promise<void> {
@@ -353,6 +431,9 @@ export async function importFile(projectId: number, fileName: string, buffer: Bu
   state.result = null;
   state.review = null;
   state.fixResult = null;
+  state.checkTask = null;
+  state.reviewTask = null;
+  state.fixTask = null;
   await writeState(projectId, state);
   return loadState(projectId);
 }
@@ -368,6 +449,9 @@ export async function removeFile(projectId: number): Promise<BlindCheckWebState>
   state.result = null;
   state.review = null;
   state.fixResult = null;
+  state.checkTask = null;
+  state.reviewTask = null;
+  state.fixTask = null;
   await writeState(projectId, state);
   return loadState(projectId);
 }
@@ -384,6 +468,10 @@ export async function clearBlindCheck(projectId: number): Promise<BlindCheckWebS
   state.result = null;
   state.review = null;
   state.fixResult = null;
+  state.checkTask = null;
+  state.reviewTask = null;
+  state.fixTask = null;
+  state.extractionTask = null;
   await writeState(projectId, state);
   return loadState(projectId);
 }

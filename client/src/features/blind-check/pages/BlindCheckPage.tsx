@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { useProject } from '../../../app/ProjectContext';
 import { useToast } from '../../../shared/ui';
 import { blindCheckApi, type BlindCheckWebState } from '../../../shared/api/blind-check';
+import { sseManager } from '../../../shared/api/sse';
 import { formatFileSize } from '../format';
 import { fixGroups } from '../fixItems';
 import {
@@ -20,6 +21,7 @@ import {
 import type {
   BlindCheckCategory,
   BlindCheckClause,
+  BlindCheckCredentialWord,
   BlindCheckFixItem,
   BlindCheckFindingGroup,
   BlindCheckIssue,
@@ -30,6 +32,7 @@ import type {
   BlindCheckResultTab,
   BlindCheckSeverity,
   BlindCheckStep,
+  BlindCheckTaskState,
   BlindCheckTenderSources,
 } from '../types';
 
@@ -84,10 +87,65 @@ const EMPTY_STATE: BlindCheckWebState = {
   fixedDocumentAvailable: false,
 };
 
+type BlindCheckTaskField = 'checkTask' | 'reviewTask' | 'fixTask' | 'extractionTask';
+
+const TASK_ITEMS: Array<{ field: BlindCheckTaskField; label: string; busy: 'check' | 'review' | 'fix' | 'extract' }> = [
+  { field: 'checkTask', label: '程序检查', busy: 'check' },
+  { field: 'reviewTask', label: 'AI 复核', busy: 'review' },
+  { field: 'fixTask', label: '自动修复', busy: 'fix' },
+  { field: 'extractionTask', label: 'AI 预设提取', busy: 'extract' },
+];
+
 function errorMessage(error: unknown, fallback: string): string {
   const data = (error as { response?: { data?: { error?: unknown } } } | null)?.response?.data;
   return String(data?.error || (error instanceof Error ? error.message : '')) || fallback;
 }
+
+function TaskProgressPanel({ state }: { state: BlindCheckWebState }) {
+  const items = TASK_ITEMS
+    .map((item) => ({ ...item, task: state[item.field] }))
+    .filter((item): item is (typeof TASK_ITEMS)[number] & { task: BlindCheckTaskState } => Boolean(item.task));
+  if (!items.length) return null;
+  const statusLabel = (task: BlindCheckTaskState) => (task.status === 'running' ? '运行中' : task.status === 'success' ? '已完成' : '失败');
+  const ordered = [...items].sort((left, right) => (left.task.status === 'running' ? 0 : 1) - (right.task.status === 'running' ? 0 : 1));
+  return (
+    <section className="blind-check-task-panel" aria-live="polite">
+      <div className="blind-check-task-panel-head">
+        <span className="section-kicker">任务进度</span>
+        <small>展示最近一次任务日志；页面刷新后会从服务器恢复。</small>
+      </div>
+      <div className="blind-check-task-list">
+        {ordered.map((item) => {
+          const task = item.task;
+          return (
+            <details
+              key={item.field}
+              className={`blind-check-task is-${task.status}`}
+              open={task.status === 'running' ? true : undefined}
+            >
+              <summary>
+                <strong>{item.label}</strong>
+                <span className={`blind-check-task-status is-${task.status}`}>{statusLabel(task)}</span>
+                <span className="blind-check-task-percent">{task.progress}%</span>
+              </summary>
+              <div className="blind-check-task-progress" aria-hidden="true">
+                <span style={{ width: `${Math.max(0, Math.min(100, task.progress))}%` }} />
+              </div>
+              <div className="blind-check-task-time">
+                开始 {task.started_at ? new Date(task.started_at).toLocaleString('zh-CN', { hour12: false }) : '-'}
+                {task.error ? ` · ${task.error}` : ''}
+              </div>
+              <div className="blind-check-task-logs">
+                {task.logs.length ? task.logs.map((log, index) => <div key={`${index}-${log}`}>{log}</div>) : <div>暂无日志</div>}
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 
 function formatDuration(milliseconds: number): string {
   if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '-';
@@ -606,7 +664,7 @@ export default function BlindCheckPage() {
   const [state, setState] = useState<BlindCheckWebState>(EMPTY_STATE);
   const [presets, setPresets] = useState<BlindCheckPreset[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'upload' | 'check' | 'review' | 'fix' | 'download' | 'preset' | 'name' | 'extract' | null>(null);
+  const [localBusy, setLocalBusy] = useState<'upload' | 'check' | 'review' | 'fix' | 'download' | 'preset' | 'name' | 'extract' | 'credential' | null>(null);
   const [presetTab, setPresetTab] = useState<BlindCheckPresetTab>('page');
   const [resultTab, setResultTab] = useState<BlindCheckResultTab>('all');
   const [step, setStep] = useState<BlindCheckStep>('upload');
@@ -614,8 +672,11 @@ export default function BlindCheckPage() {
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
   const [tenderSources, setTenderSources] = useState<BlindCheckTenderSources | null>(null);
   const [tenderSourcesLoading, setTenderSourcesLoading] = useState(false);
+  const [credentialWords, setCredentialWords] = useState<BlindCheckCredentialWord[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tenderFileInputRef = useRef<HTMLInputElement | null>(null);
+  const runningTask = TASK_ITEMS.find((item) => state[item.field]?.status === 'running');
+  const busy = localBusy ?? runningTask?.busy ?? null;
 
   const activePreset = presets.find((preset) => preset.id === state.presetId) || presets[0];
   const editable = Boolean(activePreset && !activePreset.builtin);
@@ -637,9 +698,14 @@ export default function BlindCheckPage() {
     }
     setLoading(true);
     try {
-      const [nextState, list] = await Promise.all([blindCheckApi.loadState(), blindCheckApi.listPresets()]);
+      const [nextState, list, words] = await Promise.all([
+        blindCheckApi.loadState(),
+        blindCheckApi.listPresets(),
+        blindCheckApi.credentialWords(),
+      ]);
       applyState(nextState);
       setPresets(list);
+      setCredentialWords(words);
       const preset = list.find((item) => item.id === nextState.presetId) || list[0];
       setPresetNameDraft(preset?.name || '');
     } catch (error) {
@@ -653,6 +719,19 @@ export default function BlindCheckPage() {
     if (!resolved) return;
     void reload();
   }, [reload, resolved]);
+
+  useEffect(() => {
+    if (activeProjectId == null) return;
+    const unsubscribe = sseManager.subscribe('blind-check', (payload) => {
+      const event = payload as { field?: BlindCheckTaskField; task?: BlindCheckTaskState };
+      if (!event?.field || !event.task || !TASK_ITEMS.some((item) => item.field === event.field)) return;
+      setState((current) => ({ ...current, [event.field!]: event.task }));
+      if (event.task.status !== 'running') {
+        void blindCheckApi.loadState().then((next) => setState(next)).catch(() => undefined);
+      }
+    });
+    return unsubscribe;
+  }, [activeProjectId]);
 
   useEffect(() => {
     if (activePreset) setPresetNameDraft(activePreset.name);
@@ -684,7 +763,7 @@ export default function BlindCheckPage() {
 
   const handleFileChosen = async (file: File | null) => {
     if (!file) return;
-    setBusy('upload');
+    setLocalBusy('upload');
     try {
       const next = await blindCheckApi.importFile(file);
       applyState(next);
@@ -692,49 +771,49 @@ export default function BlindCheckPage() {
     } catch (error) {
       showToast(errorMessage(error, '选择待检文档失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   const removeFile = async () => {
-    setBusy('upload');
+    setLocalBusy('upload');
     try {
       applyState(await blindCheckApi.removeFile());
       showToast('已移除待检文档', 'success');
     } catch (error) {
       showToast(errorMessage(error, '移除待检文档失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
   const resetAll = async () => {
-    setBusy('upload');
+    setLocalBusy('upload');
     try {
       applyState(await blindCheckApi.clear());
       showToast('已重置暗标检查', 'success');
     } catch (error) {
       showToast(errorMessage(error, '重置暗标检查失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
   const selectPreset = async (presetId: string) => {
-    setBusy('preset');
+    setLocalBusy('preset');
     try {
       applyState(await blindCheckApi.selectPreset(presetId));
     } catch (error) {
       showToast(errorMessage(error, '选择预设失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
   const copyPreset = async () => {
     if (!activePreset) return;
-    setBusy('preset');
+    setLocalBusy('preset');
     try {
       const { preset, state: next } = await blindCheckApi.createPreset({ basePresetId: activePreset.id });
       const list = await blindCheckApi.listPresets();
@@ -745,7 +824,20 @@ export default function BlindCheckPage() {
     } catch (error) {
       showToast(errorMessage(error, '创建预设失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
+    }
+  };
+
+  const toggleCredentialWords = async (enabled: boolean) => {
+    setLocalBusy('credential');
+    try {
+      applyState(await blindCheckApi.saveUiState({ useCredentialWords: enabled }));
+      setCredentialWords(await blindCheckApi.credentialWords());
+      showToast('已保存资信库设置', 'success');
+    } catch (error) {
+      showToast(errorMessage(error, '保存资信库设置失败'), 'error');
+    } finally {
+      setLocalBusy(null);
     }
   };
 
@@ -772,7 +864,7 @@ export default function BlindCheckPage() {
     if (busy !== null) return;
     if (source === 'file' && !file) return;
     setSourceDialogOpen(false);
-    setBusy('extract');
+    setLocalBusy('extract');
     try {
       const result = source === 'file' && file
         ? await blindCheckApi.extractPresetFile(file)
@@ -797,7 +889,7 @@ export default function BlindCheckPage() {
     } catch (error) {
       showToast(errorMessage(error, '从招标文件提取格式要求失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
       if (tenderFileInputRef.current) tenderFileInputRef.current.value = '';
     }
   };
@@ -811,7 +903,7 @@ export default function BlindCheckPage() {
     if (!editable || !activePreset) return;
     const name = presetNameDraft.trim();
     if (!name || name === activePreset.name) return;
-    setBusy('name');
+    setLocalBusy('name');
     try {
       const next = await blindCheckApi.updatePreset(activePreset.id, { name });
       setPresets(await blindCheckApi.listPresets());
@@ -820,14 +912,14 @@ export default function BlindCheckPage() {
       showToast(errorMessage(error, '保存预设名称失败'), 'error');
       setPresetNameDraft(activePreset.name);
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
   const deletePreset = async () => {
     if (!editable || !activePreset) return;
     if (!window.confirm(`删除预设「${activePreset.name}」？`)) return;
-    setBusy('preset');
+    setLocalBusy('preset');
     try {
       const next = await blindCheckApi.deletePreset(activePreset.id);
       setPresets(await blindCheckApi.listPresets());
@@ -836,7 +928,7 @@ export default function BlindCheckPage() {
     } catch (error) {
       showToast(errorMessage(error, '删除预设失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
@@ -844,7 +936,7 @@ export default function BlindCheckPage() {
     if (!editable || !activePreset) return;
     const profile = writeProfileValue(activePreset.profile, field.path, value);
     setPresets((current) => current.map((preset) => (preset.id === activePreset.id ? { ...preset, profile } : preset)));
-    setBusy('preset');
+    setLocalBusy('preset');
     try {
       const next = await blindCheckApi.updatePreset(activePreset.id, { profile });
       setState(next);
@@ -852,13 +944,13 @@ export default function BlindCheckPage() {
       showToast(errorMessage(error, '保存预设失败'), 'error');
       await reload();
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
   const runCheck = async () => {
     if (!state.file) return;
-    setBusy('check');
+    setLocalBusy('check');
     try {
       const next = await blindCheckApi.runCheck();
       applyState(next);
@@ -873,12 +965,12 @@ export default function BlindCheckPage() {
     } catch (error) {
       showToast(errorMessage(error, '启动暗标检查失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
   const runReview = async () => {
-    setBusy('review');
+    setLocalBusy('review');
     try {
       const next = await blindCheckApi.runReview();
       applyState(next);
@@ -889,7 +981,7 @@ export default function BlindCheckPage() {
     } catch (error) {
       showToast(errorMessage(error, 'AI 复核失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
@@ -917,7 +1009,7 @@ export default function BlindCheckPage() {
   const runFix = async () => {
     const ai = state.fixAiEnabled && reviewReady;
     if (!state.file || (state.fixRules.length === 0 && !ai)) return;
-    setBusy('fix');
+    setLocalBusy('fix');
     try {
       const next = await blindCheckApi.runFix({ fixRules: state.fixRules, ai });
       applyState(next);
@@ -929,12 +1021,12 @@ export default function BlindCheckPage() {
     } catch (error) {
       showToast(errorMessage(error, '启动暗标自动修复失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
   const downloadFixed = async () => {
-    setBusy('download');
+    setLocalBusy('download');
     try {
       const { blob, fileName } = await blindCheckApi.downloadFixedDocument();
       const url = URL.createObjectURL(blob);
@@ -949,7 +1041,7 @@ export default function BlindCheckPage() {
     } catch (error) {
       showToast(errorMessage(error, '下载修复副本失败'), 'error');
     } finally {
-      setBusy(null);
+      setLocalBusy(null);
     }
   };
 
@@ -1020,6 +1112,8 @@ export default function BlindCheckPage() {
       </nav>
 
       {loading ? <div className="blind-check-empty">正在读取暗标检查状态…</div> : null}
+
+      <TaskProgressPanel state={state} />
 
       {step === 'upload' && !loading && (
         <section className="blind-check-panel">
@@ -1133,6 +1227,39 @@ export default function BlindCheckPage() {
             <ExtractionNotice source={activePreset.source} profile={activePreset.profile} />
           ) : (
             <div className="blind-check-preset-sections">
+              {shownPresetTab === 'privacy' && activePreset && (
+                <section className="blind-check-preset-section">
+                  <div className="blind-check-preset-section-head">
+                    <strong>资信库企业信息</strong>
+                  </div>
+                  <div className="blind-check-credential-row">
+                    <div>
+                      <strong>使用资信库企业信息</strong>
+                      <small>{credentialWords.length ? `将检查 ${credentialWords.length} 项信息` : '资信库尚未填写企业信息'}</small>
+                    </div>
+                    <label className="blind-check-switch">
+                      <input
+                        type="checkbox"
+                        checked={state.useCredentialWords}
+                        disabled={busy !== null}
+                        onChange={(event) => void toggleCredentialWords(event.target.checked)}
+                        aria-label="使用资信库企业信息"
+                      />
+                      <span>{state.useCredentialWords ? '开启' : '关闭'}</span>
+                    </label>
+                  </div>
+                  {state.useCredentialWords && credentialWords.length > 0 && (
+                    <div className="blind-check-word-chips">
+                      {credentialWords.map((word) => (
+                        <span key={`${word.label}-${word.value}`} title={word.label}>
+                          <em>{word.label}</em>
+                          {word.value}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
               {(presetSections[shownPresetTab] || []).map((section) => (
                 <section className="blind-check-preset-section" key={section.title}>
                   <div className="blind-check-preset-section-head">

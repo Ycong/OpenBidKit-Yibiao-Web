@@ -139,6 +139,8 @@ export interface TechnicalPlanState {
   contentIllustrationPlan?: unknown;
   contentGenerationRuntime?: unknown;
   outlineData: OutlineData | null;
+  darkBidMode?: 'bright' | 'dark' | null;
+  darkBidSourceHash?: string | null;
 }
 
 // 桌面 initialState（technicalPlanStore.cjs:21-52）
@@ -165,7 +167,33 @@ const INITIAL_STATE = {
   contentGenerationSections: {},
   contentGenerationPlans: {},
   outlineData: null,
+  darkBidMode: null,
+  darkBidSourceHash: null,
 };
+
+const DARK_BID_FILE = 'technical-plan/dark-bid.json';
+
+async function readDarkBidDetection(projectId: number, tenderHash: string | null): Promise<{ darkBidMode: 'bright' | 'dark' | null; darkBidSourceHash: string | null }> {
+  try {
+    const raw = JSON.parse(await fs.readFile(createWorkspacePaths(projectId).resolve(DARK_BID_FILE), 'utf8')) as { mode?: unknown; sourceHash?: unknown };
+    const mode = raw.mode === 'dark' || raw.mode === 'bright' ? raw.mode : null;
+    const sourceHash = typeof raw.sourceHash === 'string' && raw.sourceHash ? raw.sourceHash : null;
+    return {
+      darkBidMode: sourceHash && tenderHash && sourceHash === tenderHash ? mode : null,
+      darkBidSourceHash: sourceHash,
+    };
+  } catch {
+    return { darkBidMode: null, darkBidSourceHash: null };
+  }
+}
+
+async function saveDarkBidDetection(projectId: number, darkBidMode: unknown, darkBidSourceHash: unknown): Promise<void> {
+  const mode = darkBidMode === 'dark' || darkBidMode === 'bright' ? darkBidMode : null;
+  const sourceHash = mode && darkBidSourceHash ? String(darkBidSourceHash) : null;
+  const filePath = createWorkspacePaths(projectId).resolve(DARK_BID_FILE);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, JSON.stringify({ mode, sourceHash }, null, 2), 'utf8');
+}
 
 // 招标解析任务规范集（移植自 bidAnalysisTask.cjs 的 tasks 数组，仅取 id/label/required）。
 // 用于 bid_items 的 label 兜底、sort_order、以及 mode↔selectedTaskIds 归一化。
@@ -789,6 +817,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
   // ---- 完整状态装配（technicalPlanStore.cjs:1386-1457，跳过 markdown FS 读取） ----
   async function loadTechnicalPlan(projectId: number): Promise<TechnicalPlanState> {
     const meta = await ensureMetaRow(projectId);
+    const darkBid = await readDarkBidDetection(projectId, meta.tenderMarkdownHash || null);
     const outlineMode: OutlineMode = isValidOutlineMode(meta.outlineMode) ? meta.outlineMode : 'aligned';
     const bidAnalysisMode = isValidBidMode(meta.bidAnalysisMode) ? meta.bidAnalysisMode : 'key';
     const bidAnalysisSelectedTaskIds = getBidAnalysisTaskIdsForConfig(bidAnalysisMode, readJson(meta.bidAnalysisSelectedTaskIdsJson, []), outlineMode);
@@ -859,6 +888,8 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       contentGenerationSections: await loadContentSections(projectId, outlineData),
       contentGenerationPlans: await loadContentPlans(projectId),
       outlineData,
+      darkBidMode: darkBid.darkBidMode,
+      darkBidSourceHash: darkBid.darkBidSourceHash,
     };
   }
 
@@ -1358,6 +1389,9 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
   }
 
   async function updateTechnicalPlan(projectId: number, partial: Record<string, unknown>): Promise<TechnicalPlanState> {
+    if (hasOwn(partial, 'darkBidMode') || hasOwn(partial, 'darkBidSourceHash')) {
+      await saveDarkBidDetection(projectId, partial.darkBidMode, partial.darkBidSourceHash);
+    }
     await prisma.$transaction(async (tx) => {
       await applyPartial(projectId, partial || {}, tx);
     });
@@ -1579,6 +1613,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       fs.rm(paths.technicalPlanTenderOriginalMarkdownPath, { force: true }).catch(() => undefined),
       fs.rm(paths.technicalPlanOriginalPlanMarkdownPath, { force: true }).catch(() => undefined),
       fs.rm(paths.technicalPlanTenderFilesDir, { recursive: true, force: true }).catch(() => undefined),
+      fs.rm(paths.resolve(DARK_BID_FILE), { force: true }).catch(() => undefined),
     ]);
     return { success: true, message: '技术方案缓存已清空', state: await loadTechnicalPlan(projectId) };
   }

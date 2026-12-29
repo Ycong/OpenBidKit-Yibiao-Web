@@ -161,6 +161,11 @@ export interface BlindCheckExtractedField {
   issue?: string;
 }
 
+export interface BlindCheckCredentialWord {
+  label: string;
+  value: string;
+}
+
 /** 一条疑似漏提的要求：主题、招标文件原句、可设置的字段路径。 */
 export interface BlindCheckOmission {
   topic: string;
@@ -350,6 +355,25 @@ export interface BlindCheckFixAgent {
   edits?: BlindCheckFixEdit[];
 }
 
+export interface BlindCheckDispositionItem {
+  id: string;
+  action: 'fixed' | 'manual';
+  reason: string;
+  suggestion: string;
+}
+
+export interface BlindCheckDispositionClause {
+  id: string;
+  status: BlindCheckClauseStatus;
+  explanation: string;
+}
+
+export interface BlindCheckDisposition {
+  summary: string;
+  items: BlindCheckDispositionItem[];
+  clauses: BlindCheckDispositionClause[];
+}
+
 export interface BlindCheckSummary {
   high: number;
   medium: number;
@@ -415,6 +439,8 @@ export interface BlindCheckFixResultState {
   /** 修复范围内逐条的修复结论，以及修复后新出现的问题。 */
   items?: BlindCheckFixItem[];
   agent?: BlindCheckFixAgent | null;
+  disposition?: BlindCheckDisposition | null;
+  dispositionPath?: string;
 }
 
 export interface BlindCheckTaskState {
@@ -448,6 +474,7 @@ export interface BlindCheckWorkspaceState {
   fixRules: string[];
   fixResult: BlindCheckFixResultState;
   fixTask?: BlindCheckTaskState;
+  reviewTask?: BlindCheckTaskState;
   extractionTask?: BlindCheckTaskState;
 }
 

@@ -19,6 +19,7 @@ interface BidAnalysisPageProps {
   tasks: BidAnalysisTasks;
   task?: BackgroundTaskState;
   progress: number;
+  darkBidMode?: 'bright' | 'dark' | null;
   hasGeneratedOutline: boolean;
   onProgressChange: (progress: number) => void;
   onConfigSaved: (state: TechnicalPlanState) => void;
@@ -185,6 +186,7 @@ function BidAnalysisPage({
   tasks,
   task,
   progress,
+  darkBidMode,
   hasGeneratedOutline,
   onProgressChange,
   onConfigSaved,
@@ -616,6 +618,11 @@ function BidAnalysisPage({
           <strong>招标文件解析</strong>
           <p>并发解析招标文件，全部选中解析项结束后进入目录生成。</p>
         </div>
+        {darkBidMode && (
+          <span className={`bid-analysis-dark-badge is-${darkBidMode}`} title="AI 根据当前投标范围招标文件识别">
+            {darkBidMode === 'dark' ? '暗标' : '明标'}
+          </span>
+        )}
         <div className="bid-analysis-config-chip" title="当前解析配置">
           <span>{configLabel}</span>
           <small>{selectedTasks.length} 项</small>

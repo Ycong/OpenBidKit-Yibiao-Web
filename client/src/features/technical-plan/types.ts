@@ -298,4 +298,6 @@ export interface TechnicalPlanState {
   contentIllustrationPlan?: ContentIllustrationPlanState;
   contentGenerationRuntime?: ContentGenerationRuntimeState;
   outlineData: OutlineData | null;
+  darkBidMode?: 'bright' | 'dark' | null;
+  darkBidSourceHash?: string | null;
 }

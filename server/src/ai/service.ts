@@ -32,6 +32,7 @@ import {
   resolveAiLogTitle,
   writeAiLog,
 } from './log';
+import { prepareMultimodalMessages } from './imageInput';
 
 // 单次 AI 请求（建连 + 读完响应/SSE 流）的总超时。桌面版为 600s，Web 端收紧为 300s：
 // 实测规划 ~15s、图解源码 ~114s、HTML 配图每轮 ~60s、生图 ~30s，300s 仍有 2.5 倍以上余量。
@@ -628,11 +629,15 @@ async function chatWithConfig(app: any, config: any, request: any): Promise<stri
   if (!config.api_key) throw new Error('请先在设置中配置文本模型 API Key');
   if (!config.model_name) throw new Error('请先在设置中配置文本模型名称');
   requireBaseUrl(config.base_url, '请先在设置中配置文本模型 Base URL');
+  const preparedRequest = {
+    ...request,
+    messages: await prepareMultimodalMessages(config, request?.messages),
+  };
 
   const requestId = createAiRequestId();
   const logTitle = resolveAiLogTitle(request, '文本请求');
   const requestMode = normalizeTextRequestMode(config);
-  let requestBody = createChatRequestBody(config, request, { stream: requestMode === 'stream' });
+  let requestBody = createChatRequestBody(config, preparedRequest, { stream: requestMode === 'stream' });
   let responseData: any = null;
   let errorMessage = '';
   let analyticsTracked = false;
@@ -648,7 +653,7 @@ async function chatWithConfig(app: any, config: any, request: any): Promise<stri
         return await requestTextAi(app, config, requestBody, { signal, requestMode });
       } catch (error: any) {
         if (!request.response_format || !error.responseFormatUnsupported) throw error;
-        requestBody = createChatRequestBody(config, request, { omitResponseFormat: true, stream: requestMode === 'stream' });
+        requestBody = createChatRequestBody(config, preparedRequest, { omitResponseFormat: true, stream: requestMode === 'stream' });
         return requestTextAi(app, config, requestBody, { signal, requestMode });
       }
     }, timeoutMs));
@@ -744,6 +749,7 @@ export function parseOrRepairJsonResponseWithConfigForTest(app: any, config: any
 }
 
 async function collectJsonResponseWithConfig(app: any, config: any, request: any, chat = chatWithConfig): Promise<any> {
+  const preparedMessages = await prepareMultimodalMessages(config, request?.messages);
   const maxRetries = request.max_retries ?? 2;
   const totalAttempts = maxRetries + 1;
   const temperature = request.temperature ?? 0.7;
@@ -761,7 +767,7 @@ async function collectJsonResponseWithConfig(app: any, config: any, request: any
     let content: any;
     try {
       content = await chat(app, config, {
-        messages: request.messages, temperature, response_format: responseFormat,
+        messages: preparedMessages, temperature, response_format: responseFormat,
         timeout_ms: request.timeout_ms, timeout_message: request.timeout_message, logTitle,
       });
     } catch (requestError: any) {

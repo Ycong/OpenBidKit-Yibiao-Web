@@ -11,7 +11,7 @@ import { TOKEN_KEY, getActiveProjectId } from './http';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
-export type SseChannel = 'tasks' | 'kb-document' | 'ai-http-error' | 'export-progress' | 'agent-question';
+export type SseChannel = 'tasks' | 'kb-document' | 'ai-http-error' | 'export-progress' | 'agent-question' | 'blind-check';
 type Listener = (data: unknown) => void;
 
 // 401 时抛出以让 fetch-event-source 停止重连（默认它会无限退避重试）。

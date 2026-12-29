@@ -31,6 +31,8 @@ const initialState: TechnicalPlanState = {
   contentGenerationPlans: {},
   contentGenerationRuntime: undefined,
   outlineData: null,
+  darkBidMode: null,
+  darkBidSourceHash: null,
 };
 
 export function useTechnicalPlanWorkflow() {

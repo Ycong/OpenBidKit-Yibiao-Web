@@ -1,11 +1,12 @@
 // 暗标 AI 修复的 Agent 编排（移植自桌面 blindCheckAgent.cjs 的修复阶段）。
 // Web 每次修复新建 Agent 会话，不续接检查阶段的会话；检查、复核材料都写入新会话文件。
-// 工具仅暴露文字级修改与复查；图片画面（inspect-image）仍未接入，相关图片问题由 Agent 留给人工。
+// 工具提供文字级修改、复查与图片画面查看；图片画面内容仍无法文字级修改，由 Agent 留给人工。
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { AgentService, AgentRunTaskPayload } from '../agent/types';
 import type { OpenXmlHelperService } from '../openxml/service';
 import { mapReport, type MappedBlindCheckReport } from './report';
+import { createInspectImageTool, type BlindCheckImageChatRequest } from './imageInspect';
 import {
   buildOpenItems,
   DISPOSITION_OUTPUT_FILE,
@@ -54,6 +55,9 @@ export interface FixAgentInput {
   fixRules: string[];
   fixableRules: Set<string>;
   fixedDump: FixAgentDump;
+  /** 修复副本 docx 的绝对路径，供 inspect-image 读取图片画面。 */
+  fixedDocxPath?: string;
+  inspectImageChat?: (request: BlindCheckImageChatRequest) => Promise<string>;
   reviewImages?: BlindCheckDumpImage[];
   tenderText?: string;
   openXml: Pick<OpenXmlHelperService, 'blindCheckEdit' | 'blindCheckInspect'>;
@@ -90,7 +94,7 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-export function buildFixPrompt(input: { hasTender: boolean }): string {
+export function buildFixPrompt(input: { hasTender: boolean; canInspectImages?: boolean }): string {
   return `程序已按用户勾选的修复项完成自动修复，修复副本就是现在要修改的文档。请接着处理剩下的问题：能用文字级修改解决的直接修改，不能修改的写明原因和人工处理方法。
 
 本阶段的材料（当前工作目录）：
@@ -109,7 +113,9 @@ ${input.hasTender ? `- ${TENDER_FILE}：招标文件正文，可用于确认条�
   同一批修改都按提交时的段落编号定位。修改后程序会校验文档结构，并更新 ${FIXED_DUMP_FILE}；删段后编号会变，后续修改以更新后的文件为准。
 - recheck：用同一份格式预设重新检查修复副本，写出 ${RECHECK_FILE}，并列出修改后新出现的问题。
 - 通用 read/write/bash 只能用于读取材料或写结果文件，不能直接修改修复副本里的 Word 文档；修改文档必须使用 apply-edits。
-- 本次无法查看图片画面（没有 inspect-image）。图片替代文字可以用 clear_image_alt 清除；图片画面里的文字、徽标或印章无法文字级修改，请留给人工并在处理结果中说明。不要修改其他材料文件，不要调用 ask-user。
+${input.canInspectImages
+    ? '- inspect-image：需要确认图片画面里的文字、徽标、印章或是否彩色时使用，参数 image 为图片编号（img 编号）。图片画面里的内容无法用 apply-edits 文字级修改，确认后请留给人工并在处理结果中说明。'
+    : '- 本次无法查看图片画面（没有 inspect-image）。图片替代文字可以用 clear_image_alt 清除；图片画面里的文字、徽标或印章无法文字级修改，请留给人工并在处理结果中说明。不要修改其他材料文件，不要调用 ask-user。'}
 
 修改原则：
 - 只改有问题的字词：删除或替换可识别身份的名称和以往工程名称，把写错的工程名称改为本次招标的工程名称或“本工程”，删除不应出现的整段文字，清除带身份信息的图片替代文字。
@@ -177,7 +183,15 @@ export async function runBlindCheckFixAgent(input: FixAgentInput): Promise<FixAg
     heading_fallback: input.headingFallback,
   })).report);
 
+  const canInspectImages = Boolean(input.inspectImageChat && input.fixedDocxPath && (dump.images || []).length);
   const create_tools: AgentRunTaskPayload['create_tools'] = ({ Type, workspaceDir }) => [
+    ...(canInspectImages ? [createInspectImageTool({
+      Type,
+      workspaceDir,
+      docxPath: () => input.fixedDocxPath as string,
+      images: () => dump.images || [],
+      chat: input.inspectImageChat as (request: BlindCheckImageChatRequest) => Promise<string>,
+    })] : []),
     {
       name: 'apply-edits',
       label: '修改修复副本',
@@ -270,7 +284,7 @@ export async function runBlindCheckFixAgent(input: FixAgentInput): Promise<FixAg
   try {
     const taskResult = await agentService.runTask({
       title: '暗标 AI 修复',
-      prompt: buildFixPrompt({ hasTender: Boolean(input.tenderText) }),
+      prompt: buildFixPrompt({ hasTender: Boolean(input.tenderText), canInspectImages }),
       files: materials,
       output_file: DISPOSITION_OUTPUT_FILE,
       timeout_ms: AGENT_TIMEOUT_MS,

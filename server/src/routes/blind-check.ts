@@ -13,12 +13,14 @@ import {
   createPreset,
   deletePreset,
   importFile,
+  listCredentialWords,
   listPresets,
   loadState,
   readTechnicalPlanTender,
   removeFile,
   saveUiState,
   selectPreset,
+  setCredentialWordsResolver,
   updatePreset,
 } from '../blind-check/store';
 import { readFixedDocument, runBlindCheckAiReview, runBlindCheckFix, runBlindCheckInspection } from '../blind-check/service';
@@ -32,25 +34,64 @@ function bad(reply: FastifyReply, error: unknown, fallback: string, code = 400):
   return reply.code(code).send({ error: errorMessage(error, fallback) });
 }
 
+const COMPANY_SUFFIXES = ['股份有限公司', '有限责任公司', '集团有限公司', '集团股份有限公司', '有限公司'];
+
+function companyShortName(name: string): string {
+  const suffix = COMPANY_SUFFIXES.find((item) => name.endsWith(item));
+  if (!suffix) return '';
+  const shortName = name.slice(0, -suffix.length).trim();
+  return shortName.length >= 4 ? shortName : '';
+}
+
 export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
   const prisma = (app as unknown as { prisma?: PrismaClient }).prisma;
   const agentService = (app as unknown as { agentService?: AgentService }).agentService;
+  setCredentialWordsResolver(async (projectId) => {
+    if (!prisma) return [];
+    const [project, personnel] = await Promise.all([
+      prisma.project.findUnique({ where: { id: projectId }, select: { bidderName: true } }),
+      prisma.personnelProfile.findMany({ select: { name: true, phone: true } }),
+    ]);
+    const words: Array<{ label: string; value: string }> = [];
+    const company = String(project?.bidderName || '').trim();
+    if (company.length >= 2) {
+      words.push({ label: '企业名称', value: company });
+      const shortName = companyShortName(company);
+      if (shortName) words.push({ label: '企业简称', value: shortName });
+    }
+    for (const person of personnel) {
+      const name = String(person.name || '').trim();
+      const phone = String(person.phone || '').trim();
+      if (name.length >= 2) words.push({ label: '人员姓名', value: name });
+      if (phone.length >= 5) words.push({ label: '联系电话', value: phone });
+    }
+    return words;
+  });
   const bodyOf = (req: FastifyRequest): Record<string, unknown> => {
     const body = (req as FastifyRequest & { body: unknown }).body;
     return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
   };
-  const projectAiRequestJson = async (projectId: number): Promise<(request: Record<string, unknown>) => Promise<unknown>> => {
-    if (!prisma) throw new Error('AI 配置不可用，无法提取格式要求');
+  const projectAi = async (projectId: number) => {
+    if (!prisma) throw new Error('AI 配置不可用');
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
     if (!project) throw new Error('项目不存在');
     const config = await buildMerged(prisma, project.ownerId);
-    const ai = getAiService();
-    return (request) => ai.requestJson({ ...config, __sseProjectId: projectId }, request);
+    return { ai: getAiService(), config: { ...config, __sseProjectId: projectId } };
+  };
+  const projectAiRequestJson = async (projectId: number): Promise<(request: Record<string, unknown>) => Promise<unknown>> => {
+    const { ai, config } = await projectAi(projectId);
+    return (request) => ai.requestJson(config, request);
+  };
+  const projectAiChat = async (projectId: number): Promise<(request: any) => Promise<string>> => {
+    const { ai, config } = await projectAi(projectId);
+    return (request) => ai.chat(config, request);
   };
 
   app.get('/blind-check/state', async (req) => loadState(getProjectId(req)));
 
   app.get('/blind-check/presets', async (req) => listPresets(getProjectId(req)));
+
+  app.get('/blind-check/credential-words', async (req) => listCredentialWords(getProjectId(req)));
 
   app.post('/blind-check/import-file', async (req, reply) => {
     const { files, errors } = await collectRawUploads(req);
@@ -162,9 +203,15 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
     const projectId = getProjectId(req);
     try {
       const project = prisma ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
+      let aiChat: ((request: any) => Promise<string>) | undefined;
+      try {
+        aiChat = await projectAiChat(projectId);
+      } catch (error) {
+        req.log.warn({ err: error, projectId }, 'blind-check image inspection chat unavailable');
+      }
       return await runBlindCheckAiReview(projectId, {
         projectName: project?.name,
-        deps: { agentService },
+        deps: { agentService, aiChat },
       });
     } catch (error) {
       return bad(reply, error, '暗标 AI 复核失败');
@@ -174,10 +221,17 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
   app.post('/blind-check/run-fix', async (req, reply) => {
     const body = bodyOf(req);
     try {
-      return await runBlindCheckFix(getProjectId(req), {
+      const projectId = getProjectId(req);
+      let aiChat: ((request: any) => Promise<string>) | undefined;
+      try {
+        aiChat = await projectAiChat(projectId);
+      } catch (error) {
+        req.log.warn({ err: error, projectId }, 'blind-check image inspection chat unavailable');
+      }
+      return await runBlindCheckFix(projectId, {
         fixRules: body.fixRules,
         ai: typeof body.ai === 'boolean' ? body.ai : undefined,
-        deps: { agentService },
+        deps: { agentService, aiChat },
       });
     } catch (error) {
       return bad(reply, error, '暗标自动修复失败');

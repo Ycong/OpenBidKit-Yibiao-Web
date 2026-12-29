@@ -8,6 +8,7 @@ export interface TextModelConfig {
   api_key: string;
   base_url: string;
   model_name: string;
+  multimodal_enabled: boolean;
   context_length_limit: number;
   concurrency_limit: number;
   request_mode: AiRequestMode;

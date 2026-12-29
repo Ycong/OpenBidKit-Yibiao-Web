@@ -27,6 +27,7 @@ import {
   type BidAnalysisItem,
 } from '../utils/bidAnalysis';
 import { loadBidAnalysisCatalog } from '../../prompts/store';
+import { detectBidDarkMode } from '../../technical-plan/darkBidDetection';
 
 interface TechnicalPlanWorkspaceStore {
   loadTechnicalPlan(): Promise<Record<string, unknown>>;
@@ -37,6 +38,7 @@ interface TechnicalPlanWorkspaceStore {
 interface TenderFile {
   selectedSectionId?: string;
   selectedSectionTitle?: string;
+  contentHash?: string;
 }
 
 function now(): string {
@@ -129,6 +131,12 @@ export const runBidAnalysisTask: TaskRunner = async (ctx) => {
   if (requestedTaskIds && scopedTasks.length === 0) {
     throw new Error('未找到可重新解析的招标文件解析项');
   }
+  const currentTenderHash = String((storedPlanForHint.tenderFile as TenderFile | undefined)?.contentHash || '');
+  const shouldDetectDarkBid = Boolean(currentTenderHash) && (
+    (forceRerun && !requestedTaskIds)
+    || !storedPlanForHint.darkBidMode
+    || storedPlanForHint.darkBidSourceHash !== currentTenderHash
+  );
 
   function doneProgress(nextTasks: Record<string, BidAnalysisItem>): number {
     const done = selectedTasks.filter((task) => {
@@ -180,6 +188,8 @@ export const runBidAnalysisTask: TaskRunner = async (ctx) => {
       contentGenerationPlans: {},
       contentGenerationRuntime: undefined,
       outlineData: null,
+      darkBidMode: null,
+      darkBidSourceHash: null,
     };
   }
 
@@ -294,10 +304,38 @@ export const runBidAnalysisTask: TaskRunner = async (ctx) => {
     return;
   }
 
+  let darkBidLabel = '';
+  if (shouldDetectDarkBid) {
+    try {
+      const darkBidMode = await detectBidDarkMode(String(fileContent), aiService);
+      darkBidLabel = darkBidMode === 'dark' ? '暗标' : '明标';
+      technicalPlan = await updateBidAnalysisState(
+        workspaceStore,
+        updateTask,
+        { status: 'running', progress: (technicalPlan.bidAnalysisProgress as number) || 0, logs: [`暗标识别结果：${darkBidLabel}`] },
+        { darkBidMode, darkBidSourceHash: currentTenderHash },
+      );
+    } catch (error) {
+      const message = `暗标识别失败：${error instanceof Error ? error.message : '未知错误'}`;
+      await updateBidAnalysisState(
+        workspaceStore,
+        updateTask,
+        { status: 'error', progress: 100, error: message, logs: [message] },
+        {},
+      );
+      return;
+    }
+  }
+
   await updateBidAnalysisState(
     workspaceStore,
     updateTask,
-    { status: 'success', progress: 100, error: undefined, logs: ['招标文件解析完成。'] },
+    {
+      status: 'success',
+      progress: 100,
+      error: undefined,
+      logs: darkBidLabel ? ['招标文件解析完成。', `暗标识别结果：${darkBidLabel}`] : ['招标文件解析完成。'],
+    },
     {},
   );
 };

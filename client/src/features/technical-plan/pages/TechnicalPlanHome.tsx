@@ -631,6 +631,8 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
             contentGenerationPlans: hasOwnField(technicalPlan, 'contentGenerationPlans') ? (technicalPlan.contentGenerationPlans || {}) : prev.contentGenerationPlans,
             contentIllustrationPlan: hasOwnField(technicalPlan, 'contentIllustrationPlan') ? technicalPlan.contentIllustrationPlan : prev.contentIllustrationPlan,
             contentGenerationRuntime: hasOwnField(technicalPlan, 'contentGenerationRuntime') ? technicalPlan.contentGenerationRuntime : prev.contentGenerationRuntime,
+            darkBidMode: hasOwnField(technicalPlan, 'darkBidMode') ? (technicalPlan.darkBidMode ?? null) : prev.darkBidMode,
+            darkBidSourceHash: hasOwnField(technicalPlan, 'darkBidSourceHash') ? (technicalPlan.darkBidSourceHash ?? null) : prev.darkBidSourceHash,
           };
         }
 
@@ -661,6 +663,8 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
             contentIllustrationPlan: outlineDataReset ? undefined : prev.contentIllustrationPlan,
             contentGenerationRuntime: outlineDataReset ? undefined : prev.contentGenerationRuntime,
             outlineData: hasOwnField(technicalPlan, 'outlineData') ? (technicalPlan.outlineData || null) : prev.outlineData,
+            darkBidMode: hasOwnField(technicalPlan, 'darkBidMode') ? (technicalPlan.darkBidMode ?? null) : prev.darkBidMode,
+            darkBidSourceHash: hasOwnField(technicalPlan, 'darkBidSourceHash') ? (technicalPlan.darkBidSourceHash ?? null) : prev.darkBidSourceHash,
           };
         }
 
@@ -1098,6 +1102,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
           tasks={state.bidAnalysisTasks}
           task={state.bidAnalysisTask}
           progress={state.bidAnalysisProgress}
+          darkBidMode={state.darkBidMode}
           hasGeneratedOutline={Boolean(state.outlineData?.outline?.length)}
           onProgressChange={(progress) => setState((prev) => ({ ...prev, bidAnalysisProgress: progress }))}
           onConfigSaved={(nextState) => setState((prev) => ({ ...prev, ...nextState }))}
