@@ -62,6 +62,8 @@ export interface BidTemplateChapterMeta {
   title: string;
   auto_fill: boolean;
   rule_page?: boolean;
+  /** 章节在招标原件中的原始纸张方向；C# 缺省时沿用模板底稿末尾分节方向。 */
+  orientation?: 'portrait' | 'landscape';
   start_block: number;
   end_block: number;
 }
@@ -337,6 +339,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         title: String(chapter.title || ''),
         auto_fill: chapter.auto_fill !== false,
         ...(chapter.rule_page ? { rule_page: true } : {}),
+        ...(chapter.orientation === 'landscape' || chapter.orientation === 'portrait' ? { orientation: chapter.orientation } : {}),
         start_block: Number(chapter.start_block || 0),
         end_block: Number(chapter.end_block || 0),
       }))

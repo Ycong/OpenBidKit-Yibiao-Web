@@ -363,6 +363,14 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
       const pageConfig = (exportFormat && typeof exportFormat === 'object' ? (exportFormat as { page?: Record<string, unknown> }).page : undefined) || {};
       const chrome = await buildChromeAssets(workspaceDir, pageConfig);
       const wholeDocument = Boolean(docxOptions.wholeDocument);
+      // 整本导出同时构建反方向装饰资产，供横纵混排分节匹配对应尺寸与页脚坐标。
+      const altChrome = wholeDocument
+        ? await buildChromeAssets(
+          workspaceDir,
+          { ...pageConfig, orientation: pageConfig.orientation === 'landscape' ? 'portrait' : 'landscape' },
+          [chrome.header, chrome.footer],
+        )
+        : null;
       result = await (wholeDocument ? runnersFor(workspaceDir).main : runnersFor(workspaceDir).preview).runJob({
         action: 'render-restricted-html-docx',
         request: {
@@ -372,6 +380,7 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
           asset_root: assetRoot,
           asset_types: staged?.assetTypes || {},
           chrome_assets: buildChromeAssetsPayload(chrome),
+          ...(altChrome ? { alt_chrome_assets: buildChromeAssetsPayload(altChrome) } : {}),
           ...(docxOptions.businessTemplate ? { business_template: docxOptions.businessTemplate } : {}),
           ...(docxOptions.externalChapters?.length ? { external_chapters: docxOptions.externalChapters } : {}),
           ...(docxOptions.tocMeasure ? { toc_measure: true } : {}),

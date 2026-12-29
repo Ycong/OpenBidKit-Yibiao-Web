@@ -64,3 +64,38 @@ test('assembleWholeDocumentHtml: 第二个目录生成小节保留占位并告�
   assert.equal((assembled.html.match(/YIBIAOTOC/g) || []).length, 1);
   assert.match(assembled.warnings[0], /多个“目录生成”小节/);
 });
+
+test('assembleWholeDocumentHtml: 顶层目录之前的章节标记为封面页且不编号，正文从 1 起编', async () => {
+  const outline = [
+    { id: 'cover', title: '投标文件封面', contentMode: 'template-fill' },
+    { id: 'toc', title: '目录', contentMode: 'directory-generate' },
+    {
+      id: 'ch1', title: '第一章 商务部分', children: [
+        { id: '1.1', title: '投标函', contentMode: 'template-fill' },
+        { id: '1.2', title: '技术方案', contentMode: 'ai-generate', content: '正文内容' },
+      ],
+    },
+  ];
+  const assembled = await assembleWholeDocumentHtml(outline, { businessChapterIds: new Set(['cover', '1.1']) });
+  // 封面商务章节：不编号、带 front + cover 标记
+  assert.match(assembled.html, /<section data-yb-business-chapter="cover" data-yb-business-level="1" data-yb-business-title="投标文件封面" data-yb-anchor-start="" data-yb-anchor-end="" data-yb-front-page="true" data-yb-cover-page="true" data-yb-export-template="true" data-yb-export-page-template="business"><\/section>/);
+  // 目录标题不编号、不带 cover 标记
+  assert.match(assembled.html, /<section data-yb-export-template="true" data-yb-export-page-template="true"><h1>目录<\/h1>\n<p>YIBIAOTOC<\/p>/);
+  // 正文从 1 起编
+  assert.match(assembled.html, /<h1 data-yb-outline-number="1">第一章 商务部分<\/h1>/);
+  assert.match(assembled.html, /<section data-yb-business-chapter="1\.1" data-yb-business-level="2" data-yb-business-title="投标函" data-yb-outline-number="1\.1"/);
+  assert.match(assembled.html, /<h2 data-yb-outline-number="1\.2">技术方案<\/h2>/);
+  assert.equal(assembled.tocId, 'toc');
+});
+
+test('assembleWholeDocumentHtml: 封面 HTML 章节单独成节并带 data-yb-cover-page', async () => {
+  const outline = [
+    { id: 'cover', title: '封面', contentMode: 'ai-generate', content: '封面正文' },
+    { id: 'toc', title: '目录', contentMode: 'directory-generate' },
+    { id: 'body', title: '正文', contentMode: 'ai-generate', content: '正文内容' },
+  ];
+  const assembled = await assembleWholeDocumentHtml(outline);
+  assert.match(assembled.html, /<section data-yb-cover-page="true" data-yb-export-template="true" data-yb-export-page-template="true"><h1>封面<\/h1>/);
+  assert.match(assembled.html, /<section data-yb-export-template="true" data-yb-export-page-template="true"><h1>目录<\/h1>/);
+  assert.match(assembled.html, /<h1 data-yb-outline-number="1">正文<\/h1>/);
+});

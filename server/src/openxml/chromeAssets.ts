@@ -62,6 +62,7 @@ async function pruneOldAssets(targetDir: string, keepNames: Array<string | null>
 export async function buildChromeAssets(
   workspaceDir: string,
   pageConfig?: Record<string, unknown> | null,
+  extraKeep: Array<string | null> = [],
 ): Promise<OpenXmlChromeAssets> {
   const rendered = await renderChromePngs((pageConfig || {}) as Record<string, unknown>);
   const result: OpenXmlChromeAssets = {
@@ -89,6 +90,6 @@ export async function buildChromeAssets(
   };
   result.header = await emit(rendered.header, 'header');
   result.footer = await emit(rendered.footer, 'footer');
-  await pruneOldAssets(targetDir, [result.header, result.footer]);
+  await pruneOldAssets(targetDir, [result.header, result.footer, ...extraKeep]);
   return result;
 }
