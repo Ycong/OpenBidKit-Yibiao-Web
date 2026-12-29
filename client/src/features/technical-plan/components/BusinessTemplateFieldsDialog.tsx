@@ -3,7 +3,15 @@
 // 保存后由服务端 fill-template-fields 回填生成 template-filled.docx，整本导出自动使用。
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useState } from 'react';
-import type { BidTemplateAssetImage, BidTemplateFieldDefinition, BidTemplateLayout, BidTemplateLayoutCheckReport, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
+import type {
+  BidTemplateAssetImage,
+  BidTemplateAttachment,
+  BidTemplateEvidenceBinding,
+  BidTemplateFieldDefinition,
+  BidTemplateLayout,
+  BidTemplateLayoutCheckReport,
+  BidTemplateRuleTableFill,
+} from '../../../shared/api/technical-plan';
 import BusinessTemplateAttachmentField from './BusinessTemplateAttachmentField';
 import BusinessTemplateLayoutPreview from './BusinessTemplateLayoutPreview';
 import BusinessTemplateRuleTables, { buildRuleTableFills, collectRuleTables, extractRuleTableDraftValues } from './BusinessTemplateRuleTables';
@@ -32,6 +40,8 @@ interface FieldDraft {
   selected: string[];
   option: string;
   image: string;
+  /** 选填留空：清空占位与底色但保留内容控件（fill-template-fields 的 blank）。 */
+  blank: boolean;
 }
 
 type FieldKind = 'text' | 'choice' | 'select' | 'attachment' | 'table';
@@ -43,12 +53,13 @@ function resolveFieldKind(field: BidTemplateFieldDefinition): FieldKind {
 }
 
 function createDraft(field: BidTemplateFieldDefinition, values?: Record<string, unknown> | null): FieldDraft {
-  const saved = values?.[field.id] as { value?: unknown; selected?: unknown; option?: unknown; image?: unknown } | undefined;
+  const saved = values?.[field.id] as { value?: unknown; selected?: unknown; option?: unknown; image?: unknown; blank?: unknown } | undefined;
   return {
     text: typeof saved?.value === 'string' ? saved.value : '',
     selected: Array.isArray(saved?.selected) ? saved.selected.map((entry) => String(entry)) : [],
     option: typeof saved?.option === 'string' ? saved.option : '',
     image: typeof saved?.image === 'string' ? saved.image : '',
+    blank: saved?.blank === true,
   };
 }
 
@@ -76,6 +87,9 @@ export default function BusinessTemplateFieldsDialog({
   const [assetImages, setAssetImages] = useState<BidTemplateAssetImage[]>([]);
   const [assetsLoading, setAssetsLoading] = useState(false);
   const [assetsError, setAssetsError] = useState('');
+  const [attachments, setAttachments] = useState<BidTemplateAttachment[]>([]);
+  const [evidenceBindings, setEvidenceBindings] = useState<Record<string, BidTemplateEvidenceBinding>>({});
+  const [credentialFactsSections, setCredentialFactsSections] = useState<string[]>([]);
   const [generatingRuleTables, setGeneratingRuleTables] = useState(false);
   const totalAmountLink = useMemo(() => findTotalAmountLink(fields), [fields]);
 
@@ -134,6 +148,9 @@ export default function BusinessTemplateFieldsDialog({
     if (!open) return;
     setAssetImages([]);
     setAssetsError('');
+    setAttachments([]);
+    setEvidenceBindings({});
+    setCredentialFactsSections([]);
     const api = window.yibiao?.technicalPlan;
     if (!api?.getBidTemplateAssetImages) {
       setAssetsError('当前环境不支持读取资信库图片。');
@@ -153,6 +170,20 @@ export default function BusinessTemplateFieldsDialog({
       .finally(() => {
         if (!cancelled) setAssetsLoading(false);
       });
+    api.getBidTemplateAttachments?.()
+      .then((result) => {
+        if (!cancelled) setAttachments(Array.isArray(result?.attachments) ? result.attachments : []);
+      })
+      .catch(() => undefined);
+    api.getBidTemplateEvidence?.()
+      .then((result) => {
+        if (cancelled) return;
+        const map: Record<string, BidTemplateEvidenceBinding> = {};
+        for (const binding of result?.bindings || []) map[binding.fieldId] = binding;
+        setEvidenceBindings(map);
+        setCredentialFactsSections(Array.isArray(result?.credentialFactsSections) ? result.credentialFactsSections : []);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -216,7 +247,9 @@ export default function BusinessTemplateFieldsDialog({
       const kind = resolveFieldKind(field);
       const draft = drafts[field.id];
       if (!draft) continue;
-      if (kind === 'choice') {
+      if (draft.blank) {
+        list.push({ id: field.id, blank: true });
+      } else if (kind === 'choice') {
         if (draft.selected.length) list.push({ id: field.id, selected: draft.selected });
       } else if (kind === 'select') {
         if (draft.option.trim()) list.push({ id: field.id, option: draft.option.trim() });
@@ -244,10 +277,24 @@ export default function BusinessTemplateFieldsDialog({
   );
 
   const updateDraft = (id: string, patch: Partial<FieldDraft>) => {
+    if (patch.blank === true) {
+      setEvidenceBindings((current) => {
+        if (!current[id]) return current;
+        const copy = { ...current };
+        delete copy[id];
+        return copy;
+      });
+    }
     setDrafts((prev) => {
-      const next = { ...prev, [id]: { ...(prev[id] || { text: '', selected: [], option: '', image: '' }), ...patch } };
+      const base = prev[id] || { text: '', selected: [], option: '', image: '', blank: false };
+      const next = {
+        ...prev,
+        [id]: patch.blank === true
+          ? { ...base, text: '', selected: [], option: '', image: '', blank: true }
+          : { ...base, ...patch, ...(patch.blank === false ? { blank: false } : {}) },
+      };
       if (totalAmountLink && id === totalAmountLink.sourceId && typeof patch.text === 'string') {
-        const target = next[totalAmountLink.targetId] || { text: '', selected: [], option: '', image: '' };
+        const target = next[totalAmountLink.targetId] || { text: '', selected: [], option: '', image: '', blank: false };
         next[totalAmountLink.targetId] = { ...target, text: toChineseAmount(patch.text.trim()) || '' };
       }
       return next;
@@ -276,7 +323,7 @@ export default function BusinessTemplateFieldsDialog({
 
   const toggleOption = (id: string, option: string) => {
     setDrafts((prev) => {
-      const draft = prev[id] || { text: '', selected: [], option: '', image: '' };
+      const draft = prev[id] || { text: '', selected: [], option: '', image: '', blank: false };
       const selected = draft.selected.includes(option)
         ? draft.selected.filter((entry) => entry !== option)
         : [...draft.selected, option];
@@ -318,7 +365,10 @@ export default function BusinessTemplateFieldsDialog({
 
           <div className="outline-coverage-source-card">
             <span>字段来自商务模板抽取：系统按模板原文候选自动生成字段清单（桌面版的语义分类由本地规则替代）。</span>
-            <p>文字字段直接填写；勾选项可多选；择一字段从模板选项中选一项；附件字段可上传本地图片或从资信库选图。</p>
+            <p>文字字段直接填写；勾选项可多选；择一字段从模板选项中选一项；附件字段可多选上传图片、从已上传图片选择或从资信库绑定证据。招标明确允许不填的选填项可勾选“留空”。</p>
+            {credentialFactsSections.length > 0 && (
+              <p>资信库证据：已接入 {credentialFactsSections.join('、')} 事实与证书/人员/业绩图片；从资信库选图会在字段上记录证据来源。</p>
+            )}
             <div className="business-template-view-switch" role="tablist" aria-label="商务模板查看方式">
               <button
                 type="button"
@@ -471,7 +521,7 @@ export default function BusinessTemplateFieldsDialog({
                     <div className="business-template-group-body">
                       {list.map((field) => {
                         const kind = resolveFieldKind(field);
-                        const draft = drafts[field.id] || { text: '', selected: [], option: '', image: '' };
+                        const draft = drafts[field.id] || { text: '', selected: [], option: '', image: '', blank: false };
                         return (
                           <div className="business-template-field" key={field.id}>
                             <div className="business-template-field-label">
@@ -480,9 +530,22 @@ export default function BusinessTemplateFieldsDialog({
                               {field.fill_by === 'manual' && !field.signature && <em className="business-template-badge">人工填写</em>}
                               {totalAmountLink?.targetId === field.id && <em className="business-template-badge">由总价小写联动</em>}
                               {field.context && <code title={field.context}>{field.context}</code>}
+                              {field.fill_by !== 'rule' && field.kind !== 'table' && (
+                                <label className="business-template-blank-toggle" title="仅招标文件或原表明确允许“如不适用可不填/若无则无需填写”的选填项使用；必填项缺失请留空不填并由模板保留待填写提示。">
+                                  <input
+                                    type="checkbox"
+                                    checked={draft.blank}
+                                    disabled={saving}
+                                    onChange={(event) => updateDraft(field.id, { blank: event.target.checked })}
+                                  />
+                                  <span>留空（选填）</span>
+                                </label>
+                              )}
                             </div>
                             <div className="business-template-field-input">
-                              {kind === 'choice' && field.options?.length ? (
+                              {draft.blank ? (
+                                <span className="business-template-field-blank">已设置留空：回填时清除该字段占位与底色，保留内容控件。</span>
+                              ) : kind === 'choice' && field.options?.length ? (
                                 <div className="business-template-options">
                                   {field.options.map((option) => (
                                     <label key={option} className="business-template-option">
@@ -507,13 +570,25 @@ export default function BusinessTemplateFieldsDialog({
                                 </select>
                               ) : kind === 'attachment' ? (
                                 <BusinessTemplateAttachmentField
+                                  fieldId={field.id}
                                   fieldName={field.name}
                                   value={draft.image}
                                   disabled={saving}
                                   assetImages={assetImages}
                                   assetsLoading={assetsLoading}
                                   assetsError={assetsError}
+                                  attachments={attachments}
+                                  binding={evidenceBindings[field.id] || null}
                                   onChange={(path) => updateDraft(field.id, { image: path })}
+                                  onBindingChange={(nextBinding) => {
+                                    setEvidenceBindings((current) => {
+                                      const copy = { ...current };
+                                      if (nextBinding) copy[field.id] = nextBinding;
+                                      else delete copy[field.id];
+                                      return copy;
+                                    });
+                                  }}
+                                  onAttachmentsChange={(nextAttachments) => setAttachments(nextAttachments)}
                                 />
                               ) : (
                                 <input

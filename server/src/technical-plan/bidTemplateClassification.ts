@@ -29,6 +29,12 @@ export interface BidTemplateChapterMeta {
   title: string;
   auto_fill: boolean;
   rule_page?: boolean;
+  /** 章节内容模式（规则和页码 / 通用模板填写 / 投标函 / 报价清单等），用于注入专项指南。 */
+  content_mode?: string;
+  /** 规则和页码章节的应答依据：technical / business / both。 */
+  rule_basis?: string;
+  /** 章节抽取来源原件（多份招标 Word 时标明来自哪一份）。 */
+  source?: string;
   /** 章节在招标原件中的原始纸张方向；C# 缺省时沿用模板底稿末尾分节方向。 */
   orientation?: 'portrait' | 'landscape';
   /** 章节标题段：true 表示标题段带标题书签，false 表示本章没有标题段、导出时按目录标题插入一段。 */

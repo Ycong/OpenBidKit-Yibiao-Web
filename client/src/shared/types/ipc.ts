@@ -6,7 +6,7 @@ import type { RejectionCheckWorkspaceState, RejectionDocumentRole } from '../../
 import type { BidAnalysisMode, BidAnalysisTaskState, BidSectionMode, ContentGenerationOptions, ContentGenerationPlanState, ContentGenerationRuntimeState, ContentGenerationSectionState, DetectedBidSection, GlobalFactGroupState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanStep, TechnicalPlanWorkflowKind } from '../../features/technical-plan/types';
 import type { ExportFormatConfig, ExportTemplateRecord } from './exportFormat';
 import type { OutlineData, OutlineExpansionMode, OutlineMode } from './outline';
-import type { BidTemplateAssetImage, BidTemplateAttachment, BidTemplateLayout, BidTemplateLayoutCheckReport, BidTemplateRuleTableFill, BidTemplateRuleTablesGenerateResult, OriginalPlanRestorationResult } from '../api/technical-plan';
+import type { BidTemplateAssetImage, BidTemplateAttachment, BidTemplateEvidenceBinding, BidTemplateExtractResult, BidTemplateLayout, BidTemplateLayoutCheckReport, BidTemplateRuleTableFill, BidTemplateRuleTablesGenerateResult, BidTemplateState, OriginalPlanRestorationResult } from '../api/technical-plan';
 
 export interface StartBidAnalysisResult {
   phase: 'waiting-selection' | 'preparing' | 'analysis-started';
@@ -519,15 +519,17 @@ export interface YibiaoBridge {
     disableDocumentAdjustment: () => Promise<TechnicalPlanState>;
     getLatestExportFailure: () => Promise<{ ok: boolean; failure: { id: string; at: string; errors: Array<{ message: string; code?: string; stack?: string }>; snapshot: Record<string, unknown>; details: Record<string, unknown>; dir?: string } | null }>;
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
-    getBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; aiGroupCount?: number; aiRepairRounds?: number; positionCount?: number; removalCount?: number; repeatCount?: number; tableExpansionCount?: number } | null; fields: { version?: number; chapters?: Array<Record<string, unknown>>; fields?: Array<{ id: string; name: string; subject?: string; section?: string; fill_by?: string; signature?: boolean; instruction?: string; kind?: string; options?: string[]; table_id?: string; row?: number; entry?: boolean; context?: string }> } | null; candidates?: unknown[]; values?: Record<string, unknown> | null; ruleTables?: BidTemplateRuleTableFill[] | null; hasFilled: boolean }>;
-    extractBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; aiGroupCount?: number; aiRepairRounds?: number; positionCount?: number; removalCount?: number; repeatCount?: number; tableExpansionCount?: number } | null; fieldCount: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; candidates: unknown[] }>;
+    getBidTemplate: () => Promise<BidTemplateState>;
+    extractBidTemplate: () => Promise<BidTemplateExtractResult>;
     saveBidTemplateFields: (values: unknown[], ruleTables?: BidTemplateRuleTableFill[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }>;
     getBidTemplateLayout: () => Promise<{ ok: boolean; layout: BidTemplateLayout }>;
     checkBidTemplateLayout: () => Promise<{ ok: boolean; report: BidTemplateLayoutCheckReport }>;
     getBidTemplateAttachments: () => Promise<{ ok: boolean; attachments: BidTemplateAttachment[] }>;
     uploadBidTemplateAttachment: (file: File) => Promise<{ ok: boolean; attachment: BidTemplateAttachment }>;
+    uploadBidTemplateAttachments: (files: File[]) => Promise<{ ok: boolean; attachment?: BidTemplateAttachment; attachments: BidTemplateAttachment[] }>;
     getBidTemplateAssetImages: () => Promise<{ ok: boolean; images: BidTemplateAssetImage[] }>;
-    importBidTemplateAttachmentFromAsset: (payload: { library: string; itemId: string; fileId: string; certId?: string }) => Promise<{ ok: boolean; attachment: BidTemplateAttachment }>;
+    importBidTemplateAttachmentFromAsset: (payload: { library: string; itemId: string; fileId: string; certId?: string; fieldId?: string }) => Promise<{ ok: boolean; attachment: BidTemplateAttachment; binding?: BidTemplateEvidenceBinding }>;
+    getBidTemplateEvidence: () => Promise<{ ok: boolean; bindings: BidTemplateEvidenceBinding[]; credentialFactsSections: string[] }>;
     generateBidTemplateRuleTables: () => Promise<BidTemplateRuleTablesGenerateResult>;
     generateBusinessTables: (payload?: { itemId?: string; itemIds?: string[] }) => Promise<{ ok: boolean; generated: Array<{ id: string; title: string; contentMode: string; content: string }>; warnings: string[]; state: TechnicalPlanState }>;
   };

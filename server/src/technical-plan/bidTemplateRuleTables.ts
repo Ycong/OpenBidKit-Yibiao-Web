@@ -5,6 +5,7 @@
 // 页码范围由 AI 用 {{YBPAGE:节点ID}} / {{YBPAGE:节点ID|text}} 标记，交整本导出替换为真实页码。
 import type { BidTemplateRuleTableFill } from './bidTemplate';
 import type { TemplateLayoutFile } from '../openxml/service';
+import { buildRuleTableCompileGuide } from './bidTemplateGuides';
 
 export interface RuleTableLayoutField {
   id: string;
@@ -55,6 +56,10 @@ export interface RuleTableGenerationContext {
   globalFacts?: Array<{ title?: string; content?: string }>;
   outline?: Array<Record<string, unknown>>;
   tenderMarkdown?: string;
+  /** 资信库事实（公司信息/资质/员工/业绩）文本，供规则表核验证明材料与页码真实性。 */
+  credentialFacts?: string;
+  /** 资信库可用证据图片清单（分类/记录/文件标签），缺失对应证据时登记 unresolved。 */
+  credentialImages?: string;
 }
 
 export interface NormalizedRuleTableGeneration {
@@ -236,6 +241,12 @@ function buildContextText(context: RuleTableGenerationContext): string {
   if (context.tenderMarkdown?.trim()) {
     parts.push(`【招标文件原文（节选）】\n${truncate(context.tenderMarkdown, 12000)}`);
   }
+  if (context.credentialFacts?.trim()) {
+    parts.push(`【企业资信库事实（证明材料与人员/业绩只能引用这些真实记录）】\n${truncate(context.credentialFacts, 6000)}`);
+  }
+  if (context.credentialImages?.trim()) {
+    parts.push(`【企业资信库证据图片清单（实际可用的证书/报告/证明图片；清单中没有的证明材料不得编造，页码格登记 unresolved）】\n${truncate(context.credentialImages, 5000)}`);
+  }
   const outlineLines = formatOutline(context.outline || [], '', []);
   if (outlineLines.length) parts.push(`【投标文件目录（含节点ID）】\n${truncate(outlineLines.join('\n'), 4000)}`);
   return parts.join('\n\n');
@@ -278,6 +289,8 @@ export function buildRuleTableGenerationMessages(input: { specs: RuleTableSpecs;
     '7. 严禁编造资质、证书、业绩、人员、检测报告或报价。缺少依据的单元格写【待填写：原因】，并在 unresolved 中登记 table_id/slot、行号或列名与原因。',
     '8. 应答文字以投标人确定性承诺口吻编写；不要照抄“包括但不限于、推荐品牌、须提供”等招标提问口吻；涉及具体产品时，只有在资料给出品牌型号时才写具体品牌型号，否则写待填写。',
     '9. 逐条覆盖招标文件中的评分项、资格项或技术/商务条款，按原文顺序，不遗漏、不合并；资料中没有可提取的条款时不要输出空壳数据行，并在 unresolved 说明。',
+    '',
+    buildRuleTableCompileGuide(),
   ].join('\n');
   const user = [
     '请编制当前商务模板中全部规则表（清单表逐行填写/补行，表格位置新建整表）。',

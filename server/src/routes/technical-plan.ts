@@ -259,10 +259,13 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     const projectId = Number(getProjectId(req));
     try {
       const { files } = await collectAssetParts(req);
-      const file = files[0];
-      if (!file) return reply.code(400).send({ error: '请选择要上传的图片文件。' });
+      if (!files.length) return reply.code(400).send({ error: '请选择要上传的图片文件。' });
       const bidTemplate = createBidTemplateService({ prisma });
-      return { ok: true, ...(await bidTemplate.saveBidTemplateAttachment(projectId, { filename: file.filename, buffer: file.buffer })) };
+      const result = await bidTemplate.saveBidTemplateAttachments(
+        projectId,
+        files.map((file) => ({ filename: file.filename, buffer: file.buffer })),
+      );
+      return { ok: true, ...result, attachment: result.attachments[0] };
     } catch (error) {
       const message = (error as Error).message || '上传商务模板附件失败';
       req.log.warn({ err: error, projectId }, 'bid-template attachment upload failed');
@@ -304,6 +307,19 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     } catch (error) {
       const message = (error as Error).message || '导入资信库图片失败';
       req.log.warn({ err: error, projectId }, 'bid-template attachment import failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  // 商务模板字段与资信库来源的证据绑定（evidence.json），以及资信库事实大项提示。
+  app.get('/technical-plan/bid-template/evidence', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    try {
+      const bidTemplate = createBidTemplateService({ prisma });
+      return { ok: true, ...(await bidTemplate.listBidTemplateEvidence(projectId)) };
+    } catch (error) {
+      const message = (error as Error).message || '读取资信库证据绑定失败';
+      req.log.warn({ err: error, projectId }, 'bid-template evidence read failed');
       return reply.code(400).send({ error: message });
     }
   });

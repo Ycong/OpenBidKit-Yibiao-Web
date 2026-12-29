@@ -117,8 +117,10 @@ interface WebBridge {
     checkBidTemplateLayout: () => Promise<{ ok: boolean; report: import('./technical-plan').BidTemplateLayoutCheckReport }>;
     getBidTemplateAttachments: () => Promise<{ ok: boolean; attachments: import('./technical-plan').BidTemplateAttachment[] }>;
     uploadBidTemplateAttachment: (file: File) => Promise<{ ok: boolean; attachment: import('./technical-plan').BidTemplateAttachment }>;
+    uploadBidTemplateAttachments: (files: File[]) => Promise<{ ok: boolean; attachment?: import('./technical-plan').BidTemplateAttachment; attachments: import('./technical-plan').BidTemplateAttachment[] }>;
     getBidTemplateAssetImages: () => Promise<{ ok: boolean; images: import('./technical-plan').BidTemplateAssetImage[] }>;
-    importBidTemplateAttachmentFromAsset: (payload: { library: string; itemId: string; fileId: string; certId?: string }) => Promise<{ ok: boolean; attachment: import('./technical-plan').BidTemplateAttachment }>;
+    importBidTemplateAttachmentFromAsset: (payload: { library: string; itemId: string; fileId: string; certId?: string; fieldId?: string }) => Promise<{ ok: boolean; attachment: import('./technical-plan').BidTemplateAttachment; binding?: import('./technical-plan').BidTemplateEvidenceBinding }>;
+    getBidTemplateEvidence: () => Promise<{ ok: boolean; bindings: import('./technical-plan').BidTemplateEvidenceBinding[]; credentialFactsSections: string[] }>;
     generateBidTemplateRuleTables: () => Promise<import('./technical-plan').BidTemplateRuleTablesGenerateResult>;
     generateBusinessTables: (payload?: { itemId?: string; itemIds?: string[] }) => Promise<import('./technical-plan').BusinessTablesGenerateResult>;
   };
@@ -412,8 +414,10 @@ export function installWebBridge(): void {
       checkBidTemplateLayout: () => technicalPlanApi.checkBidTemplateLayout(),
       getBidTemplateAttachments: () => technicalPlanApi.getBidTemplateAttachments(),
       uploadBidTemplateAttachment: (file) => technicalPlanApi.uploadBidTemplateAttachment(file),
+      uploadBidTemplateAttachments: (files) => technicalPlanApi.uploadBidTemplateAttachments(files),
       getBidTemplateAssetImages: () => technicalPlanApi.getBidTemplateAssetImages(),
       importBidTemplateAttachmentFromAsset: (payload) => technicalPlanApi.importBidTemplateAttachmentFromAsset(payload),
+      getBidTemplateEvidence: () => technicalPlanApi.getBidTemplateEvidence(),
       generateBidTemplateRuleTables: () => technicalPlanApi.generateBidTemplateRuleTables(),
       generateBusinessTables: (payload) => technicalPlanApi.generateBusinessTables(payload),
     },
