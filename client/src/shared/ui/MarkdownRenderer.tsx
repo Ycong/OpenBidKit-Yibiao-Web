@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { renderMarkdownHtml } from '../markdown/renderMarkdownHtml';
+import { AssetImage, isAssetImageSrc } from './AssetImage';
 import { useTheme } from '../theme/ThemeProvider';
 import type { ThemeMode } from '../theme/theme';
 
@@ -195,6 +196,21 @@ function MarkdownRenderer({
           event.preventDefault();
           handlePreview();
         };
+
+        if (isAssetImageSrc(src)) {
+          return (
+            <AssetImage
+              key={key}
+              src={src}
+              alt={alt}
+              className={imageClassName || className}
+              loading={imageMode === 'lazy' ? 'lazy' : undefined}
+              decoding={imageMode === 'lazy' ? 'async' : undefined}
+              previewTitle={previewImageTitle}
+              onPreview={previewEnabled ? onPreviewImage : undefined}
+            />
+          );
+        }
 
         return (
           <img

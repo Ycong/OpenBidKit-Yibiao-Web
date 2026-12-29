@@ -80,7 +80,7 @@ const originalPlanCoverageRepairModeOptions: Array<{ value: OriginalPlanCoverage
 
 const illustrationKindLabels: Record<ContentIllustrationKind, string> = {
   html: 'HTML 图片',
-  mermaid: 'Mermaid 图片',
+  mermaid: 'SVG 图片',
   ai: 'AI 图片',
 };
 
@@ -88,7 +88,7 @@ const illustrationKinds: ContentIllustrationKind[] = ['html', 'mermaid', 'ai'];
 
 const imageGenerationExamples: Record<ContentIllustrationKind, { src: string; alt: string }> = {
   ai: { src: aiImageExampleUrl, alt: 'AI 生图示例' },
-  mermaid: { src: mermaidImageExampleUrl, alt: 'Mermaid 生图示例' },
+  mermaid: { src: mermaidImageExampleUrl, alt: 'SVG 配图示例' },
   html: { src: htmlImageExampleUrl, alt: 'HTML 生图示例' },
 };
 
@@ -455,7 +455,7 @@ function ContentEditPage({
   const illustrationGenerationCompleted = contentStats?.illustration_generation_completed || 0;
   const illustrationGenerationProgress = illustrationGenerationTotal ? Math.round((illustrationGenerationCompleted / illustrationGenerationTotal) * 100) : 0;
   const illustrationGenerationStepLabel = contentStats?.illustration_generation_step_label || '';
-  const illustrationGenerationCount = `HTML ${contentStats?.illustration_generation_html_completed || 0}/${contentStats?.illustration_generation_html_total || 0}，Mermaid ${contentStats?.illustration_generation_mermaid_completed || 0}/${contentStats?.illustration_generation_mermaid_total || 0}，AI ${contentStats?.illustration_generation_ai_completed || 0}/${contentStats?.illustration_generation_ai_total || 0}`;
+  const illustrationGenerationCount = `HTML ${contentStats?.illustration_generation_html_completed || 0}/${contentStats?.illustration_generation_html_total || 0}，SVG ${contentStats?.illustration_generation_mermaid_completed || 0}/${contentStats?.illustration_generation_mermaid_total || 0}，AI ${contentStats?.illustration_generation_ai_completed || 0}/${contentStats?.illustration_generation_ai_total || 0}`;
   const displayProgress = planning ? planningProgress : outlineExpanding ? outlineExpansionProgress : expanding ? wordExpansionProgress : contentCorrecting ? contentCorrectionProgress : illustrationPlanning ? illustrationPlanningProgress : illustrationGenerating ? illustrationGenerationProgress : progress;
   const displayProgressLabel = planning ? '编排统计' : restoring ? '原方案还原' : outlineExpanding ? '补目录' : expanding ? '扩写进度' : contentCorrecting ? '内容矫正' : illustrationPlanning ? '图片编排' : illustrationGenerating ? '图片生成' : '生成统计';
   const displayProgressCount = planning
@@ -1326,13 +1326,13 @@ function ContentEditPage({
               )}
               <div className="content-generation-config-row">
                 <div className="content-generation-image-option-title">
-                  <strong>使用 Mermaid 生图</strong>
+                  <strong>自动配图（SVG）</strong>
                   <button
                     type="button"
                     className="content-generation-example-button"
                     onClick={() => setPreviewImage(imageGenerationExamples.mermaid)}
-                    aria-label="查看 Mermaid 生图示例"
-                    title="查看 Mermaid 生图示例"
+                    aria-label="查看 SVG 配图示例"
+                    title="查看 SVG 配图示例"
                   >
                     <ImageExampleIcon />
                   </button>
@@ -1342,14 +1342,14 @@ function ContentEditPage({
                   checked={draftGenerationOptions.useMermaidImages}
                   disabled={generationStrategyLocked}
                   onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, useMermaidImages: checked }))}
-                  aria-label="是否使用 Mermaid 生图"
+                  aria-label="是否开启自动配图"
                 >
                   <Switch.Thumb className="content-generation-switch-thumb" />
                 </Switch.Root>
               </div>
               {draftGenerationOptions.useMermaidImages && (
                 <label className="content-generation-config-row">
-                  <span><strong>Mermaid 生图上限</strong></span>
+                  <span><strong>配图数量上限</strong></span>
                   <input
                     type="number"
                     min="0"

@@ -269,7 +269,7 @@ function releaseRenderSlot(): void {
   if (next) next();
 }
 
-async function withPage<T>(options: { width: number; height: number; deviceScaleFactor: number }, runner: (page: Page) => Promise<T>): Promise<T> {
+export async function withRenderPage<T>(options: { width: number; height: number; deviceScaleFactor: number }, runner: (page: Page) => Promise<T>): Promise<T> {
   await acquireRenderSlot();
   activeRenders += 1;
   clearIdleTimer();
@@ -294,7 +294,7 @@ async function withPage<T>(options: { width: number; height: number; deviceScale
   }
 }
 
-async function waitForFontsAndLayout(page: Page): Promise<void> {
+export async function waitForFontsAndLayout(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await (document as Document & { fonts?: FontFaceSet }).fonts?.ready;
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -336,7 +336,7 @@ export async function renderHtmlToPng(html: string, options: RasterizeOptions & 
   const deviceScaleFactor = normalizeScale(options.deviceScaleFactor);
   const background = String(options.backgroundColor || DEFAULT_BACKGROUND);
   const document = buildHtmlDocument(html, width, height, background);
-  return withPage({ width, height, deviceScaleFactor }, async (page) => {
+  return withRenderPage({ width, height, deviceScaleFactor }, async (page) => {
     await page.setContent(document, { waitUntil: 'load' });
     await waitForFontsAndLayout(page);
     return page.screenshot({ type: 'png', clip: { x: 0, y: 0, width, height } });
@@ -411,7 +411,7 @@ export async function renderSvgToPng(svgSource: string, options: RasterizeOption
   const height = positiveInt(options.height, '高');
   const deviceScaleFactor = normalizeScale(options.deviceScaleFactor);
   const document = buildSvgDocument(svgSource, width, height);
-  return withPage({ width, height, deviceScaleFactor }, async (page) => {
+  return withRenderPage({ width, height, deviceScaleFactor }, async (page) => {
     await page.setContent(document, { waitUntil: 'load' });
     const svgError = await page.evaluate(() => String((window as unknown as { __yibiaoSvgError?: string }).__yibiaoSvgError || ''));
     if (svgError) throw new Error(svgError);
@@ -443,7 +443,7 @@ export async function renderMermaidToPng(code: string, options: MermaidRenderOpt
   const maxWidth = positiveInt(options.maxWidth ?? MERMAID_MAX_WIDTH_PX, '最大宽度');
   const bundleSource = await loadMermaidBundle();
 
-  return withPage({ width: maxWidth, height: 800, deviceScaleFactor }, async (page) => {
+  return withRenderPage({ width: maxWidth, height: 800, deviceScaleFactor }, async (page) => {
     await page.setContent(
       `<!DOCTYPE html><html><head><meta charset="utf-8" /><style>html,body{margin:0;padding:0;background:#ffffff;}#yibiao-mermaid-root{display:inline-block;padding:${MERMAID_PADDING_PX}px;background:#ffffff;}</style></head><body><div id="yibiao-mermaid-root"></div></body></html>`,
       { waitUntil: 'load' },
@@ -476,4 +476,25 @@ export async function renderMermaidToPng(code: string, options: MermaidRenderOpt
     await waitForFontsAndLayout(page);
     return page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: viewportWidth, height: viewportHeight } });
   });
+}
+
+// ── 正文配图画框（与桌面 localImageRenderService 一致）────────────────────────
+/** 正文配图统一设计宽度，生成 Prompt 与渲染画框共用；导出 Word 时再等比缩小。 */
+export const DESIGN_WIDTH = 1240;
+/** 画框比例 → 设计高度（1240 × H）。 */
+export const FRAME_HEIGHTS = { square: 1240, wide: 827, tall: 1653, panorama: 698 } as const;
+export type FrameSize = keyof typeof FRAME_HEIGHTS;
+
+export function isFrameSize(value: unknown): value is FrameSize {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(FRAME_HEIGHTS, value);
+}
+
+export function frameHeightOf(frameSize: string): number {
+  if (!isFrameSize(frameSize)) throw new Error(`配图画框比例无效：${frameSize || '空'}`);
+  return FRAME_HEIGHTS[frameSize];
+}
+
+/** 按正文画框（1240 × H）渲染纯静态 SVG，默认 2 倍像素输出。 */
+export async function renderSvgFrameToPng(svg: string, frameSize: FrameSize, options: { deviceScaleFactor?: number } = {}): Promise<Buffer> {
+  return renderSvgToPng(svg, { width: DESIGN_WIDTH, height: frameHeightOf(frameSize), deviceScaleFactor: options.deviceScaleFactor ?? 2 });
 }

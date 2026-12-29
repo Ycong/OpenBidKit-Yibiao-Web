@@ -95,13 +95,15 @@ test('yibiao-asset:// 配图按 base_dir 解析并嵌入 Word', async () => {
       outline: [{
         id: '1',
         title: '系统架构',
-        content: '![系统架构图](yibiao-asset://generated-images/demo.png)',
+        content: '![系统架构图](yibiao-asset://generated-images/demo.png)\n\n图：系统架构图',
       }],
     });
 
     const documentXml = readZipEntry(result.buffer, 'word/document.xml');
     assert.match(documentXml, /<w:drawing/);
+    assert.match(documentXml, /图：系统架构图/);
     assert.equal(result.warnings.some((warning) => warning.includes('图片无法导出')), false);
+    assert.equal(result.warnings.length, 0, `不应出现导出告警：${result.warnings.join('；')}`);
   } finally {
     fs.rmSync(workspaceDir, { recursive: true, force: true });
   }

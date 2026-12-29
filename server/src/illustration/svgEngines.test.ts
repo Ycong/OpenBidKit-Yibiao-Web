@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { imageSize } from 'image-size';
+import { renderInfographicToPng } from './infographic';
+import { compileIsoScriptToSvg, renderIsoScriptToPng } from './iso';
+import { closeImageRenderer, isImageRendererAvailable } from './render';
+
+function pngDimensions(buffer: Buffer): { width: number; height: number } {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const result = imageSize(buffer as any) as { width?: number; height?: number };
+  return { width: result.width || 0, height: result.height || 0 };
+}
+
+const INFOGRAPHIC_DSL = `infographic sequence-circular-simple
+data
+  title PDCA质量闭环管理
+  desc 围绕质量目标实现全过程持续改进
+  sequences
+    - label 计划制定
+      desc 明确质量控制标准与关键检查点
+      icon clipboard
+    - label 过程实施
+      desc 按工艺规范组织现场施工与交底
+      icon wrench
+    - label 检验核查
+      desc 分项验收并记录偏差问题清单
+      icon search
+    - label 整改闭环
+      desc 根因分析并固化预防改进措施
+      icon check`;
+
+const ISO_SCRIPT = `const base = { x: 0, y: 0, w: 120, d: 80, r: 3 };
+const proj = kit.fitProjection(kit.boxCorners(base, 0, 26), width, height, { pad: 175, headroom: 105 });
+const body = [kit.solidSvg(kit.slabOf(base, 0, 4, proj), { tone: 'mid', halo: true, className: 'iso-tint-slate' })];
+body.push(kit.solidSvg(kit.slabOf({ x: 8, y: 8, w: 42, d: 30, r: 2 }, 4, 18, proj), { tone: 'hi', className: 'iso-tint-blue' }));
+const overlays = [kit.calloutSvg({ anchor: kit.iso([29, 23, 22], proj), elbow: [310, 200], labelPos: [48, 200], text: '核心机房区', align: 'left', tone: 'blue' })];
+return kit.bidFigureSvg({ width, height, title: '安装调试阶段场地空间布置示意', subtitle: '分区作业与主通道隔离管控', body, overlays, legend: [{ tint: 'blue', label: '核心机房' }] });`;
+
+test('renderInfographicToPng 渲染 AntV 信息图 DSL', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  const png = await renderInfographicToPng(INFOGRAPHIC_DSL, { frameSize: 'wide', deviceScaleFactor: 1 });
+  assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG');
+  assert.deepEqual(pngDimensions(png), { width: 1240, height: 827 });
+  await closeImageRenderer();
+});
+
+test('renderInfographicToPng 拒绝外网资源与未知模板', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  await assert.rejects(
+    () => renderInfographicToPng('infographic sequence-circular-simple\ndata\n  title x\n  icon ref:remote:https://example.com/a.svg', { frameSize: 'wide' }),
+    /禁止引用外网资源/,
+  );
+  await assert.rejects(
+    () => renderInfographicToPng('infographic no-such-template-xyz\ndata\n  title 示例', { frameSize: 'wide' }),
+    /未知的 Infographic 模板名/,
+  );
+  await closeImageRenderer();
+});
+
+test('compileIsoScriptToSvg 执行 iso-kit 脚本并输出完整 SVG', async () => {
+  const svg = await compileIsoScriptToSvg(ISO_SCRIPT, 1240, 827);
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svg, /安装调试阶段场地空间布置示意/);
+  assert.match(svg, /核心机房区/);
+  await assert.rejects(() => compileIsoScriptToSvg('return 123;', 1240, 827), /必须返回完整的 <svg>/);
+  await assert.rejects(() => compileIsoScriptToSvg('while (true) {}', 1240, 827), /脚本执行失败/);
+});
+
+test('renderIsoScriptToPng 渲染等轴测工程图为 PNG', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  const png = await renderIsoScriptToPng(ISO_SCRIPT, { frameSize: 'wide', deviceScaleFactor: 1 });
+  assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG');
+  assert.deepEqual(pngDimensions(png), { width: 1240, height: 827 });
+  await closeImageRenderer();
+});
