@@ -33,7 +33,10 @@ import {
   writeAiLog,
 } from './log';
 
-const AI_REQUEST_TIMEOUT_MS = 600000;
+// 单次 AI 请求（建连 + 读完响应/SSE 流）的总超时。桌面版为 600s，Web 端收紧为 300s：
+// 实测规划 ~15s、图解源码 ~114s、HTML 配图每轮 ~60s、生图 ~30s，300s 仍有 2.5 倍以上余量。
+// 超时错误标记为不可重试（见 createAbortError），避免挂起时被重试放大为 N 倍等待。
+export const AI_REQUEST_TIMEOUT_MS = 300000;
 const IMAGE_MODEL_TEST_TIMEOUT_MESSAGE = '生图模型测试超时，请检查 Base URL、API Key 或模型名称';
 const ANALYTICS_ENDPOINT = 'https://analytics.agnet.top/track';
 const ANALYTICS_PROJECT_NAME = 'yibiao-client';
@@ -129,10 +132,16 @@ function normalizeGoogleImageSize(imageConfig: any): string {
   return size || '1K';
 }
 
+// 超时不再重试：上游挂起（接受连接但不吐字）时重试只会把等待时间放大为 N 倍，
+// 且一直占用并发队列槽位。网络错误/5xx/429 等瞬时错误仍按原策略重试。
 function createAbortError(): Error {
   const error: any = new Error('AI 请求超时');
   error.name = 'AbortError';
-  return markAiRequestError(error, { retryable: true });
+  return markAiRequestError(error, { retryable: false });
+}
+
+export function createTimeoutErrorForTest(): Error {
+  return createAbortError();
 }
 
 function createOperationTimeout(timeoutMs: number) {
