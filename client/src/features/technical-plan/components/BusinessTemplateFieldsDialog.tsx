@@ -12,6 +12,8 @@ import BusinessTemplateTableSlots, {
   createTableSlotDrafts,
   type TableSlotDraft,
 } from './BusinessTemplateTableSlots';
+import { findTotalAmountLink } from './amountLinkage';
+import { toChineseAmount } from '../services/amountUppercase';
 
 interface BusinessTemplateFieldsDialogProps {
   open: boolean;
@@ -72,12 +74,21 @@ export default function BusinessTemplateFieldsDialog({
   const [assetsLoading, setAssetsLoading] = useState(false);
   const [assetsError, setAssetsError] = useState('');
   const [generatingRuleTables, setGeneratingRuleTables] = useState(false);
+  const totalAmountLink = useMemo(() => findTotalAmountLink(fields), [fields]);
 
   useEffect(() => {
     if (!open) return;
-    setDrafts(Object.fromEntries(fields.map((field) => [field.id, createDraft(field, values)])));
+    const next = Object.fromEntries(fields.map((field) => [field.id, createDraft(field, values)])) as Record<string, FieldDraft>;
+    if (totalAmountLink) {
+      const sourceText = (next[totalAmountLink.sourceId]?.text || '').trim();
+      const target = next[totalAmountLink.targetId];
+      if (target && !target.text.trim() && sourceText) {
+        target.text = toChineseAmount(sourceText) || '';
+      }
+    }
+    setDrafts(next);
     setKeyword('');
-  }, [open, fields, values]);
+  }, [open, fields, values, totalAmountLink]);
 
   // 打开对话框时读取最终商务模板版式；失败不影响表单填写。
   useEffect(() => {
@@ -227,7 +238,14 @@ export default function BusinessTemplateFieldsDialog({
   );
 
   const updateDraft = (id: string, patch: Partial<FieldDraft>) => {
-    setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] || { text: '', selected: [], option: '', image: '' }), ...patch } }));
+    setDrafts((prev) => {
+      const next = { ...prev, [id]: { ...(prev[id] || { text: '', selected: [], option: '', image: '' }), ...patch } };
+      if (totalAmountLink && id === totalAmountLink.sourceId && typeof patch.text === 'string') {
+        const target = next[totalAmountLink.targetId] || { text: '', selected: [], option: '', image: '' };
+        next[totalAmountLink.targetId] = { ...target, text: toChineseAmount(patch.text.trim()) || '' };
+      }
+      return next;
+    });
   };
 
   const toggleOption = (id: string, option: string) => {
@@ -378,6 +396,7 @@ export default function BusinessTemplateFieldsDialog({
                               <strong>{field.name}</strong>
                               {field.signature && <em className="business-template-badge">线下签章</em>}
                               {field.fill_by === 'manual' && !field.signature && <em className="business-template-badge">人工填写</em>}
+                              {totalAmountLink?.targetId === field.id && <em className="business-template-badge">由总价小写联动</em>}
                               {field.context && <code title={field.context}>{field.context}</code>}
                             </div>
                             <div className="business-template-field-input">
@@ -419,7 +438,11 @@ export default function BusinessTemplateFieldsDialog({
                                   type="text"
                                   value={draft.text}
                                   onChange={(event) => updateDraft(field.id, { text: event.target.value })}
-                                  placeholder={field.instruction || '请输入字段值'}
+                                  placeholder={totalAmountLink?.targetId === field.id
+                                    ? '由投标总价（小写）自动换算'
+                                    : field.instruction || '请输入字段值'}
+                                  readOnly={totalAmountLink?.targetId === field.id}
+                                  title={totalAmountLink?.targetId === field.id ? `由「${totalAmountLink.sourceName}」自动换算大写金额` : undefined}
                                 />
                               )}
                             </div>
