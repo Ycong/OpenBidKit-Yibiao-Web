@@ -102,11 +102,14 @@ export const technicalPlanApi = {
     // 含 AI 语义分类（通读模版正文），耗时可能超过默认 30s，单独放宽超时。
     return http.post<BidTemplateExtractResult>('/technical-plan/bid-template/extract', {}, { timeout: 300000 }).then((r) => r.data);
   },
-  saveBidTemplateFields(values: unknown[], ruleTables: BidTemplateRuleTableFill[] = []): Promise<{ ok: boolean; filled: boolean; fieldCount: number }> {
-    return http.post<{ ok: boolean; filled: boolean; fieldCount: number }>('/technical-plan/bid-template/fields', { values, ruleTables }).then((r) => r.data);
+  saveBidTemplateFields(values: unknown[], ruleTables: BidTemplateRuleTableFill[] = []): Promise<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }> {
+    return http.post<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }>('/technical-plan/bid-template/fields', { values, ruleTables }).then((r) => r.data);
   },
   getBidTemplateLayout(): Promise<{ ok: boolean; layout: BidTemplateLayout }> {
     return http.get<{ ok: boolean; layout: BidTemplateLayout }>('/technical-plan/bid-template/layout').then((r) => r.data);
+  },
+  checkBidTemplateLayout(): Promise<{ ok: boolean; report: BidTemplateLayoutCheckReport }> {
+    return http.post<{ ok: boolean; report: BidTemplateLayoutCheckReport }>('/technical-plan/bid-template/layout-check', {}, { timeout: 120000 }).then((r) => r.data);
   },
   getBidTemplateAttachments(): Promise<{ ok: boolean; attachments: BidTemplateAttachment[] }> {
     return http.get<{ ok: boolean; attachments: BidTemplateAttachment[] }>('/technical-plan/bid-template/attachments').then((r) => r.data);
@@ -172,6 +175,7 @@ export interface BidTemplateMetaInfo {
   removalCount?: number;
   repeatCount?: number;
   tableExpansionCount?: number;
+  layoutCheck?: { ok: boolean; errors: number; warnings: number; checkedAt?: string };
 }
 
 export interface BidTemplateState {
@@ -254,6 +258,8 @@ export interface BidTemplateAssetImage {
 export interface BidTemplateRuleTableFill {
   field_ids?: string[];
   slot?: string;
+  /** 清单表以给定 columns/rows 整表替换；表格位置与照原表填写不写。 */
+  rebuild?: boolean;
   columns?: string[];
   rows: Array<{
     from?: number;
@@ -281,4 +287,37 @@ export interface BidTemplateExtractResult {
   candidateCount?: number;
   classificationSource?: 'ai' | 'local' | 'none';
   candidates: unknown[];
+}
+
+/** 商务模板版式校验问题（字段槽位 / 规则表 / 页码引用 / 导出结构）。 */
+export interface BidTemplateLayoutIssue {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
+  path?: string;
+  fieldId?: string;
+  fieldName?: string;
+  chapterId?: string;
+  tableId?: string;
+  row?: number;
+  column?: number;
+}
+
+/** 版式校验报告（服务端 layout-check.json 同结构）。 */
+export interface BidTemplateLayoutCheckReport {
+  ok: boolean;
+  scope: 'bid-template';
+  skipped?: boolean;
+  checkedAt?: string;
+  summary: {
+    errors: number;
+    warnings: number;
+    infos: number;
+    fieldCount: number;
+    slotCount: number;
+    tableCount: number;
+    ruleTableCount: number;
+    pageRefCount: number;
+  };
+  issues: BidTemplateLayoutIssue[];
 }

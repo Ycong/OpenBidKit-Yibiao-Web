@@ -3,7 +3,7 @@
 // 保存后由服务端 fill-template-fields 回填生成 template-filled.docx，整本导出自动使用。
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useState } from 'react';
-import type { BidTemplateAssetImage, BidTemplateFieldDefinition, BidTemplateLayout, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
+import type { BidTemplateAssetImage, BidTemplateFieldDefinition, BidTemplateLayout, BidTemplateLayoutCheckReport, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
 import BusinessTemplateAttachmentField from './BusinessTemplateAttachmentField';
 import BusinessTemplateLayoutPreview from './BusinessTemplateLayoutPreview';
 import BusinessTemplateRuleTables, { buildRuleTableFills, collectRuleTables, extractRuleTableDraftValues } from './BusinessTemplateRuleTables';
@@ -66,10 +66,13 @@ export default function BusinessTemplateFieldsDialog({
   const [drafts, setDrafts] = useState<Record<string, FieldDraft>>({});
   const [slotDrafts, setSlotDrafts] = useState<Record<string, TableSlotDraft>>({});
   const [keyword, setKeyword] = useState('');
-  const [view, setView] = useState<'form' | 'preview'>('form');
+  const [view, setView] = useState<'form' | 'preview' | 'check'>('form');
   const [layout, setLayout] = useState<BidTemplateLayout | null>(null);
   const [layoutLoading, setLayoutLoading] = useState(false);
   const [layoutError, setLayoutError] = useState('');
+  const [layoutCheck, setLayoutCheck] = useState<BidTemplateLayoutCheckReport | null>(null);
+  const [layoutCheckLoading, setLayoutCheckLoading] = useState(false);
+  const [layoutCheckError, setLayoutCheckError] = useState('');
   const [assetImages, setAssetImages] = useState<BidTemplateAssetImage[]>([]);
   const [assetsLoading, setAssetsLoading] = useState(false);
   const [assetsError, setAssetsError] = useState('');
@@ -99,6 +102,9 @@ export default function BusinessTemplateFieldsDialog({
     setView('form');
     setLayout(null);
     setLayoutError('');
+    setLayoutCheck(null);
+    setLayoutCheckError('');
+    setLayoutCheckLoading(false);
     const api = window.yibiao?.technicalPlan;
     if (!api?.getBidTemplateLayout) {
       setLayoutError('当前环境不支持读取商务模板版式。');
@@ -248,6 +254,26 @@ export default function BusinessTemplateFieldsDialog({
     });
   };
 
+  const runLayoutCheck = () => {
+    if (layoutCheckLoading) return;
+    const api = window.yibiao?.technicalPlan;
+    if (!api?.checkBidTemplateLayout) {
+      setLayoutCheckError('当前环境不支持商务模板版式校验。');
+      return;
+    }
+    setLayoutCheckLoading(true);
+    setLayoutCheckError('');
+    api.checkBidTemplateLayout()
+      .then((result) => {
+        setLayoutCheck(result?.report || null);
+      })
+      .catch((error) => {
+        setLayoutCheck(null);
+        setLayoutCheckError(error instanceof Error ? error.message : '商务模板版式校验失败');
+      })
+      .finally(() => setLayoutCheckLoading(false));
+  };
+
   const toggleOption = (id: string, option: string) => {
     setDrafts((prev) => {
       const draft = prev[id] || { text: '', selected: [], option: '', image: '' };
@@ -312,6 +338,18 @@ export default function BusinessTemplateFieldsDialog({
               >
                 版式预览
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'check'}
+                className={view === 'check' ? 'is-active' : undefined}
+                onClick={() => {
+                  setView('check');
+                  if (!layoutCheck && !layoutCheckLoading) runLayoutCheck();
+                }}
+              >
+                版式校验
+              </button>
             </div>
             {(ruleTables.length > 0 || tableSlotFields.length > 0) && onGenerateRuleTables && (
               <div className="business-template-ai-rule-actions">
@@ -338,7 +376,51 @@ export default function BusinessTemplateFieldsDialog({
             )}
           </div>
 
-          {view === 'preview' ? (
+          {view === 'check' ? (
+            <div className="business-template-layout-check">
+              {layoutCheckLoading ? (
+                <div className="business-template-preview-state">正在校验商务模板版式…</div>
+              ) : layoutCheckError ? (
+                <div className="business-template-preview-state is-error">
+                  <strong>版式校验失败</strong>
+                  <p>{layoutCheckError}</p>
+                  <button type="button" className="secondary-action" onClick={runLayoutCheck}>重新校验</button>
+                </div>
+              ) : layoutCheck ? (
+                <>
+                  <div className={`business-template-layout-check-summary${layoutCheck.ok ? ' is-ok' : ' is-error'}`}>
+                    <div>
+                      <strong>
+                        {layoutCheck.ok
+                          ? '版式校验通过'
+                          : `发现 ${layoutCheck.summary.errors} 项错误、${layoutCheck.summary.warnings} 项提示`}
+                      </strong>
+                      <p>
+                        字段 {layoutCheck.summary.fieldCount} 个 · 槽位 {layoutCheck.summary.slotCount} 处 · 规则表 {layoutCheck.summary.ruleTableCount} 张 · 页码引用 {layoutCheck.summary.pageRefCount} 处
+                      </p>
+                    </div>
+                    <button type="button" className="secondary-action" onClick={runLayoutCheck}>重新校验</button>
+                  </div>
+                  {layoutCheck.issues.length > 0 ? (
+                    <ul className="business-template-layout-check-list">
+                      {layoutCheck.issues.map((issue, index) => (
+                        <li key={`${issue.code}-${index}`} className={`is-${issue.severity}`}>
+                          <span className="business-template-layout-check-badge">
+                            {issue.severity === 'error' ? '错误' : issue.severity === 'warning' ? '提示' : '说明'}
+                          </span>
+                          <span>{issue.message}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="business-template-preview-hint">当前模板的字段槽位、规则表行列与页码引用均未发现问题。</p>
+                  )}
+                </>
+              ) : (
+                <div className="business-template-preview-state">尚未校验，点击“重新校验”。</div>
+              )}
+            </div>
+          ) : view === 'preview' ? (
             layoutLoading ? (
               <div className="business-template-preview-state">正在读取商务模板版式…</div>
             ) : layoutError ? (

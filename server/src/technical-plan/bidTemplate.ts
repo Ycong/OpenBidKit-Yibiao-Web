@@ -54,6 +54,14 @@ import {
   collectRuleTableSpecs,
   generateRuleTablesWithRepair,
 } from './bidTemplateRuleTables';
+import {
+  buildTemplateLayoutCheckReport,
+  checkRuleTableFills,
+  checkTemplateLayout,
+  formatTemplateLayoutIssues,
+  type TemplateLayoutCheckReport,
+  type TemplateLayoutIssue,
+} from './templateLayoutCheck';
 
 export {
   buildTemplateFieldSelections,
@@ -89,6 +97,8 @@ export const BID_TEMPLATE_PREVIEW_NAME = 'template-preview.txt';
 /** 槽位分类结果（AI 或本地兜底）落盘，便于复现与排查。 */
 export const BID_TEMPLATE_CLASSIFICATION_NAME = 'classification.json';
 export const BID_TEMPLATE_RULE_TABLES_NAME = 'rule-tables.json';
+/** 最近一次版式校验报告（抽取/保存/规则表生成/导出前/手动校验都会更新）。 */
+export const BID_TEMPLATE_LAYOUT_CHECK_NAME = 'layout-check.json';
 export const BID_TEMPLATE_ATTACHMENTS_DIR_NAME = 'attachments';
 const ATTACHMENT_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
 const ATTACHMENT_IMAGE_MIME: Record<string, string> = {
@@ -128,6 +138,8 @@ export interface BidTemplateAssetImage {
 export interface BidTemplateRuleTableFill {
   field_ids?: string[];
   slot?: string;
+  /** 清单表以给定 columns/rows 整表替换（Rebuild）；表格位置与照原表填写不写。 */
+  rebuild?: boolean;
   columns?: string[];
   rows: Array<{
     from?: number;
@@ -190,6 +202,8 @@ export interface BidTemplateMeta {
   removalCount?: number;
   repeatCount?: number;
   tableExpansionCount?: number;
+  /** 最近一次版式校验摘要；完整问题见 layout-check.json。 */
+  layoutCheck?: { ok: boolean; errors: number; warnings: number; checkedAt: string };
 }
 
 /** apply-template-fields 产出的最终字段定义（fields.json）。 */
@@ -559,6 +573,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       attachmentsDir: path.join(dir, BID_TEMPLATE_ATTACHMENTS_DIR_NAME),
       attachmentsRelativeDir: bidTemplateRelativePath(BID_TEMPLATE_ATTACHMENTS_DIR_NAME),
       ruleTablesAbs: path.join(dir, BID_TEMPLATE_RULE_TABLES_NAME),
+      layoutCheckAbs: path.join(dir, BID_TEMPLATE_LAYOUT_CHECK_NAME),
     };
   }
 
@@ -746,6 +761,26 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       tableExpansionCount: classification.table_expansions.length,
     };
     await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8');
+    // 抽取完成即做一次版式自检：字段槽位、规则表与页码引用问题写入 meta 告警，完整报告落 layout-check.json。
+    try {
+      const report = await checkBidTemplateLayout(projectId, { persist: true });
+      if (!report.skipped) {
+        meta.layoutCheck = {
+          ok: report.ok,
+          errors: report.summary.errors,
+          warnings: report.summary.warnings,
+          checkedAt: report.checkedAt || new Date().toISOString(),
+        };
+      }
+      const messages = report.issues
+        .filter((item) => item.severity === 'error' || item.severity === 'warning')
+        .map((item) => `版式校验：${item.message}`);
+      if (messages.length) meta.warnings.push(...messages);
+      await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8');
+    } catch (error) {
+      meta.warnings.push(`版式校验未执行：${error instanceof Error ? error.message : String(error)}`);
+      await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8').catch(() => undefined);
+    }
     return { ok: true, meta, fieldCount, candidateCount: candidates.length, classificationSource, candidates };
   }
 
@@ -788,6 +823,87 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     }
     const layout = await service.readTemplateLayout(files.workspaceDir, bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME));
     return { layout };
+  }
+
+  /**
+   * 执行完整版式校验：字段槽位、章节块范围、规则表回填、字段值/规则表/目录正文的页码引用，
+   * 并把结构化报告写入 layout-check.json。
+   * - options.layout 已知时直接复用，避免重复调用助手；
+   * - options.outline 已知时直接复用（导出前传入当前目录），否则尝试读取技术方案；
+   * - options.persist === false 时不落盘（单测/临时检查用）。
+   */
+  async function checkBidTemplateLayout(
+    projectId: number,
+    options: { outline?: Array<Record<string, unknown>>; layout?: TemplateLayoutFile; persist?: boolean } = {},
+  ): Promise<TemplateLayoutCheckReport> {
+    const files = pathsFor(projectId);
+    const state = await readBidTemplateState(projectId);
+    const fieldDefs = state.fields?.fields ?? [];
+    if (!fieldDefs.length) {
+      const checkedAt = new Date().toISOString();
+      if (options.persist !== false) await fs.rm(files.layoutCheckAbs, { force: true }).catch(() => undefined);
+      return buildTemplateLayoutCheckReport([
+        { severity: 'info', code: 'layout_check_skipped', message: '尚未生成商务模板字段，跳过版式校验。' },
+      ], { ruleTableCount: state.ruleTables.length }, { checkedAt, skipped: true });
+    }
+
+    const extraIssues: TemplateLayoutIssue[] = [];
+    let layout: TemplateLayoutFile | null = options.layout || null;
+    if (!layout) {
+      let finalExists = true;
+      try {
+        await fs.access(files.finalAbs);
+      } catch {
+        finalExists = false;
+      }
+      if (!finalExists) {
+        extraIssues.push({
+          severity: 'error',
+          code: 'layout_template_missing',
+          message: '商务模板最终底稿 template-final.docx 不存在，无法读取版式（请重新抽取商务模板）',
+          path: 'template-final.docx',
+        });
+      } else {
+        try {
+          layout = await service.readTemplateLayout(files.workspaceDir, bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME));
+        } catch (error) {
+          extraIssues.push({
+            severity: 'error',
+            code: 'layout_read_failed',
+            message: `读取商务模板版式失败：${error instanceof Error ? error.message : String(error)}`,
+            path: 'template-final.docx',
+          });
+        }
+      }
+    }
+
+    let outline = options.outline;
+    if (!outline) {
+      try {
+        const plan = (await store.loadTechnicalPlan(projectId)) as unknown as { outlineData?: { outline?: unknown } };
+        const loaded = plan.outlineData?.outline;
+        if (Array.isArray(loaded)) outline = loaded as Array<Record<string, unknown>>;
+      } catch {
+        // 读不到目录时仍校验版式与规则表；有页码引用时报告会提示未校验目录。
+      }
+    }
+
+    const report = checkTemplateLayout(layout, {
+      // 章节块号只在 fields.json（apply-template-fields 按最终底稿写入）中才是最终块号；
+      // meta.chapters 是源模版块号，不能拿来对照最终版式，缺失时跳过章节范围校验。
+      chapters: state.fields?.chapters || [],
+      fields: fieldDefs,
+    }, {
+      ruleTables: state.ruleTables,
+      values: state.values,
+      outline,
+      extraIssues,
+    });
+    const finalReport: TemplateLayoutCheckReport = { ...report, checkedAt: new Date().toISOString() };
+    if (options.persist !== false) {
+      await fs.writeFile(files.layoutCheckAbs, `${JSON.stringify(finalReport, null, 2)}\n`, 'utf8').catch(() => undefined);
+    }
+    return finalReport;
   }
 
   /** 把图片字节写入工作区附件目录，返回 fill-template-fields 可直接使用的工作区相对路径。 */
@@ -994,7 +1110,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   }
 
   /** 保存字段值并回填生成 template-filled.docx（values 需为 C# fill-template-fields 的字段值形状；ruleTables 走 rule_tables 规则表回填）。 */
-  async function saveBidTemplateFields(projectId: number, values: unknown[], ruleTables: unknown[] = []): Promise<{ ok: true; filled: boolean; fieldCount: number }> {
+  async function saveBidTemplateFields(projectId: number, values: unknown[], ruleTables: unknown[] = []): Promise<{ ok: true; filled: boolean; fieldCount: number; warnings: string[] }> {
     assertHelperAvailable(service);
     const files = pathsFor(projectId);
     const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
@@ -1021,6 +1137,21 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       .filter((item) => item && typeof item === 'object') as BidTemplateRuleTableFill[];
     const persistedRuleTables = readJsonFile<{ ruleTables?: BidTemplateRuleTableFill[] } | null>(files.ruleTablesAbs, null)?.ruleTables || [];
     const mergedRuleTables = mergeRuleTableFills(persistedRuleTables, normalizedRuleTables);
+    // 保存前先做纯逻辑规则表校验：行列越界、from/like 顺序、新建表形状等问题直接以可读提示拒绝，
+    // 不必等写入 Word 后才由 C# 抛错；读不到版式时保持原行为（由 C# 兜底校验）。
+    let layoutForCheck: TemplateLayoutFile | null = null;
+    try {
+      layoutForCheck = await service.readTemplateLayout(files.workspaceDir, bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME));
+    } catch {
+      layoutForCheck = null;
+    }
+    if (layoutForCheck) {
+      const ruleIssues = checkRuleTableFills(layoutForCheck, fields, mergedRuleTables)
+        .filter((item) => item.severity === 'error');
+      if (ruleIssues.length) {
+        throw new Error(`规则表校验失败：${formatTemplateLayoutIssues(ruleIssues, 5)}`);
+      }
+    }
     await service.fillTemplateFields(files.workspaceDir, {
       input: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
       output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
@@ -1032,8 +1163,20 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     await fs.writeFile(files.valuesAbs, JSON.stringify(valueMap, null, 2), 'utf8');
     if (mergedRuleTables.length) {
       await fs.writeFile(files.ruleTablesAbs, JSON.stringify({ ruleTables: mergedRuleTables, savedAt: new Date().toISOString() }, null, 2), 'utf8');
+    } else {
+      await fs.rm(files.ruleTablesAbs, { force: true });
     }
-    return { ok: true, filled: true, fieldCount: payload.length };
+    // 回填成功后做一次完整校验（含页码引用），把非阻断提示返回给界面并更新 layout-check.json。
+    let warnings: string[] = [];
+    try {
+      const report = await checkBidTemplateLayout(projectId, { layout: layoutForCheck || undefined, persist: true });
+      warnings = report.issues
+        .filter((item) => item.severity === 'error' || item.severity === 'warning')
+        .map((item) => item.message);
+    } catch (error) {
+      warnings = [`版式校验未执行：${error instanceof Error ? error.message : String(error)}`];
+    }
+    return { ok: true, filled: true, fieldCount: payload.length, warnings };
   }
 
   /** 调用 AI 自动编制规则表（清单表逐行/补行 + table 槽位新建表），写入 rule_tables 并回填 Word。 */
@@ -1093,6 +1236,12 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       },
       requestJson: options.requestJson,
       fill: async (ruleTables) => {
+        // 先做纯逻辑契约校验：C# 会拒绝的越界/顺序/形状问题提前变成可读错误，由生成循环回传 AI 修复。
+        const ruleIssues = checkRuleTableFills(layout, fields, ruleTables)
+          .filter((item) => item.severity === 'error');
+        if (ruleIssues.length) {
+          throw new Error(`规则表校验失败：${formatTemplateLayoutIssues(ruleIssues, 5)}`);
+        }
         await service.fillTemplateFields(files.workspaceDir, {
           input: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
           output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
@@ -1108,13 +1257,25 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       repairRounds: generated.repairRounds,
       generatedAt: new Date().toISOString(),
     }, null, 2), 'utf8');
+    let warnings = [...generated.warnings];
+    try {
+      const report = await checkBidTemplateLayout(projectId, { layout, outline, persist: true });
+      warnings = [
+        ...warnings,
+        ...report.issues
+          .filter((item) => item.severity === 'error' || item.severity === 'warning')
+          .map((item) => `版式校验：${item.message}`),
+      ];
+    } catch (error) {
+      warnings.push(`版式校验未执行：${error instanceof Error ? error.message : String(error)}`);
+    }
     return {
       ok: true,
       ruleTables: generated.ruleTables,
       tableCount: generated.tableCount,
       rowCount: generated.rowCount,
       unresolved: generated.unresolved,
-      warnings: generated.warnings,
+      warnings,
       repairRounds: generated.repairRounds,
     };
   }
@@ -1173,6 +1334,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     extractBidTemplate,
     readBidTemplateState,
     readBidTemplateLayout,
+    checkBidTemplateLayout,
     saveBidTemplateFields,
     generateBidTemplateRuleTables,
     saveBidTemplateAttachment,

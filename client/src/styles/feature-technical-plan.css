@@ -5259,6 +5259,93 @@
   margin: 0;
 }
 
+.business-template-layout-check {
+  display: grid;
+  gap: 12px;
+}
+
+.business-template-layout-check-summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #f0f7f1;
+  border: 1px solid #cfe6d2;
+  border-radius: 12px;
+}
+
+.business-template-layout-check-summary.is-error {
+  background: #fdf3f2;
+  border-color: #f3c7c2;
+}
+
+.business-template-layout-check-summary strong {
+  display: block;
+  font-size: 13px;
+  color: #1d6b32;
+}
+
+.business-template-layout-check-summary.is-error strong {
+  color: #b42318;
+}
+
+.business-template-layout-check-summary p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #6b7a94;
+}
+
+.business-template-layout-check-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.business-template-layout-check-list li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #344054;
+  background: #f6f8fc;
+  border: 1px solid #e4eaf3;
+  border-radius: 10px;
+}
+
+.business-template-layout-check-list li.is-error {
+  background: #fff6f5;
+  border-color: #f3d4d0;
+}
+
+.business-template-layout-check-list li.is-info {
+  color: #51607a;
+}
+
+.business-template-layout-check-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1752c8;
+  background: #e7efff;
+  border-radius: 6px;
+}
+
+.business-template-layout-check-list li.is-error .business-template-layout-check-badge {
+  color: #b42318;
+  background: #fde5e2;
+}
+
+.business-template-layout-check-list li.is-warning .business-template-layout-check-badge {
+  color: #93610c;
+  background: #fdf0d5;
+}
+
 /* 商务模板附件字段：上传 + 资信库选图 */
 .business-template-attachment-field {
   display: grid;
