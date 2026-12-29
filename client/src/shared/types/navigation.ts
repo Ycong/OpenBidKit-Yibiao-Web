@@ -34,6 +34,11 @@ export type SectionId =
   | 'docs-usage'
   | 'docs-config'
   | 'faq'
+  | 'service-center'
+  | 'notices'
+  | 'changelogs'
+  | 'featured-resources'
+  | 'plugin-guide'
   | 'user-management'
   | 'prompt-management';
 

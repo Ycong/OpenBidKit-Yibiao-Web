@@ -28,6 +28,7 @@ import { taskRoutes } from './routes/tasks';
 import { feedbackRoutes } from './routes/feedback';
 import { docsRoutes } from './routes/docs';
 import { promptReadRoutes, promptAdminRoutes } from './routes/prompts';
+import { remoteContentRoutes } from './routes/remote-content';
 import { agentRoutes } from './routes/agent';
 import { verifyToken, createRequireAdmin, createRequireProject } from './auth/middleware';
 import { createRequireModule } from './auth/permissions';
@@ -158,6 +159,8 @@ await app.register(
     await protectedApp.register(eventRoutes, { prefix: '/api' });
     // 提示词目录只读：任何登录用户可读（招标解析页需拉任务列表）。promptText 正文见 admin 路由。
     await protectedApp.register(promptReadRoutes, { prefix: '/api' });
+    // 远端公告/更新日志/精选资源：登录可读，服务端代理外部公共接口并做缓存降级。
+    await protectedApp.register(remoteContentRoutes, { prefix: '/api' });
     // Agent sidecar 运维：status 登录可读，self-check/restart 路由内 admin 校验。
     await protectedApp.register(agentRoutes, { prefix: '/api' });
     // 模块门禁：使用文档。普通用户需 modules 含 docs。

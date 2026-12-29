@@ -5,6 +5,7 @@ import { useProject } from '../../app/ProjectContext';
 import { useQueryClient } from '@tanstack/react-query';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import CreateProjectModal from '../../components/CreateProjectModal';
+import { useRemoteContentUnread } from '../api/useRemoteContentUnread';
 
 interface SecondaryMenuPageProps {
   menuItem: AppMenuItem;
@@ -16,6 +17,7 @@ function SecondaryMenuPage({ menuItem, onNavigate }: SecondaryMenuPageProps) {
   const { showToast } = useToast();
   const { projects, activeProjectId, switchTo, createAndSwitch } = useProject();
   const qc = useQueryClient();
+  const { noticeUnread, changelogUnread } = useRemoteContentUnread(menuItem.id === 'service-center');
   const [needCreateConfirm, setNeedCreateConfirm] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
 
@@ -103,20 +105,26 @@ function SecondaryMenuPage({ menuItem, onNavigate }: SecondaryMenuPageProps) {
 
         {children.length ? (
           <div className="secondary-menu-list" aria-label={`${menuItem.label}二级菜单`}>
-            {children.map((item) => (
+            {children.map((item) => {
+              const hasUnread = (item.id === 'notices' && noticeUnread) || (item.id === 'changelogs' && changelogUnread);
+              return (
               <button key={item.id} type="button" className="secondary-menu-row" onClick={() => handleItemClick(item)}>
                 <span className="secondary-menu-row-icon" aria-hidden="true">
                   <SubMenuIcon item={item} />
                 </span>
                 <span className="secondary-menu-row-copy">
-                  <strong>{item.label}</strong>
+                  <strong>
+                    {item.label}
+                    {hasUnread ? <span className="secondary-menu-unread-dot" aria-label="有未读内容" /> : null}
+                  </strong>
                   <small>{item.description}</small>
                 </span>
                 <span className="secondary-menu-row-arrow">
                   <ArrowIcon />
                 </span>
               </button>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="secondary-menu-empty">

@@ -30,11 +30,6 @@ const agentSelfCheckStatusMeta: Record<AgentSelfCheckUiStatus, { label: string; 
   error: { label: '异常', description: '智能体链路自检失败，请查看下方错误详情。' },
 };
 
-const updateChannelOptions: Array<{ value: UpdateChannel; label: string; description: string }> = [
-  { value: 'github', label: 'GitHub', description: '使用 GitHub Release 检查和下载更新' },
-  { value: 'cloudflare', label: 'Cloudflare', description: '使用 Cloudflare R2 镜像检查和下载更新' },
-];
-
 const defaultAgentModeScenarios: AgentModeScenariosConfig = {
   existing_plan_expansion_original_outline_extraction: true,
 };
@@ -761,13 +756,6 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
     }));
   };
 
-  const updateUpdateChannel = (updateChannel: UpdateChannel) => {
-    setState((prev) => ({
-      ...prev,
-      general: { ...prev.general, update_channel: updateChannel },
-    }));
-  };
-
   const updateGpuHardwareAcceleration = (enabled: boolean) => {
     setState((prev) => ({
       ...prev,
@@ -1437,20 +1425,13 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <option value="classic">经典布局</option>
               </select>
             </div>
-            <label className="settings-row">
+            <div className="settings-row">
               <div className="settings-row-copy">
                 <strong>自动更新渠道</strong>
-                <span>{updateChannelOptions.find((option) => option.value === state.general.update_channel)?.description || '选择自动检查更新和下载客户端安装包的来源'}</span>
+                <span>Web 版由服务端统一部署升级，不在此选择客户端自动更新渠道；版本变化可查看「服务与资源 → 更新日志」。</span>
               </div>
-              <select
-                value={state.general.update_channel}
-                onChange={(event) => updateUpdateChannel(event.target.value as UpdateChannel)}
-              >
-                {updateChannelOptions.map((option) => (
-                  <option value={option.value} key={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </label>
+              <span className="settings-readonly-note">服务端统一更新</span>
+            </div>
             <label className="settings-row">
               <div className="settings-row-copy">
                 <strong>GPU 硬件加速</strong>
