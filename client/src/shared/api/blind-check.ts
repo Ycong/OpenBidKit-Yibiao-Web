@@ -38,7 +38,7 @@ export const blindCheckApi = {
   clear(): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>('/blind-check/clear').then((res) => res.data);
   },
-  saveUiState(patch: { step?: string; presetTab?: string; resultTab?: string; fixRules?: string[] }): Promise<BlindCheckWebState> {
+  saveUiState(patch: { step?: string; presetTab?: string; resultTab?: string; fixRules?: string[]; fixAiEnabled?: boolean }): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>('/blind-check/ui-state', patch).then((res) => res.data);
   },
   selectPreset(presetId: string): Promise<BlindCheckWebState> {
@@ -59,7 +59,7 @@ export const blindCheckApi = {
   runReview(): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>('/blind-check/run-review', {}, { timeout: LONG_TIMEOUT }).then((res) => res.data);
   },
-  runFix(payload: { fixRules?: string[] } = {}): Promise<BlindCheckWebState> {
+  runFix(payload: { fixRules?: string[]; ai?: boolean } = {}): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>('/blind-check/run-fix', payload, { timeout: LONG_TIMEOUT }).then((res) => res.data);
   },
   async downloadFixedDocument(): Promise<{ blob: Blob; fileName: string }> {

@@ -1215,6 +1215,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     maxRetries: number;
     retryAttempts: AgentRetryAttempt[];
     jsonValidationSchemas?: Record<string, object>;
+    createTools?: AgentRunTaskPayload['create_tools'];
     sessionsDir?: string;
     sessionFile?: string;
     onSessionCreated: (session: PiSessionRuntime, snapshot: PiSessionSnapshot) => void;
@@ -1227,6 +1228,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
       config,
       timeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS,
       jsonValidationSchemas: input.jsonValidationSchemas,
+      createTools: input.createTools,
       sessionsDir: input.sessionsDir,
       sessionFile: input.sessionFile,
       requestUserQuestion,
@@ -1374,6 +1376,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
         maxRetries,
         retryAttempts,
         jsonValidationSchemas: payload.json_validation_schemas,
+        createTools: payload.create_tools,
         sessionsDir: persistentTask?.paths.sessionsDir,
         sessionFile: persistentTask?.sessionFile,
         onSessionCreated: (session, snapshot) => {

@@ -6,6 +6,8 @@
 // 单 sidecar 串行：同一时刻仅 1 个 agent 任务运行，其余排队 → 队首命中占用时 resolve busy 哨兵。
 // runner 既有契约（isAgentBusyResult）已假定单飞，故 busy 经返回值（非同步抛错）传递。
 
+import type { PiTypeBuilder } from './pi/piJsonValidationTool';
+
 export interface AgentTaskFile {
   /** 相对 agent workspace 的路径；运行时会经 safeRelativePath 净化（拒 .. / opencode.json / agents.md / .opencode / .claude） */
   path: string;
@@ -64,6 +66,8 @@ export interface AgentRunTaskPayload {
   onActivity?: (event: AgentActivityEvent) => void;
   /** pi: JSON Schema 映射（相对 workspace 路径 → schema），供 json-validation 工具校验 agent 输出；opencode 忽略 */
   json_validation_schemas?: Record<string, object>;
+  /** pi: 为当前任务追加工具定义（需含 name），由运行时用 defineTool 包装；opencode 忽略 */
+  create_tools?: (context: { Type: PiTypeBuilder; workspaceDir: string }) => Array<{ name: string; [key: string]: unknown }>;
   /** pi: 持久任务（可恢复）；V1 不传（一次性），V2 多阶段状态机用；opencode 忽略 */
   persistent_task?: {
     task_key: string;

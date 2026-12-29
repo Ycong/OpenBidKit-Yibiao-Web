@@ -474,6 +474,11 @@
   white-space: pre-wrap;
 }
 
+.blind-check-notice p,
+.blind-check-warning p {
+  margin: 6px 0 0;
+}
+
 .blind-check-empty {
   padding: 28px 16px;
   color: var(--yb-text-soft);
@@ -917,6 +922,105 @@
 .blind-check-fix-result h3 {
   margin: 6px 0 0;
   font-size: 15px;
+}
+
+.blind-check-fix-mode {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #f8faff;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 14px;
+}
+
+.blind-check-fix-mode-head {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.blind-check-fix-mode-head strong {
+  font-size: 14px;
+}
+
+.blind-check-fix-mode-head small {
+  flex: 1 1 420px;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.blind-check-fix-mode-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.blind-check-fix-mode-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.blind-check-fix-mode-options label.is-disabled {
+  color: var(--yb-text-muted);
+  cursor: not-allowed;
+}
+
+.blind-check-fix-mode-options input {
+  accent-color: var(--yb-primary);
+}
+
+.blind-check-fix-items {
+  display: grid;
+  gap: 10px;
+}
+
+.blind-check-fix-filter {
+  border-bottom: 0;
+}
+
+.blind-check-fix-badges {
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.blind-check-fix-badges em {
+  padding: 2px 7px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.blind-check-fix-badges em.is-fixed {
+  color: #2d6a3e;
+  background: #e9f7ee;
+}
+
+.blind-check-fix-badges em.is-pending {
+  color: #92251a;
+  background: #fde8e4;
+}
+
+.blind-check-group.is-fix-fixed {
+  border-color: rgba(45, 106, 62, 0.18);
+}
+
+.blind-check-location del {
+  color: #92251a;
+  text-decoration: line-through;
+}
+
+.blind-check-location ins {
+  margin-left: 6px;
+  color: #2d6a3e;
+  text-decoration: none;
 }
 
 @media (max-width: 900px) {

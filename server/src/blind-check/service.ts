@@ -5,9 +5,19 @@ import path from 'node:path';
 import { getOpenXmlHelperService, type OpenXmlHelperService } from '../openxml/service';
 import type { AgentService } from '../agent/types';
 import { collectImageColorFacts, writeGrayscaleCopy } from './imageColor';
-import { mapFixReport, mapReport, summaryOfGroups } from './report';
-import { normalizeFixRules } from './presets';
+import { mapFixReport, mapReport } from './report';
+import { FIX_RULE_IDS, normalizeFixRules } from './presets';
+import {
+  buildFixItems,
+  buildIssueList,
+  fixScope,
+  issueSummary,
+  newProblemGroups,
+  pendingSummary,
+  reviewForResult,
+} from './review';
 import { runBlindCheckReviewAgent } from './reviewAgent';
+import { runBlindCheckFixAgent } from './fixAgent';
 import {
   fixedOutputRelativePath,
   loadState,
@@ -16,12 +26,21 @@ import {
   saveFixResult,
   saveReview,
   saveResult,
+  saveUiState,
   type BlindCheckWebState,
 } from './store';
-import type { BlindCheckFixResultState, BlindCheckResultState } from './types';
+import type {
+  BlindCheckDispositionClause,
+  BlindCheckDispositionItem,
+  BlindCheckDumpImage,
+  BlindCheckFixAgent,
+  BlindCheckFixEdit,
+  BlindCheckFixResultState,
+  BlindCheckResultState,
+} from './types';
 
 export interface BlindCheckServiceDeps {
-  openXml?: Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump'>;
+  openXml?: Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump' | 'blindCheckEdit'>;
   agentService?: AgentService;
 }
 
@@ -132,12 +151,8 @@ export async function runBlindCheckAiReview(
       image_facts: [],
       heading_fallback: true,
     });
-    const dump = (dumpReport || {}) as unknown as { text?: string; images?: Array<{ id?: string; part?: string }> };
-    try {
-      tenderText = await fs.readFile(path.join(input.workspaceDir, 'technical-plan', 'tender.md'), 'utf8');
-    } catch {
-      tenderText = '';
-    }
+    const dump = (dumpReport || {}) as unknown as { text?: string; images?: BlindCheckDumpImage[] };
+    tenderText = await readTenderText(input.workspaceDir);
     const pageCount = await readDocumentPageCount(input.sourcePath);
     const result = await runBlindCheckReviewAgent({
       groups: state.result.groups,
@@ -154,6 +169,7 @@ export async function runBlindCheckAiReview(
       inputSignature: input.signature,
       tenderName: tenderNameFallback,
       review: result.review,
+      images: Array.isArray(dump.images) ? dump.images : [],
       error: null,
       updatedAt: now(),
     });
@@ -171,10 +187,19 @@ export async function runBlindCheckAiReview(
   }
 }
 
-/** 自动修复：只修复当前文件、当前预设下已成功检查的结果；输出副本到工作区，原文件不改动。 */
+/** 读取当前项目的招标文件正文（缺失时返回空字符串）。 */
+async function readTenderText(workspaceDir: string): Promise<string> {
+  try {
+    return await fs.readFile(path.join(workspaceDir, 'technical-plan', 'tender.md'), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** 自动修复：程序修复后可继续 AI 文字级修复；输出副本到工作区，原文件不改动。 */
 export async function runBlindCheckFix(
   projectId: number,
-  options: { fixRules?: unknown; deps?: BlindCheckServiceDeps } = {},
+  options: { fixRules?: unknown; ai?: boolean; deps?: BlindCheckServiceDeps } = {},
 ): Promise<BlindCheckWebState> {
   const input = await prepareInput(projectId);
   const state = await loadState(projectId);
@@ -183,14 +208,29 @@ export async function runBlindCheckFix(
   }
   const service = options.deps?.openXml || getOpenXmlHelperService();
   assertHelper(service);
+  const ai = options.ai === true;
+  if (options.ai !== undefined) await saveUiState(projectId, { fixAiEnabled: ai });
   const fixRules = normalizeFixRules(options.fixRules !== undefined ? options.fixRules : state.fixRules);
-  if (!fixRules.length) throw new Error('请至少选择一项修复内容');
+  if (!fixRules.length && !ai) throw new Error('请至少选择一项修复内容');
+  const checkReview = reviewForResult(state.result, state.review);
+  if (ai && !checkReview) throw new Error('请先完成当前文件和格式预设的 AI 复核，再进行 AI 修复');
 
+  const fixableRules = new Set(FIX_RULE_IDS);
+  const scope = fixScope(buildIssueList(state.result.groups, checkReview), { fixRules, fixableRules, ai });
+  const beforeSummary = issueSummary(scope);
   const outputRel = fixedOutputRelativePath(input.file.id);
   const outputPath = resolveWorkspacePath(projectId, outputRel);
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
   const grayRel = `${outputRel.replace(/\.docx$/i, '')}.gray.docx`;
   const grayPath = resolveWorkspacePath(projectId, grayRel);
+
+  let agent: BlindCheckFixAgent | null = null;
+  const edits: BlindCheckFixEdit[] = [];
+  let dispositions = new Map<string, BlindCheckDispositionItem>();
+  let refreshedClauses: BlindCheckDispositionClause[] = [];
+  let reviewImages: BlindCheckDumpImage[] = state.review?.images || [];
+  let finalDump: { text: string; images?: BlindCheckDumpImage[] } | undefined;
+
   try {
     let facts = await imageFactsFor(input, input.sourcePath);
     const colorParts = fixRules.includes('image.color') ? facts.filter((fact) => fact.color).map((fact) => fact.part) : [];
@@ -207,37 +247,189 @@ export async function runBlindCheckFix(
         facts = facts.map((fact) => (converted.has(fact.part) ? { ...fact, color: false, color_ratio: 0 } : fact));
       }
     }
-    const { report } = await service.blindCheckFix(input.workspaceDir, {
-      source: fixSource,
-      output: outputRel,
+
+    let mapped: Partial<BlindCheckFixResultState>;
+    if (fixRules.length > 0) {
+      const { report } = await service.blindCheckFix(input.workspaceDir, {
+        source: fixSource,
+        output: outputRel,
+        profile: input.profile,
+        sensitive_words: input.sensitiveWords,
+        image_facts: facts,
+        fix_rules: fixRules,
+      });
+      mapped = mapFixReport(report);
+      if (grayCount > 0) {
+        // 彩色图片转灰度在助手外完成，助手不会统计 image.color；大小仍按原文件计。
+        mapped.fixes = { ...(mapped.fixes || {}), 'image.color': grayCount };
+        mapped.sourceBytes = (await fs.stat(input.sourcePath)).size;
+      }
+    } else {
+      // 未勾选程序修复项但选了 AI 修复：复制原文件作为修复副本，再从副本复查。
+      await fs.copyFile(input.sourcePath, outputPath);
+      const { report } = await service.blindCheckInspect(input.workspaceDir, {
+        source: outputRel,
+        profile: input.profile,
+        sensitive_words: input.sensitiveWords,
+        image_facts: facts,
+        heading_fallback: true,
+      });
+      const after = mapReport(report);
+      mapped = {
+        headingFallback: true,
+        sourceBytes: (await fs.stat(input.sourcePath)).size,
+        outputBytes: (await fs.stat(outputPath)).size,
+        fixes: {},
+        notes: [],
+        validation: { checked: false, skippedReason: '没有勾选程序修复项', originalErrors: 0, fixedErrors: 0 },
+        afterSummary: after.summary,
+        afterStats: after.stats,
+        groups: after.groups,
+      };
+    }
+
+    let finalGroups = mapped.groups || [];
+    let finalStats = mapped.afterStats || null;
+    const headingFallback = mapped.headingFallback !== false;
+    let unavailable = '';
+    const inspectFinal = async () => mapReport((await service.blindCheckInspect(input.workspaceDir, {
+      source: outputRel,
       profile: input.profile,
       sensitive_words: input.sensitiveWords,
       image_facts: facts,
-      fix_rules: fixRules,
-    });
-    const mapped = mapFixReport(report);
-    if (grayCount > 0) {
-      // 彩色图片转灰度在助手外完成，助手不会统计 image.color；大小仍按原文件计。
-      mapped.fixes = { ...(mapped.fixes || {}), 'image.color': grayCount };
-      mapped.sourceBytes = (await fs.stat(input.sourcePath)).size;
+      heading_fallback: headingFallback,
+    })).report);
+    const dumpFinal = async () => {
+      const { report } = await service.blindCheckDump(input.workspaceDir, {
+        source: outputRel,
+        profile: input.profile,
+        sensitive_words: input.sensitiveWords,
+        image_facts: [],
+        heading_fallback: headingFallback,
+      });
+      return {
+        text: String(report.text || ''),
+        images: Array.isArray(report.images) ? report.images as BlindCheckDumpImage[] : [],
+      };
+    };
+
+    if (ai && checkReview) {
+      const agentService = options.deps?.agentService;
+      if (!agentService?.runTask) {
+        unavailable = 'AI Agent 服务未初始化';
+        agent = { status: 'error', error: unavailable, edits: [] };
+      } else {
+        try {
+          const { report: dumpReport } = await service.blindCheckDump(input.workspaceDir, {
+            source: outputRel,
+            profile: input.profile,
+            sensitive_words: input.sensitiveWords,
+            image_facts: [],
+            heading_fallback: headingFallback,
+          });
+          const fixedDump = {
+            text: String(dumpReport.text || ''),
+            images: Array.isArray(dumpReport.images) ? dumpReport.images as BlindCheckDumpImage[] : [],
+          };
+          if (!reviewImages.length) reviewImages = fixedDump.images || [];
+          const agentResult = await runBlindCheckFixAgent({
+            projectWorkspaceDir: input.workspaceDir,
+            sourceRel: input.source,
+            outputRel,
+            profile: input.profile,
+            preset: input.preset,
+            sensitiveWords: input.sensitiveWords,
+            headingFallback,
+            imageFacts: facts,
+            checkGroups: state.result.groups,
+            review: checkReview,
+            afterGroups: mapped.groups || [],
+            fixRules,
+            fixableRules,
+            fixedDump,
+            reviewImages,
+            tenderText: await readTenderText(input.workspaceDir),
+            openXml: service,
+            agentService,
+          });
+          edits.push(...agentResult.edits);
+          if (agentResult.skipped) {
+            agent = { status: 'skipped', reason: agentResult.reason };
+            unavailable = agentResult.reason || '';
+            finalDump = fixedDump;
+          } else if (agentResult.error) {
+            unavailable = agentResult.error;
+            agent = { status: 'error', error: unavailable, edits: agentResult.edits };
+            try {
+              const final = await inspectFinal();
+              finalGroups = final.groups;
+              finalStats = final.stats || null;
+              finalDump = await dumpFinal();
+            } catch {
+              finalDump = fixedDump;
+            }
+          } else {
+            agent = {
+              status: 'success',
+              summary: agentResult.disposition?.summary || '',
+              edits: agentResult.edits,
+            };
+            dispositions = new Map((agentResult.disposition?.items || []).map((item) => [item.id, item]));
+            refreshedClauses = agentResult.disposition?.clauses || [];
+            finalGroups = agentResult.finalReport?.groups || finalGroups;
+            finalStats = agentResult.finalReport?.stats || finalStats;
+            finalDump = agentResult.finalDump || fixedDump;
+          }
+        } catch (error) {
+          unavailable = errorMessage(error, 'AI 修复失败');
+          agent = { status: 'error', error: unavailable, edits: [] };
+          try {
+            const final = await inspectFinal();
+            finalGroups = final.groups;
+            finalStats = final.stats || null;
+            finalDump = await dumpFinal();
+          } catch {
+            /* 对账材料也读不到时，保留程序修复结果，AI 问题按待人工处理。 */
+          }
+        }
+      }
     }
-    const beforeSummary = summaryOfGroups(state.result.groups, new Set(fixRules));
+
+    const newGroups = newProblemGroups(state.result.groups, finalGroups);
+    const items = buildFixItems({
+      scope,
+      checkGroups: state.result.groups,
+      review: checkReview,
+      finalGroups,
+      newGroups,
+      dispositions,
+      edits,
+      refreshedClauses,
+      unavailable: ai ? unavailable : '',
+      finalDumpText: finalDump?.text,
+      reviewImages,
+      finalImages: finalDump?.images,
+    });
+    const afterSummary = pendingSummary(items);
     const fixResult: BlindCheckFixResultState = {
       status: 'success',
       inputSignature: input.signature,
       fixRules,
       outputPath: outputRel,
-      sourceBytes: mapped.sourceBytes,
-      outputBytes: mapped.outputBytes,
-      fixes: mapped.fixes,
-      notes: mapped.notes,
+      headingFallback,
+      sourceBytes: mapped.sourceBytes || (await fs.stat(input.sourcePath)).size,
+      outputBytes: (await fs.stat(outputPath)).size,
+      fixes: mapped.fixes || {},
+      notes: mapped.notes || [],
       validation: mapped.validation,
       beforeSummary,
-      afterSummary: mapped.afterSummary ?? null,
-      afterStats: mapped.afterStats ?? null,
+      afterSummary,
+      afterStats: finalStats,
       error: null,
       updatedAt: now(),
-      groups: mapped.groups || [],
+      groups: finalGroups,
+      items,
+      agent,
     };
     await saveFixResult(projectId, fixResult);
     return loadState(projectId);

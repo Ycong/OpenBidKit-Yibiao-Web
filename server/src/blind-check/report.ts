@@ -27,6 +27,7 @@ export interface MappedBlindCheckReport {
   };
   ruleErrors: string[];
   groups: BlindCheckFindingGroup[];
+  headingFallback: boolean;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -105,6 +106,7 @@ export function mapReport(report: unknown): MappedBlindCheckReport {
         }),
       };
     }),
+    headingFallback: root.heading_fallback !== false,
   };
 }
 
@@ -129,6 +131,7 @@ export function mapFixReport(report: unknown): Partial<BlindCheckFixResultState>
   const fixes: Record<string, number> = {};
   for (const [ruleId, count] of Object.entries(fixesSource)) fixes[ruleId] = numberOrZero(count);
   return {
+    headingFallback: root.heading_fallback !== false,
     sourceBytes: numberOrZero(root.source_bytes),
     outputBytes: numberOrZero(root.output_bytes),
     fixes,

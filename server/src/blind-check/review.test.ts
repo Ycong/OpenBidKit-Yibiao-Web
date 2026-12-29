@@ -3,23 +3,33 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { Type } from 'typebox';
 import type { AgentRunTaskPayload, AgentService } from '../agent/types';
 import type { OpenXmlHelperService } from '../openxml/service';
 import {
+  buildFixItems,
+  buildOpenItems,
   buildIssueList,
+  fixScope,
   issueSummary,
+  locationResolved,
+  newProblemGroups,
   normalizeForMatch,
   parseDumpParagraphs,
+  pendingSummary,
   reviewForResult,
+  validateDispositionOutput,
   validateReviewOutput,
   verifyEvidence,
   type ReviewContext,
 } from './review';
 import { runBlindCheckReviewAgent } from './reviewAgent';
-import { runBlindCheckAiReview, runBlindCheckInspection } from './service';
+import { runBlindCheckFixAgent } from './fixAgent';
+import { runBlindCheckAiReview, runBlindCheckFix, runBlindCheckInspection } from './service';
 import { importFile, loadState, resolveWorkspacePath } from './store';
-import { listBuiltinPresets } from './presets';
+import { FIX_RULE_IDS, listBuiltinPresets } from './presets';
 import type {
+  BlindCheckDumpImage,
   BlindCheckFindingGroup,
   BlindCheckPreset,
   BlindCheckReview,
@@ -275,6 +285,137 @@ test('review: 成功复核只在签名一致时生效', () => {
   assert.equal(reviewForResult({ inputSignature: 'sig-1' }, { ...state, status: 'error' }), null);
 });
 
+test('fix-review: 处理结果校验与修复范围筛选', () => {
+  const parsed = validateReviewOutput(reviewOutput(), contextWithTender());
+  assert.ok(parsed.value);
+  const review = parsed.value as BlindCheckReview;
+  const fixableRules = new Set(FIX_RULE_IDS);
+  const afterGroups = groups().filter((group) => group.ruleId !== 'page.margins');
+  const openItems = buildOpenItems({
+    checkGroups: groups(),
+    review,
+    afterGroups,
+    fixRules: ['page.margins', 'font.chinese'],
+    fixableRules,
+  });
+  assert.deepEqual(openItems.map((item) => item.id), ['g0', 'g1', 'a1']);
+  assert.equal(openItems.find((item) => item.id === 'g0')?.remaining, 1);
+  assert.equal(openItems.find((item) => item.id === 'g0')?.verdicts?.[0].verdict, 'not_problem');
+  assert.equal(openItems.find((item) => item.id === 'g1')?.locations?.[0].target, 'p3');
+
+  const valid = validateDispositionOutput(JSON.stringify({
+    summary: '已修改身份信息，其余留给人工。',
+    items: [
+      { id: 'g0', action: 'fixed', reason: '', suggestion: '' },
+      { id: 'g1', action: 'manual', reason: '需要投标人确认', suggestion: '在 Word 中删除单位名称。' },
+      { id: 'a1', action: 'fixed', reason: '', suggestion: '' },
+    ],
+    clauses: [{ id: 'c2', status: 'pass', explanation: '复核后已符合要求。' }],
+  }), { openItems, clauses: review.clauses });
+  assert.ok(valid.value);
+  assert.equal(valid.value?.items.length, 3);
+
+  const missing = validateDispositionOutput(JSON.stringify({
+    summary: '缺项', items: [{ id: 'g0', action: 'fixed', reason: '', suggestion: '' }], clauses: [],
+  }), { openItems, clauses: review.clauses });
+  assert.equal(missing.value, null);
+  assert.ok(missing.issues.some((issue) => issue.message.includes('还没有处理结论')));
+
+  const invalid = validateDispositionOutput(JSON.stringify({
+    summary: '错误',
+    items: [
+      { id: 'g0', action: 'fixed', reason: '', suggestion: '' },
+      { id: 'g0', action: 'manual', reason: '重复', suggestion: '重复' },
+      { id: 'g9', action: 'fixed', reason: '', suggestion: '' },
+      { id: 'g1', action: 'manual', reason: '', suggestion: '' },
+      { id: 'a1', action: 'fixed', reason: '', suggestion: '' },
+    ],
+    clauses: [{ id: 'c99', status: 'pass', explanation: '不存在' }],
+  }), { openItems, clauses: review.clauses });
+  assert.equal(invalid.value, null);
+  const messages = invalid.issues.map((issue) => issue.message).join('\n');
+  assert.match(messages, /g0 重复/);
+  assert.match(messages, /g9 不在待处理问题里/);
+  assert.match(messages, /g1 留给人工处理/);
+  assert.match(messages, /条款编号不存在：c99/);
+
+  const issues = buildIssueList(groups(), review);
+  const programOnly = fixScope(issues, { fixRules: ['page.margins', 'font.chinese'], fixableRules, ai: false });
+  assert.deepEqual(programOnly.map((issue) => issue.id), ['g0', 'g2']);
+  const withAi = fixScope(issues, { fixRules: ['page.margins', 'font.chinese'], fixableRules, ai: true });
+  assert.deepEqual(withAi.map((issue) => issue.id), ['g1', 'a1', 'g0', 'g2', 'c3']);
+});
+
+test('fix-review: 新问题检测与逐条对账以复查结果为准', () => {
+  const parsed = validateReviewOutput(reviewOutput(), contextWithTender());
+  assert.ok(parsed.value);
+  const review = parsed.value as BlindCheckReview;
+  const issues = buildIssueList(groups(), review);
+  const base = groups();
+  const finalGroups: BlindCheckFindingGroup[] = [
+    { ...base[0], count: 1 },
+    {
+      id: 'g9', ruleId: 'font.size', ruleTitle: '字号', category: 'font', severity: 'low', message: '字号不符合要求', count: 1,
+      samples: [{ where: '正文第 9 段', text: '小字', detail: '要求四号', origin: '', hint: '改为四号' }],
+    },
+  ];
+  const added = newProblemGroups(base, finalGroups);
+  assert.equal(added.length, 1);
+  assert.equal(added[0].ruleId, 'font.size');
+  assert.equal(added[0].count, 1);
+
+  const reviewImages = [{ id: 'img1', part: 'word/media/image1.png', description: '某建设公司' }];
+  const finalImages = [{ id: 'img1', part: 'word/media/image1.png', description: '某建设公司' }];
+  assert.equal(locationResolved({ target: 'p1', text: '正文使用楷体' }, '正文使用宋体正文使用黑体某建设公司', reviewImages, finalImages), true);
+  assert.equal(locationResolved({ target: 'img1', text: '某建设公司', image_part: 'alt' }, 'x', reviewImages, finalImages), false);
+  assert.equal(locationResolved({ target: 'img1', text: '某建设公司', image_part: 'content' }, 'x', [], []), false);
+  assert.equal(locationResolved({ target: 'p1', text: '正文使用楷体', unverified: true }, '正文使用宋体', [], []), false);
+
+  const dispositions = new Map([
+    ['g1', { id: 'g1', action: 'manual', reason: '需要人工确认', suggestion: '人工删除单位名称' }],
+    ['a1', { id: 'a1', action: 'fixed', reason: '', suggestion: '' }],
+  ]);
+  const items = buildFixItems({
+    scope: issues,
+    checkGroups: base,
+    review,
+    finalGroups,
+    newGroups: added,
+    dispositions,
+    edits: [{ issue: 'a1', op: 'replace', target: 'p1', before: '正文使用楷体', after: '正文使用宋体' }],
+    refreshedClauses: [{ id: 'c3', status: 'pass', explanation: '已确认图片无徽标。' }],
+    finalDumpText: '正文使用宋体正文使用黑体某建设公司',
+    reviewImages,
+    finalImages,
+  });
+  const byId = new Map(items.map((item) => [item.id, item]));
+  assert.equal(byId.get('g0')?.pending, 0);
+  assert.equal(byId.get('g1')?.pending, 0);
+  assert.equal(byId.get('g2')?.pending, 0);
+  assert.equal(byId.get('a1')?.pending, 1);
+  assert.equal(byId.get('a1')?.fixed, 1);
+  assert.match(byId.get('a1')?.reason || '', /已尝试修改，复查仍有 1 处/);
+  assert.equal(byId.get('a1')?.edits[0].after, '正文使用宋体');
+  assert.equal(byId.get('c3')?.pending, 0);
+  const newItem = items.find((item) => item.isNew);
+  assert.equal(newItem?.id, 'n0');
+  assert.equal(newItem?.pending, 1);
+  assert.deepEqual(pendingSummary(items), { high: 1, medium: 0, low: 1, total: 2 });
+
+  const unavailable = buildFixItems({
+    scope: issues,
+    checkGroups: base,
+    review,
+    finalGroups: base,
+    newGroups: [],
+    unavailable: 'Agent 超时',
+    finalDumpText: '正文使用楷体正文使用黑体某建设公司',
+    reviewImages,
+    finalImages: reviewImages,
+  });
+  assert.ok(unavailable.find((item) => item.id === 'a1')?.reason.includes('Agent 超时'));
+});
+
 test('reviewAgent: 生成材料文件并通过 validateOutput 校验复核结果', async () => {
   const output = reviewOutput();
   let captured: AgentRunTaskPayload | null = null;
@@ -327,7 +468,182 @@ test('reviewAgent: 无招标文件时提示按预设复核，阻塞错误由 val
   assert.equal(result.review.hasTender, false);
 });
 
-function fakeOpenXml(dumpText: string): Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump'> {
+test('fixAgent: 通过动态工具修改副本、复查并提交处理结果', async () => {
+  const parsed = validateReviewOutput(reviewOutput(), contextWithTender());
+  assert.ok(parsed.value);
+  const review = parsed.value as BlindCheckReview;
+  const agentWorkspace = await fs.mkdtemp(path.join(os.tmpdir(), 'yibiao-fix-agent-test-'));
+  let dumpText = '[p1] 正文使用楷体〔标题1〕\n[p2] 正文使用黑体\n[p3] 某建设公司\n[img1] 图片';
+  const dumpImages = [{ id: 'img1', part: 'word/media/image1.png', description: '某建设公司' }];
+  const fakeInspect = async () => ({
+    report: {
+      summary: dumpText.includes('某建设公司') ? { high: 1, medium: 0, low: 0, total: 1 } : { high: 0, medium: 0, low: 0, total: 0 },
+      stats: { paragraphs: 4, tables: 0, images: 1, rules_checked: 12, duration_ms: 20 },
+      rule_errors: [],
+      groups: dumpText.includes('某建设公司') ? [{
+        rule_id: 'privacy.keyword', rule_title: '敏感词', category: 'privacy', severity: 'high',
+        message: '疑似出现投标人名称', candidate: true, count: 1, samples: [],
+        items: [{ where: '正文第 3 段', text: '某建设公司', detail: '敏感词', locator: 'p3' }],
+      }] : [],
+    },
+    result: { ok: true } as never,
+  });
+  const fakeEdit = async (_workspaceDir: string, request: Record<string, unknown>) => {
+    const edits = request.edits as Array<{ target: string; find: string; replace: string; op: string }>;
+    const results = edits.map((edit, index) => {
+      const line = dumpText.split('\n').find((item) => item.startsWith(`[${edit.target}] `));
+      if (!line || edit.op !== 'replace' || !line.includes(edit.find)) {
+        return { index, ok: false, message: '找不到要替换的文字', before: '', after: '' };
+      }
+      const next = line.replace(edit.find, edit.replace);
+      dumpText = dumpText.replace(line, next);
+      return { index, ok: true, message: '已替换', before: edit.find, after: edit.replace };
+    });
+    return {
+      report: {
+        applied: results.filter((item) => item.ok).length,
+        results,
+        validation: { checked: true, skipped_reason: '', original_errors: 0, fixed_errors: 0 },
+        dump: { text: dumpText, images: dumpImages },
+      },
+      result: { ok: true } as never,
+    };
+  };
+  const fakeOpenXml = {
+    blindCheckInspect: fakeInspect,
+    blindCheckEdit: fakeEdit,
+  } as unknown as Pick<OpenXmlHelperService, 'blindCheckInspect' | 'blindCheckEdit'>;
+
+  let captured: AgentRunTaskPayload | null = null;
+  const agent = fakeAgent(async (payload) => {
+    captured = payload;
+    {
+      const paths = (payload.files || []).map((file) => file.path);
+      for (const wanted of ['待处理问题.json', '修复后标书正文.txt', '修复后检查结果.json', '复核结论.json', '格式要求.json']) {
+        assert.ok(paths.includes(wanted), `缺少材料 ${wanted}`);
+      }
+    }
+    assert.match(payload.prompt || '', /apply-edits/);
+    assert.match(payload.prompt || '', /无法查看图片画面/);
+    await fs.mkdir(agentWorkspace, { recursive: true });
+    for (const file of payload.files || []) await fs.writeFile(path.join(agentWorkspace, file.path), file.content, 'utf8');
+    const tools = payload.create_tools?.({ Type: Type as never, workspaceDir: agentWorkspace }) || [];
+    const apply = tools.find((tool) => tool.name === 'apply-edits') as { execute(callId: string, params: unknown): Promise<unknown> } | undefined;
+    const recheck = tools.find((tool) => tool.name === 'recheck') as { execute(callId: string, params: unknown): Promise<unknown> } | undefined;
+    assert.ok(apply);
+    assert.ok(recheck);
+    const applied = await apply.execute('tool-1', {
+      edits: [
+        { issue: 'g1', op: 'replace', target: 'p3', find: '某建设公司', replace: '投标人' },
+        { issue: 'a1', op: 'replace', target: 'p1', find: '正文使用楷体', replace: '正文使用宋体' },
+      ],
+    }) as { details?: { applied?: number } };
+    assert.equal(applied.details?.applied, 2);
+    const checked = await recheck.execute('tool-2', {}) as { details?: { newProblems?: unknown[] } };
+    assert.equal(checked.details?.newProblems?.length, 0);
+    assert.match(await fs.readFile(path.join(agentWorkspace, '修复后标书正文.txt'), 'utf8'), /投标人/);
+    const disposition = {
+      summary: '已删除投标人名称，标点问题在前一轮程序修复中已处理。',
+      items: [
+        { id: 'g1', action: 'fixed', reason: '', suggestion: '' },
+        { id: 'a1', action: 'fixed', reason: '', suggestion: '' },
+      ],
+      clauses: [{ id: 'c2', status: 'pass', explanation: '修复副本中已无投标人名称。' }],
+    };
+    const validation = await payload.validateOutput?.({ output_content: JSON.stringify(disposition) }, {} as never);
+    return successResult(payload, JSON.stringify(disposition), validation);
+  });
+
+  const result = await runBlindCheckFixAgent({
+    projectWorkspaceDir: dataDir,
+    sourceRel: 'source.docx',
+    outputRel: 'fixed.docx',
+    profile: presetForTest().profile,
+    preset: presetForTest(),
+    sensitiveWords: [],
+    headingFallback: true,
+    imageFacts: [],
+    checkGroups: groups(),
+    review,
+    afterGroups: [groups()[0], groups()[1]],
+    fixRules: ['page.margins'],
+    fixableRules: new Set(FIX_RULE_IDS),
+    fixedDump: { text: dumpText, images: dumpImages },
+    reviewImages: dumpImages,
+    tenderText: TENDER_TEXT,
+    openXml: fakeOpenXml,
+    agentService: agent,
+  });
+  assert.ok(captured);
+  assert.equal(result.skipped, false);
+  assert.equal(result.error, undefined);
+  assert.equal(result.disposition?.items.length, 2);
+  assert.equal(result.edits.length, 2);
+  assert.match(result.finalDump?.text || '', /投标人/);
+  assert.equal(result.finalDump?.images?.[0].description, '某建设公司');
+  await fs.rm(agentWorkspace, { recursive: true, force: true });
+});
+
+test('fixAgent: 修改后出现新问题时 validateOutput 阻塞并回报错误', async () => {
+  const parsed = validateReviewOutput(reviewOutput(), contextWithTender());
+  assert.ok(parsed.value);
+  const review = parsed.value as BlindCheckReview;
+  const fakeOpenXml = {
+    blindCheckInspect: async () => ({
+      report: {
+        summary: { high: 0, medium: 1, low: 0, total: 1 },
+        stats: { paragraphs: 4, tables: 0, images: 0, rules_checked: 12, duration_ms: 20 },
+        rule_errors: [],
+        groups: [{
+          rule_id: 'font.size', rule_title: '字号', category: 'font', severity: 'medium',
+          message: '修改后新出现的字号问题', count: 1,
+          samples: [{ where: '正文第 9 段', text: '小字', detail: '要求四号', origin: '', hint: '改为四号' }],
+        }],
+      },
+      result: { ok: true } as never,
+    }),
+    blindCheckEdit: async () => ({ report: {}, result: { ok: true } as never }),
+  } as unknown as Pick<OpenXmlHelperService, 'blindCheckInspect' | 'blindCheckEdit'>;
+  let caught = '';
+  const agent = fakeAgent(async (payload) => {
+    try {
+      await payload.validateOutput?.({
+        output_content: JSON.stringify({
+          summary: '测试', items: [
+            { id: 'g1', action: 'manual', reason: '需要确认', suggestion: '人工查看' },
+            { id: 'a1', action: 'manual', reason: '需要确认', suggestion: '人工查看' },
+          ], clauses: [],
+        }),
+      }, {} as never);
+    } catch (error) {
+      caught = error instanceof Error ? error.message : String(error);
+      throw error;
+    }
+    return successResult(payload, '{}', null);
+  });
+  const result = await runBlindCheckFixAgent({
+    projectWorkspaceDir: dataDir,
+    sourceRel: 'source.docx',
+    outputRel: 'fixed.docx',
+    profile: presetForTest().profile,
+    preset: presetForTest(),
+    sensitiveWords: [],
+    headingFallback: true,
+    imageFacts: [],
+    checkGroups: groups(),
+    review,
+    afterGroups: [groups()[0], groups()[1]],
+    fixRules: ['page.margins'],
+    fixableRules: new Set(FIX_RULE_IDS),
+    fixedDump: { text: '[p1] 正文使用楷体\n[p2] 正文使用黑体\n[p3] 某建设公司', images: [] },
+    openXml: fakeOpenXml,
+    agentService: agent,
+  });
+  assert.match(caught, /修改后新出现：修改后新出现的字号问题/);
+  assert.match(result.error || '', /修改后新出现/);
+});
+
+function fakeOpenXml(dumpText: string): Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump' | 'blindCheckEdit'> {
   return {
     isAvailable: () => true,
     executablePath: '/fake/openxmlhelper',
@@ -346,6 +662,7 @@ function fakeOpenXml(dumpText: string): Pick<OpenXmlHelperService, 'isAvailable'
     }),
     blindCheckDump: async () => ({ report: { text: dumpText, images: [{ id: 'img1', part: 'word/media/image1.png' }] }, result: { ok: true } as never }),
     blindCheckFix: async () => ({ report: {}, result: { ok: true } as never }),
+    blindCheckEdit: async () => ({ report: {}, result: { ok: true } as never }),
   };
 }
 
@@ -392,4 +709,184 @@ test('service: AI 复核保存结果与最终问题清单，Agent 失败时记�
 
   const state = await loadState(1);
   assert.equal(state.review.status, 'error');
+});
+
+test('service: 程序修复 + AI 文字级修复完成修改、复查与逐条对账', async () => {
+  const docx = Buffer.from('PK\u0003\u0004fix-service-docx-content');
+  await importFile(3, 'fix.docx', docx);
+  let docText = '[p1] 正文使用楷体〔标题1〕\n[p2] 正文使用黑体\n[p3] 某建设公司\n[p4] 其他正文\n[img1] 图片';
+  const dumpImages: BlindCheckDumpImage[] = [{ id: 'img1', part: 'word/media/image1.png', description: '某建设公司' }];
+  let programFixed = false;
+  const rawGroups = groups().map((group) => ({
+    rule_id: group.ruleId,
+    rule_title: group.ruleTitle,
+    category: group.category,
+    severity: group.severity,
+    message: group.message,
+    candidate: group.candidate,
+    count: group.count,
+    samples: group.samples.map((sample) => ({ where: sample.where, text: sample.text, detail: sample.detail, origin: sample.origin, hint: sample.hint })),
+    items: (group.items || []).map((item) => ({ where: item.where, text: item.text, detail: item.detail, locator: item.locator })),
+  }));
+  const currentGroups = () => rawGroups
+    .filter((group) => group.rule_id !== 'page.margins' || !programFixed)
+    .filter((group) => group.rule_id !== 'privacy.keyword' || docText.includes('某建设公司'));
+  const summarize = (raw: ReturnType<typeof currentGroups>) => {
+    const summary = { high: 0, medium: 0, low: 0, total: 0 };
+    for (const group of raw) {
+      if (group.severity === 'high') summary.high += group.count;
+      else if (group.severity === 'medium') summary.medium += group.count;
+      else summary.low += group.count;
+      summary.total += group.count;
+    }
+    return summary;
+  };
+  const fakeFixService = {
+    isAvailable: () => true,
+    executablePath: '/fake/openxmlhelper',
+    blindCheckInspect: async () => {
+      const list = currentGroups();
+      return {
+        report: {
+          summary: summarize(list),
+          stats: { paragraphs: 4, tables: 0, images: 1, rules_checked: 12, duration_ms: 20 },
+          rule_errors: [],
+          groups: list,
+        },
+        result: { ok: true } as never,
+      };
+    },
+    blindCheckFix: async (_workspaceDir: string, request: Record<string, unknown>) => {
+      const output = String(request.output || '');
+      await fs.writeFile(resolveWorkspacePath(3, output), Buffer.from('PKfixed'));
+      programFixed = true;
+      const list = currentGroups();
+      return {
+        report: {
+          output,
+          source_bytes: docx.length,
+          output_bytes: 7,
+          fixes: { 'page.margins': 1 },
+          notes: ['页边距已修改'],
+          validation: { checked: true, skipped_reason: '', original_errors: 0, fixed_errors: 0 },
+          heading_fallback: true,
+          after: {
+            summary: summarize(list),
+            stats: { paragraphs: 4, tables: 0, images: 1, rules_checked: 12, duration_ms: 20 },
+            rule_errors: [],
+            groups: list,
+          },
+        },
+        result: { ok: true } as never,
+      };
+    },
+    blindCheckDump: async () => ({ report: { text: docText, images: dumpImages }, result: { ok: true } as never }),
+    blindCheckEdit: async (_workspaceDir: string, request: Record<string, unknown>) => {
+      const list = request.edits as Array<{ op: string; target: string; find?: string; replace?: string }>;
+      const results = list.map((edit, index) => {
+        if (edit.op === 'clear_image_alt') {
+          const image = dumpImages.find((item) => item.id === edit.target);
+          if (!image) return { index, ok: false, message: '找不到图片', before: '', after: '' };
+          const before = image.description || '';
+          image.description = '';
+          image.name = '';
+          image.title = '';
+          return { index, ok: true, message: '已清除替代文字', before, after: '' };
+        }
+        const line = docText.split('\n').find((item) => item.startsWith(`[${edit.target}] `));
+        if (!line || edit.op !== 'replace' || !edit.find || !line.includes(edit.find)) {
+          return { index, ok: false, message: '找不到要替换的文字', before: '', after: '' };
+        }
+        const next = line.replace(edit.find, edit.replace || '');
+        docText = docText.replace(line, next);
+        return { index, ok: true, message: '已替换', before: edit.find, after: edit.replace || '' };
+      });
+      return {
+        report: {
+          applied: results.filter((item) => item.ok).length,
+          results,
+          validation: { checked: true, skipped_reason: '', original_errors: 0, fixed_errors: 0 },
+          dump: { text: docText, images: dumpImages },
+        },
+        result: { ok: true } as never,
+      };
+    },
+  } as unknown as Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump' | 'blindCheckEdit'>;
+
+  const inspected = await runBlindCheckInspection(3, { openXml: fakeFixService });
+  assert.equal(inspected.result.status, 'success');
+  assert.deepEqual(inspected.result.summary, { high: 1, medium: 2, low: 1, total: 4 });
+  const reviewAgent = fakeAgent(async (payload) => {
+    const output = reviewOutput();
+    const validation = await payload.validateOutput?.({ output_content: output }, {} as never);
+    return successResult(payload, output, validation as never);
+  });
+  await assert.rejects(
+    () => runBlindCheckFix(3, { fixRules: ['page.margins'], ai: true, deps: { openXml: fakeFixService, agentService: reviewAgent } }),
+    /请先完成当前文件和格式预设的 AI 复核/,
+  );
+  const reviewed = await runBlindCheckAiReview(3, { projectName: 'AI 修复验证', deps: { openXml: fakeFixService, agentService: reviewAgent } });
+  assert.equal(reviewed.review.status, 'success');
+  assert.equal(reviewed.review.images?.length, 1);
+
+  let fixAgentPayload: AgentRunTaskPayload | null = null;
+  const fixAgent = fakeAgent(async (payload) => {
+    fixAgentPayload = payload;
+    const agentWorkspace = await fs.mkdtemp(path.join(os.tmpdir(), 'yibiao-fix-service-agent-'));
+    for (const file of payload.files || []) await fs.writeFile(path.join(agentWorkspace, file.path), file.content, 'utf8');
+    const openItems = JSON.parse((payload.files || []).find((file) => file.path === '待处理问题.json')?.content || '[]') as Array<{ id: string }>;
+    assert.deepEqual(openItems.map((item) => item.id), ['g1', 'a1']);
+    const tools = payload.create_tools?.({ Type: Type as never, workspaceDir: agentWorkspace }) || [];
+    const apply = tools.find((tool) => tool.name === 'apply-edits') as unknown as { execute(callId: string, params: unknown): Promise<unknown> };
+    const recheck = tools.find((tool) => tool.name === 'recheck') as unknown as { execute(callId: string, params: unknown): Promise<unknown> };
+    const applied = await apply.execute('tool-1', {
+      edits: [
+        { issue: 'g1', op: 'replace', target: 'p3', find: '某建设公司', replace: '投标人' },
+        { issue: 'a1', op: 'replace', target: 'p1', find: '正文使用楷体', replace: '正文使用宋体' },
+        { issue: 'a1', op: 'clear_image_alt', target: 'img1' },
+      ],
+    }) as { details?: { applied?: number } };
+    assert.equal(applied.details?.applied, 3);
+    const checked = await recheck.execute('tool-2', {}) as { details?: { newProblems?: unknown[] } };
+    assert.equal(checked.details?.newProblems?.length, 0);
+    const disposition = {
+      summary: '已删除投标人名称并清除图片替代文字。',
+      items: [
+        { id: 'g1', action: 'fixed', reason: '', suggestion: '' },
+        { id: 'a1', action: 'fixed', reason: '', suggestion: '' },
+      ],
+      clauses: [
+        { id: 'c2', status: 'pass', explanation: '修复副本中已无投标人名称。' },
+        { id: 'c3', status: 'pass', explanation: '图片替代文字中的单位名称已清除。' },
+      ],
+    };
+    const validation = await payload.validateOutput?.({ output_content: JSON.stringify(disposition) }, {} as never);
+    await fs.rm(agentWorkspace, { recursive: true, force: true });
+    return successResult(payload, JSON.stringify(disposition), validation as never);
+  });
+  const fixed = await runBlindCheckFix(3, {
+    fixRules: ['page.margins'],
+    ai: true,
+    deps: { openXml: fakeFixService, agentService: fixAgent },
+  });
+  assert.ok(fixAgentPayload);
+  assert.equal(fixed.fixResult.status, 'success');
+  assert.equal(fixed.fixResult.agent?.status, 'success');
+  assert.equal(fixed.fixResult.agent?.edits?.length, 3);
+  assert.equal(fixed.fixResult.beforeSummary?.total, 5);
+  assert.deepEqual(fixed.fixResult.afterSummary, { high: 0, medium: 0, low: 0, total: 0 });
+  assert.equal(fixed.fixResult.items?.length, 4);
+  const fixedById = new Map((fixed.fixResult.items || []).map((item) => [item.id, item]));
+  assert.equal(fixedById.get('g1')?.fixed, 1);
+  assert.equal(fixedById.get('g2')?.fixed, 1);
+  assert.equal(fixedById.get('a1')?.fixed, 2);
+  assert.equal(fixedById.get('c3')?.pending, 0);
+  assert.equal(fixedById.get('a1')?.edits.length, 2);
+  assert.equal(fixed.fixResult.fixes?.['page.margins'], 1);
+  assert.equal(fixed.fixResult.groups.length, 1);
+  const outputPath = resolveWorkspacePath(3, fixed.fixResult.outputPath || '');
+  assert.equal((await fs.stat(outputPath)).isFile(), true);
+  assert.match(docText, /投标人/);
+  assert.equal(dumpImages[0].description, '');
+  assert.equal(fixed.fixAiEnabled, true);
 });

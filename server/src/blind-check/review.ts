@@ -1,12 +1,17 @@
-// 暗标 AI 复核的数据协议（移植自桌面 blindCheckReview.cjs）：
-// 输出 JSON 结构校验、候选判定/条款引用覆盖校验、最终问题清单合并。
+// 暗标 AI 复核与修复的数据协议（移植自桌面 blindCheckReview.cjs）：
+// 输出 JSON 结构校验、候选判定/条款引用覆盖校验、最终问题清单合并、修复范围与逐条对账。
 import Ajv from 'ajv';
 import type {
   BlindCheckAiIssue,
   BlindCheckCategory,
   BlindCheckClause,
+  BlindCheckDisposition,
+  BlindCheckDumpImage,
   BlindCheckFindingGroup,
+  BlindCheckFixEdit,
+  BlindCheckFixItem,
   BlindCheckIssue,
+  BlindCheckOpenItem,
   BlindCheckOccurrence,
   BlindCheckResultState,
   BlindCheckReview,
@@ -16,11 +21,14 @@ import type {
 } from './types';
 
 export const REVIEW_OUTPUT_FILE = '复核结果.json';
+export const DISPOSITION_OUTPUT_FILE = '处理结果.json';
 export const CATEGORIES = ['privacy', 'structure', 'page', 'paragraph', 'font', 'text', 'table', 'consistency', 'image'] as const;
 export const SEVERITIES = ['high', 'medium', 'low'] as const;
 const CLAUSE_STATUSES = ['pass', 'fail', 'unknown'] as const;
 const VERDICTS = ['problem', 'not_problem', 'uncertain'] as const;
 const COVERAGE_WINDOW = 6;
+const MAX_PENDING_SAMPLES = 6;
+const MAX_OPEN_LOCATIONS = 30;
 const IMAGE_PART_LABELS: Record<string, string> = { alt: '（图片名称或替代文字）', content: '（图片画面）' };
 
 export interface ReviewValidationIssue {
@@ -118,8 +126,47 @@ export const REVIEW_SCHEMA = {
   },
 } as const;
 
+export const DISPOSITION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['summary', 'items', 'clauses'],
+  properties: {
+    summary: shortText(400),
+    items: {
+      type: 'array',
+      maxItems: 500,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'action', 'reason', 'suggestion'],
+        properties: {
+          id: { type: 'string', pattern: '^(g|a)[0-9]+$' },
+          action: { enum: ['fixed', 'manual'] },
+          reason: { type: 'string', maxLength: 300 },
+          suggestion: { type: 'string', maxLength: 300 },
+        },
+      },
+    },
+    clauses: {
+      type: 'array',
+      maxItems: 80,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'status', 'explanation'],
+        properties: {
+          id: { type: 'string', pattern: '^c[0-9]+$' },
+          status: { enum: [...CLAUSE_STATUSES] },
+          explanation: shortText(400),
+        },
+      },
+    },
+  },
+} as const;
+
 const ajv = new Ajv({ allErrors: true, strict: true });
 const validateReviewSchema = ajv.compile(REVIEW_SCHEMA as unknown as object);
+const validateDispositionSchema = ajv.compile(DISPOSITION_SCHEMA as unknown as object);
 
 export function normalizeForMatch(value: unknown): string {
   return String(value || '').replace(/．/g, '.').replace(/[\s\u3000，,。、；;：:（）()“”"'‘’《》<>【】[\]—\-_·…!！?？/]/g, '');
@@ -450,6 +497,261 @@ export function issueSummary(issues: BlindCheckIssue[]): BlindCheckSummary {
     else if (issue.severity === 'medium') summary.medium += issue.count;
     else summary.low += issue.count;
     summary.total += issue.count;
+  }
+  return summary;
+}
+
+function groupKey(group: Pick<BlindCheckFindingGroup, 'ruleId' | 'severity' | 'message' | 'candidate'>): string {
+  return `${group.ruleId}\u0001${group.severity}\u0001${group.message}\u0001${group.candidate ? 1 : 0}`;
+}
+
+function countByKey(groups: BlindCheckFindingGroup[] | null | undefined): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const group of groups || []) counts.set(groupKey(group), (counts.get(groupKey(group)) || 0) + Number(group.count || 0));
+  return counts;
+}
+
+/** 修复后新出现或增多的问题：复查结果里比基准多出来的组和数量。 */
+export function newProblemGroups(baselineGroups: BlindCheckFindingGroup[], finalGroups: BlindCheckFindingGroup[]): BlindCheckFindingGroup[] {
+  const baseline = countByKey(baselineGroups);
+  const added: BlindCheckFindingGroup[] = [];
+  for (const group of finalGroups || []) {
+    const extra = Number(group.count || 0) - (baseline.get(groupKey(group)) || 0);
+    if (extra > 0) added.push({ ...group, count: extra });
+  }
+  return added;
+}
+
+/** 修复范围：勾选的程序可修复项，加上选 AI 修复时的全部非程序可修复问题。 */
+export function fixScope(
+  issues: BlindCheckIssue[],
+  options: { fixRules: string[]; fixableRules: Set<string>; ai: boolean },
+): BlindCheckIssue[] {
+  const selected = new Set(options.fixRules || []);
+  return (issues || []).filter((issue) => (options.fixableRules.has(issue.ruleId) ? selected.has(issue.ruleId) : options.ai === true));
+}
+
+/** 修复阶段交给 Agent 的待处理问题：不包含用户未勾选且程序可修的问题，扣除判为“不是问题”的候选。 */
+export function buildOpenItems(input: {
+  checkGroups: BlindCheckFindingGroup[];
+  review: BlindCheckReview | null | undefined;
+  afterGroups: BlindCheckFindingGroup[];
+  fixRules: string[];
+  fixableRules: Set<string>;
+}): BlindCheckOpenItem[] {
+  const selected = new Set(input.fixRules || []);
+  const afterByKey = new Map((input.afterGroups || []).map((group) => [groupKey(group), group]));
+  const open: BlindCheckOpenItem[] = [];
+  for (const group of input.checkGroups || []) {
+    if (input.fixableRules.has(group.ruleId) && !selected.has(group.ruleId)) continue;
+    const after = afterByKey.get(groupKey(group));
+    const counts = candidateCounts(group, input.review?.verdicts);
+    const remaining = Math.max(0, Number(after?.count || 0) - counts.not_problem);
+    if (!remaining) continue;
+    open.push({
+      id: group.id || `g${open.length}`,
+      source: 'program',
+      title: group.message,
+      rule: group.ruleTitle,
+      severity: group.severity,
+      remaining,
+      hint: (after?.samples || group.samples || []).map((sample) => sample.hint).find(Boolean) || '',
+      locations: (after?.items || []).slice(0, MAX_OPEN_LOCATIONS).map((item) => ({ target: item.locator, where: item.where, text: item.text })),
+      ...(group.candidate && input.review ? {
+        verdicts: (group.items || []).map((item, index) => ({
+          text: item.text,
+          verdict: itemVerdict(group, index, input.review?.verdicts).verdict as 'problem' | 'not_problem' | 'uncertain',
+        })),
+      } : {}),
+    });
+  }
+  for (const issue of input.review?.issues || []) {
+    open.push({
+      id: issue.id,
+      source: 'ai',
+      title: issue.title,
+      severity: issue.severity,
+      detail: issue.detail,
+      suggestion: issue.suggestion,
+      locations: issue.locations,
+    });
+  }
+  return open;
+}
+
+export interface DispositionValidationResult {
+  value: BlindCheckDisposition | null;
+  issues: ReviewValidationIssue[];
+}
+
+/** 处理结果提交校验：每个待处理问题恰好一条结论，人工处理要写明原因和做法，条款编号要存在。 */
+export function validateDispositionOutput(
+  content: string,
+  input: { openItems: BlindCheckOpenItem[]; clauses: BlindCheckClause[] },
+): DispositionValidationResult {
+  const parsed = parseJsonObject(content);
+  if (!parsed.value) return { value: null, issues: parsed.issues };
+  const raw = parsed.value;
+  const issues: ReviewValidationIssue[] = [];
+  if (!validateDispositionSchema(raw)) {
+    for (const item of (validateDispositionSchema.errors || []).slice(0, 20)) {
+      issues.push(blocking(`${DISPOSITION_OUTPUT_FILE} 结构无效：${item.instancePath || '/'} ${item.message}`, {
+        file: DISPOSITION_OUTPUT_FILE,
+        path: item.instancePath || '/',
+      }));
+    }
+    return { value: null, issues };
+  }
+  const disposition = raw as unknown as BlindCheckDisposition;
+  const openIds = new Set(input.openItems.map((item) => item.id));
+  const seen = new Set<string>();
+  for (const item of disposition.items) {
+    if (!openIds.has(item.id)) issues.push(blocking(`${item.id} 不在待处理问题里，只能对待处理问题.json 中的编号下结论`));
+    if (seen.has(item.id)) issues.push(blocking(`${item.id} 重复`));
+    seen.add(item.id);
+    if (item.action === 'manual' && (!item.reason.trim() || !item.suggestion.trim())) {
+      issues.push(blocking(`${item.id} 留给人工处理时 reason 和 suggestion 都要填写：为什么不能自动修改、人工应该怎么改`));
+    }
+  }
+  const missing = [...openIds].filter((id) => !seen.has(id));
+  if (missing.length) issues.push(blocking(`以下待处理问题还没有处理结论：${missing.join('、')}`));
+  const clauseIds = new Set((input.clauses || []).map((clause) => clause.id));
+  const unknown = disposition.clauses.filter((clause) => !clauseIds.has(clause.id)).map((clause) => clause.id);
+  if (unknown.length) issues.push(blocking(`条款编号不存在：${unknown.join('、')}`));
+  if (issues.length) return { value: null, issues };
+  return { value: disposition, issues: [] };
+}
+
+function imageText(image: BlindCheckDumpImage | undefined): string {
+  return normalizeForMatch(`${image?.name || ''}${image?.description || ''}${image?.title || ''}`);
+}
+
+/**
+ * AI 问题的位置是否已消除：摘录原文在最终文档找不到即视为已修改。
+ * 图片只有摘录的是替代文字（alt）才能核对；图片画面里的文字或标志始终算待处理。
+ */
+export function locationResolved(
+  location: BlindCheckAiIssue['locations'][number],
+  finalText: string,
+  reviewImages: BlindCheckDumpImage[] | undefined,
+  finalImages: BlindCheckDumpImage[] | undefined,
+): boolean {
+  const wanted = normalizeForMatch(location.text);
+  if (!wanted || location.unverified) return false;
+  if (/^img[0-9]+$/.test(location.target)) {
+    if (location.image_part !== 'alt') return false;
+    const before = (reviewImages || []).find((item) => item.id === location.target);
+    if (!before || !imageText(before).includes(wanted)) return false;
+    return !(finalImages || []).some((item) => imageText(item).includes(wanted));
+  }
+  return !finalText.includes(wanted);
+}
+
+/** 修复结果逐条对账：处理状态以复查为准，不采信 Agent 的说法。 */
+export function buildFixItems(input: {
+  scope: BlindCheckIssue[];
+  checkGroups: BlindCheckFindingGroup[];
+  review: BlindCheckReview | null | undefined;
+  finalGroups: BlindCheckFindingGroup[];
+  newGroups: BlindCheckFindingGroup[];
+  dispositions?: Map<string, { id: string; action: string; reason: string; suggestion: string }>;
+  edits?: BlindCheckFixEdit[];
+  refreshedClauses?: Array<{ id: string; status: string; explanation: string }>;
+  unavailable?: string;
+  finalDumpText?: string;
+  reviewImages?: BlindCheckDumpImage[];
+  finalImages?: BlindCheckDumpImage[];
+}): BlindCheckFixItem[] {
+  const groupsById = new Map((input.checkGroups || []).map((group) => [group.id, group]));
+  const aiIssuesById = new Map((input.review?.issues || []).map((issue) => [issue.id, issue]));
+  const finalByKey = new Map((input.finalGroups || []).map((group) => [groupKey(group), group]));
+  const clauseStatus = new Map((input.refreshedClauses || []).map((clause) => [clause.id, clause.status]));
+  const finalText = normalizeForMatch(input.finalDumpText || '');
+  const editsByIssue = new Map<string, BlindCheckFixEdit[]>();
+  for (const edit of input.edits || []) {
+    if (!edit.issue) continue;
+    editsByIssue.set(edit.issue, [...(editsByIssue.get(edit.issue) || []), edit]);
+  }
+  const sampleOccurrence = (sample: { where: string; text: string; detail?: string }): BlindCheckOccurrence => ({
+    where: sample.where,
+    text: sample.text,
+    notes: sample.detail ? [sample.detail] : [],
+  });
+  const pendingReason = (issue: BlindCheckIssue, pending: number): { reason: string; suggestion: string } => {
+    const disposition = input.dispositions?.get(issue.id);
+    if (issue.uncertain && !disposition) return { reason: '无法确定是否违反要求，需要人工确认', suggestion: issue.hint };
+    if (disposition?.action === 'manual') return { reason: disposition.reason, suggestion: disposition.suggestion || issue.hint };
+    if (disposition?.action === 'fixed') return { reason: `已尝试修改，复查仍有 ${pending} 处`, suggestion: issue.hint };
+    if (input.unavailable) return { reason: `自动修复未完成：${input.unavailable}`, suggestion: issue.hint };
+    return { reason: '自动修复无法处理', suggestion: issue.hint };
+  };
+
+  const items: BlindCheckFixItem[] = (input.scope || []).map((issue) => {
+    let pending = issue.count;
+    let pendingOccurrences = issue.occurrences;
+    if (issue.kind === 'rule') {
+      const group = groupsById.get(issue.id);
+      const counts = group ? candidateCounts(group, input.review?.verdicts) : { problem: issue.count, not_problem: 0, uncertain: 0 };
+      const finalGroup = group ? finalByKey.get(groupKey(group)) : undefined;
+      pending = Math.min(Math.max(0, Number(finalGroup?.count || 0) - counts.not_problem), issue.count);
+      const dismissed = new Set((group?.candidate && input.review ? group.items || [] : [])
+        .filter((_item, index) => itemVerdict(group as BlindCheckFindingGroup, index, input.review?.verdicts).verdict === 'not_problem')
+        .map((item) => normalizeForMatch(item.text)));
+      pendingOccurrences = (finalGroup?.samples || []).filter((sample) => !dismissed.has(normalizeForMatch(sample.text))).map(sampleOccurrence);
+    } else if (issue.kind === 'ai') {
+      const locations = aiIssuesById.get(issue.id)?.locations || [];
+      const unresolved = input.finalDumpText ? locations.filter((location) => !locationResolved(location, finalText, input.reviewImages, input.finalImages)) : locations;
+      pending = locations.length ? unresolved.length : issue.count;
+      pendingOccurrences = locations.length ? unresolved.map(aiLocationOccurrence) : issue.occurrences;
+    } else {
+      pending = clauseStatus.get(issue.id) === 'pass' ? 0 : 1;
+    }
+    const reason = pending
+      ? issue.kind === 'clause' ? { reason: '需要人工核对是否满足招标要求', suggestion: issue.explanation } : pendingReason(issue, pending)
+      : { reason: '', suggestion: '' };
+    return {
+      id: issue.id,
+      category: issue.category,
+      severity: issue.severity,
+      message: issue.message,
+      count: issue.count,
+      fixed: issue.count - pending,
+      pending,
+      isNew: false,
+      reason: reason.reason,
+      suggestion: reason.suggestion,
+      pendingOccurrences: pending ? pendingOccurrences.slice(0, MAX_PENDING_SAMPLES) : [],
+      edits: editsByIssue.get(issue.id) || [],
+    };
+  });
+
+  (input.newGroups || []).forEach((group, index) => {
+    items.push({
+      id: `n${index}`,
+      category: group.category,
+      severity: group.severity,
+      message: group.message,
+      count: Number(group.count || 0),
+      fixed: 0,
+      pending: Number(group.count || 0),
+      isNew: true,
+      reason: '修复后新出现，请人工核对',
+      suggestion: sharedHint(group.samples),
+      pendingOccurrences: (group.samples || []).slice(0, MAX_PENDING_SAMPLES).map(sampleOccurrence),
+      edits: [],
+    });
+  });
+  return items;
+}
+
+/** 修复后的风险汇总：按逐条对账的待人工处理处数计（含修复后新出现的）。 */
+export function pendingSummary(items: BlindCheckFixItem[] | null | undefined): BlindCheckSummary {
+  const summary: BlindCheckSummary = { high: 0, medium: 0, low: 0, total: 0 };
+  for (const item of items || []) {
+    if (item.severity === 'high') summary.high += item.pending;
+    else if (item.severity === 'medium') summary.medium += item.pending;
+    else summary.low += item.pending;
+    summary.total += item.pending;
   }
   return summary;
 }

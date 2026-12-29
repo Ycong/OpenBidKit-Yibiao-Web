@@ -16,6 +16,7 @@ export interface PiTypeBuilder {
   Union(schemas: unknown[], options?: Record<string, unknown>): unknown;
   Array(schema: unknown, options?: Record<string, unknown>): unknown;
   Boolean(options?: Record<string, unknown>): unknown;
+  Literal<T>(value: T): T;
 }
 
 // 统一工作区相对路径，供文件读取和预置 Schema 匹配使用。

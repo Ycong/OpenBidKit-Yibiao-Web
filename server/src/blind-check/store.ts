@@ -122,7 +122,7 @@ function defaultState(): PersistedState {
     resultTab: 'all',
     useCredentialWords: false,
     aiReviewEnabled: false,
-    fixAiEnabled: false,
+    fixAiEnabled: true,
     file: null,
     sourcePath: null,
     contentHash: null,
@@ -306,6 +306,7 @@ export async function saveUiState(
   if (patch.presetTab !== undefined) state.presetTab = pick(patch.presetTab, PRESET_TABS, state.presetTab);
   if (patch.resultTab !== undefined) state.resultTab = pick(patch.resultTab, RESULT_TABS, state.resultTab);
   if (patch.fixRules !== undefined) state.fixRules = normalizeFixRules(patch.fixRules);
+  if (patch.fixAiEnabled !== undefined) state.fixAiEnabled = patch.fixAiEnabled === true;
   await writeState(projectId, state);
   return loadState(projectId);
 }

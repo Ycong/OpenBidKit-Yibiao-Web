@@ -1,6 +1,6 @@
 // 暗标合规检查命名空间路由（受保护，按项目隔离，叠加 bid-check 模块门禁）。
-// 程序检查与自动修复走 OpenXmlHelper 的 blind-check-inspect / blind-check-fix；
-// AI 复核走 Agent（blind-check-dump 导出正文），AI 预设提取与 AI 修复后续增量接入。
+// 程序检查与程序修复走 OpenXmlHelper 的 blind-check-inspect / blind-check-fix；
+// AI 复核与 AI 修复走 Agent（blind-check-dump 导出正文），AI 预设提取后续增量接入。
 import type { FastifyInstance, FastifyPluginOptions, FastifyReply, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import type { AgentService } from '../agent/types';
@@ -127,7 +127,11 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
   app.post('/blind-check/run-fix', async (req, reply) => {
     const body = bodyOf(req);
     try {
-      return await runBlindCheckFix(getProjectId(req), { fixRules: body.fixRules });
+      return await runBlindCheckFix(getProjectId(req), {
+        fixRules: body.fixRules,
+        ai: typeof body.ai === 'boolean' ? body.ai : undefined,
+        deps: { agentService },
+      });
     } catch (error) {
       return bad(reply, error, '暗标自动修复失败');
     }

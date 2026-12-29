@@ -43,12 +43,13 @@ const fakeInspectReport = {
   ],
 };
 
-function fakeService(written: Buffer): Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump'> {
+function fakeService(written: Buffer): Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump' | 'blindCheckEdit'> {
   return {
     isAvailable: () => true,
     executablePath: '/fake/openxmlhelper',
     blindCheckInspect: async () => ({ report: fakeInspectReport, result: { ok: true } as never }),
     blindCheckDump: async () => ({ report: { text: '[p1] 测试正文', images: [] }, result: { ok: true } as never }),
+    blindCheckEdit: async () => ({ report: {}, result: { ok: true } as never }),
     blindCheckFix: async (_workspaceDir, request) => {
       const output = String((request as { output?: string }).output || '');
       await fs.writeFile(path.join(dataDir, '1', 'workspace', output), written);
@@ -71,7 +72,7 @@ function fakeService(written: Buffer): Pick<OpenXmlHelperService, 'isAvailable' 
         result: { ok: true } as never,
       };
     },
-  } as Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump'>;
+  } as Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump' | 'blindCheckEdit'>;
 }
 
 test('presets: 内置预设与默认修复项', () => {
@@ -168,7 +169,11 @@ test('service: 程序检查、修复与下载闭环（假助手）', async () =>
   const fixed = await runBlindCheckFix(1, { fixRules: ['page.margins'], deps: { openXml: fakeService(Buffer.from('PKfixed')) } });
   assert.equal(fixed.fixResult.status, 'success');
   assert.equal(fixed.fixResult.beforeSummary?.total, 1);
-  assert.equal(fixed.fixResult.afterSummary?.total, 1);
+  assert.equal(fixed.fixResult.afterSummary?.total, 0);
+  assert.equal(fixed.fixResult.items?.[0].id, 'g0');
+  assert.equal(fixed.fixResult.items?.[0].fixed, 1);
+  assert.equal(fixed.fixResult.items?.[0].pending, 0);
+  assert.equal(fixed.fixResult.agent, null);
   assert.deepEqual(fixed.fixResult.fixes, { 'page.margins': 1 });
   assert.equal(fixed.fixedDocumentAvailable, true);
   const download = await readFixedDocument(1);

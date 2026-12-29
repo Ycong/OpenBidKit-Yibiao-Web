@@ -133,6 +133,7 @@ export interface CreatePiSessionParams {
   config: { context_length_limit?: number | string };
   timeoutMs: number;
   jsonValidationSchemas?: Record<string, object>;
+  createTools?: (context: { Type: PiTypeBuilder; workspaceDir: string }) => Array<{ name: string; [key: string]: unknown }>;
   requestUserQuestion: RequestUserQuestion;
 }
 
@@ -167,7 +168,7 @@ export interface PiSessionHandle {
 
 // 创建隔离的 pi Session；持久任务可在后续执行中用 sessionFile 重开原 Session。
 export async function createPiSession(params: CreatePiSessionParams): Promise<PiSessionHandle> {
-  const { workspaceDir, sessionsDir, sessionFile, environment, proxyInfo, config, timeoutMs, jsonValidationSchemas, requestUserQuestion } = params;
+  const { workspaceDir, sessionsDir, sessionFile, environment, proxyInfo, config, timeoutMs, jsonValidationSchemas, createTools, requestUserQuestion } = params;
   const { codingAgent, piAi, typebox } = await loadPiModules();
 
   const credentials = new piAi.InMemoryCredentialStore();
@@ -261,6 +262,9 @@ export async function createPiSession(params: CreatePiSessionParams): Promise<Pi
       requestUserQuestion,
     }),
   );
+  const taskTools = createTools ? createTools({ Type: typebox.Type, workspaceDir }) : [];
+  const taskToolNames = taskTools.map((tool) => String(tool.name || '')).filter(Boolean);
+  const definedTaskTools = taskTools.map((tool) => codingAgent.defineTool(tool));
 
   const sessionManager = sessionFile
     ? codingAgent.SessionManager.open(sessionFile, sessionsDir!, workspaceDir)
@@ -274,8 +278,8 @@ export async function createPiSession(params: CreatePiSessionParams): Promise<Pi
     model,
     modelRuntime,
     thinkingLevel: 'off',
-    tools: ['read', 'bash', 'edit', 'write', 'find', 'ls', 'json-validation', 'ask-user'],
-    customTools: [bashTool, jsonValidationTool, userQuestionTool],
+    tools: ['read', 'bash', 'edit', 'write', 'find', 'ls', 'json-validation', 'ask-user', ...taskToolNames],
+    customTools: [bashTool, jsonValidationTool, userQuestionTool, ...definedTaskTools],
     resourceLoader,
     settingsManager,
     sessionManager,

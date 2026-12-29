@@ -42,7 +42,7 @@ export interface ReviewAgentRunResult {
   warnings: ReviewValidationIssue[];
 }
 
-function groupsForAgent(groups: BlindCheckFindingGroup[]): Array<Record<string, unknown>> {
+export function groupsForAgent(groups: BlindCheckFindingGroup[]): Array<Record<string, unknown>> {
   return groups.map((group) => {
     const items = group.items || [];
     const list = group.candidate ? items : items.slice(0, MAX_AGENT_ITEMS);
@@ -67,7 +67,7 @@ function groupsForAgent(groups: BlindCheckFindingGroup[]): Array<Record<string, 
   });
 }
 
-function presetForAgent(preset: BlindCheckPreset): Record<string, unknown> {
+export function presetForAgent(preset: BlindCheckPreset): Record<string, unknown> {
   return {
     presetName: preset.name,
     profile: preset.profile,

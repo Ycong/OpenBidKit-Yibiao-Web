@@ -15,6 +15,7 @@ import {
 import type {
   BlindCheckCategory,
   BlindCheckClause,
+  BlindCheckFixItem,
   BlindCheckFindingGroup,
   BlindCheckIssue,
   BlindCheckPreset,
@@ -63,7 +64,7 @@ const EMPTY_STATE: BlindCheckWebState = {
   resultTab: 'all',
   useCredentialWords: false,
   aiReviewEnabled: false,
-  fixAiEnabled: false,
+  fixAiEnabled: true,
   file: null,
   result: { status: 'idle', groups: [] },
   review: { status: 'idle' },
@@ -406,6 +407,99 @@ function summarizeIssues(issues: BlindCheckIssue[]): { high: number; medium: num
   return summary;
 }
 
+function FixItemList({ items }: { items: BlindCheckFixItem[] }) {
+  const [filter, setFilter] = useState<'all' | 'pending' | 'fixed'>('all');
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const counts = useMemo(() => ({
+    all: items.reduce((sum, item) => sum + item.count, 0),
+    pending: items.reduce((sum, item) => sum + item.pending, 0),
+    fixed: items.reduce((sum, item) => sum + item.fixed, 0),
+  }), [items]);
+  const severityOrder = ['high', 'medium', 'low'];
+  const ordered = useMemo(() => [...items].sort((left, right) =>
+    Number(right.pending > 0) - Number(left.pending > 0)
+    || severityOrder.indexOf(left.severity) - severityOrder.indexOf(right.severity)), [items]);
+  const visible = filter === 'all' ? ordered : ordered.filter((item) => item[filter] > 0);
+  const editLabels: Record<string, string> = { replace: '替换文字', delete_paragraph: '删除段落', clear_image_alt: '清除图片替代文字' };
+  const toggle = (id: string) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  if (!items.length) return <div className="blind-check-empty">本次修复范围内没有需要处理的问题。</div>;
+  return (
+    <div className="blind-check-fix-items">
+      <nav className="blind-check-result-tabs blind-check-fix-filter" aria-label="按处理结果筛选">
+        {([
+          { id: 'all', label: '全部' },
+          { id: 'pending', label: '待人工处理' },
+          { id: 'fixed', label: '已修复' },
+        ] as const).filter((option) => option.id === 'all' || counts[option.id] > 0).map((option) => (
+          <button type="button" key={option.id} className={filter === option.id ? 'is-active' : ''} onClick={() => setFilter(option.id)}>
+            {option.label}<span>{counts[option.id]} 处</span>
+          </button>
+        ))}
+      </nav>
+      {visible.length === 0 && <div className="blind-check-empty">该筛选下没有问题。</div>}
+      <div className="blind-check-group-list">
+        {visible.map((item) => {
+          const open = expanded.has(item.id);
+          return (
+            <article className={`blind-check-group is-${item.severity}${item.pending ? '' : ' is-fix-fixed'}${open ? ' is-expanded' : ''}`} key={item.id}>
+              <button type="button" className="blind-check-group-row" onClick={() => toggle(item.id)} aria-expanded={open}>
+                <span className="blind-check-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                <em className={`blind-check-severity is-${item.severity}`}>{SEVERITY_LABELS[item.severity] || item.severity}</em>
+                <strong title={item.message}>{item.message}</strong>
+                {item.isNew && <em className="blind-check-group-tag">修复后新出现</em>}
+                <span className="blind-check-fix-badges">
+                  {item.fixed > 0 && <em className="is-fixed">已修复 {item.fixed} 处</em>}
+                  {item.pending > 0 && <em className="is-pending">待人工 {item.pending} 处</em>}
+                </span>
+                <span className="blind-check-group-count">共 {item.count} 处</span>
+              </button>
+              {open && (
+                <div className="blind-check-group-detail">
+                  {item.pending > 0 && <p className="blind-check-rule-title">未修复原因：{item.reason || '自动修复无法处理'}</p>}
+                  {item.pending > 0 && item.suggestion && <p className="blind-check-hint">人工处理：{item.suggestion}</p>}
+                  {!item.pending && item.edits.length === 0 && <p className="blind-check-rule-title">复查已确认这些问题不再出现。</p>}
+                  {item.pendingOccurrences.length > 0 && (
+                    <div className="blind-check-locations">
+                      <h4>仍存在的位置（{item.pendingOccurrences.length}）</h4>
+                      {item.pendingOccurrences.map((occurrence, index) => (
+                        <div className="blind-check-location" key={`${occurrence.where}-${index}`}>
+                          <strong>{occurrence.where}</strong>
+                          <blockquote>{occurrence.text || '（无原文摘录）'}</blockquote>
+                          {occurrence.notes.map((note, noteIndex) => <p key={noteIndex}>{note}</p>)}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {item.edits.length > 0 && (
+                    <div className="blind-check-locations">
+                      <h4>修改内容（{item.edits.length}）</h4>
+                      {item.edits.map((edit, index) => (
+                        <div className="blind-check-location" key={`${edit.target}-${index}`}>
+                          <strong>{edit.target}</strong>
+                          <p>{editLabels[edit.op] || edit.op}</p>
+                          {edit.before && <del>{edit.before}</del>}
+                          {edit.op === 'replace' && <ins>{edit.after || '（删除）'}</ins>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function BlindCheckPage() {
   const { showToast } = useToast();
   const { activeProjectId, resolved } = useProject();
@@ -421,6 +515,9 @@ export default function BlindCheckPage() {
 
   const activePreset = presets.find((preset) => preset.id === state.presetId) || presets[0];
   const editable = Boolean(activePreset && !activePreset.builtin);
+  const reviewReady = state.review?.status === 'success'
+    && state.review.inputSignature === state.currentSignature
+    && Boolean(state.review.review);
 
   const applyState = useCallback((next: BlindCheckWebState) => {
     setState(next);
@@ -635,15 +732,28 @@ export default function BlindCheckPage() {
     });
   };
 
+  const toggleAiFix = (enabled: boolean) => {
+    const nextEnabled = enabled && reviewReady;
+    setState((current) => ({ ...current, fixAiEnabled: nextEnabled }));
+    void blindCheckApi.saveUiState({ fixAiEnabled: nextEnabled })
+      .then((next) => setState((current) => ({ ...current, fixAiEnabled: next.fixAiEnabled })))
+      .catch((error) => {
+        showToast(errorMessage(error, '保存修复方式失败'), 'error');
+        void reload();
+      });
+  };
+
   const runFix = async () => {
-    if (!state.file || state.fixRules.length === 0) return;
+    const ai = state.fixAiEnabled && reviewReady;
+    if (!state.file || (state.fixRules.length === 0 && !ai)) return;
     setBusy('fix');
     try {
-      const next = await blindCheckApi.runFix({ fixRules: state.fixRules });
+      const next = await blindCheckApi.runFix({ fixRules: state.fixRules, ai });
       applyState(next);
       setStep('fix');
       void blindCheckApi.saveUiState({ step: 'fix' }).catch(() => undefined);
       if (next.fixResult.status === 'error') showToast(next.fixResult.error || '暗标自动修复失败', 'error');
+      else if (next.fixResult.agent?.status === 'error') showToast(`程序修复已完成，AI 修复未完成：${next.fixResult.agent.error || '未知原因'}`, 'info');
       else showToast('自动修复完成，已生成修复副本', 'success');
     } catch (error) {
       showToast(errorMessage(error, '启动暗标自动修复失败'), 'error');
@@ -677,7 +787,8 @@ export default function BlindCheckPage() {
   const groups = result.groups || [];
   const fixGroupsRemaining = fixResult.groups || [];
   const review = state.review;
-  const reviewValid = review?.status === 'success' && review.inputSignature === state.currentSignature && Boolean(review.review);
+  const reviewValid = reviewReady;
+  const aiFixActive = state.fixAiEnabled && reviewValid;
   const aiReview = reviewValid ? review?.review : null;
   const finalIssues = reviewValid ? state.issues || [] : [];
   const activeSummary = reviewValid ? summarizeIssues(finalIssues) : result.summary;
@@ -696,9 +807,12 @@ export default function BlindCheckPage() {
 
   const ruleCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const group of groups) counts[group.ruleId] = (counts[group.ruleId] || 0) + group.count;
+    for (const issue of state.issues || []) {
+      if (issue.kind !== 'rule' || !issue.ruleId) continue;
+      counts[issue.ruleId] = (counts[issue.ruleId] || 0) + issue.count;
+    }
     return counts;
-  }, [groups]);
+  }, [state.issues]);
 
   const fixRuleCount = state.fixRules.length;
   const checkReady = Boolean(state.file && result.status === 'success' && !state.resultStale);
@@ -969,10 +1083,30 @@ export default function BlindCheckPage() {
           )}
           {state.file && (
             <>
+              <section className="blind-check-fix-mode">
+                <div className="blind-check-fix-mode-head">
+                  <strong>修复方式</strong>
+                  <small>
+                    {reviewValid
+                      ? 'AI 修复会在程序修复后继续处理文字级问题（替换文字、删除段落、清除图片替代文字），并按复查结果逐条对账。'
+                      : '需先在检查结果完成当前文件与预设的 AI 复核，才能选择 AI 修复。'}
+                  </small>
+                </div>
+                <div className="blind-check-fix-mode-options" role="radiogroup" aria-label="修复方式">
+                  <label>
+                    <input type="radio" name="blind-check-fix-mode" checked={!aiFixActive} onChange={() => toggleAiFix(false)} disabled={!fixEditable || busy !== null} />
+                    仅程序修复
+                  </label>
+                  <label className={!reviewValid ? 'is-disabled' : ''}>
+                    <input type="radio" name="blind-check-fix-mode" checked={aiFixActive} onChange={() => toggleAiFix(true)} disabled={!fixEditable || busy !== null || !reviewValid} />
+                    程序修复 + AI 修复
+                  </label>
+                </div>
+              </section>
               <section className="blind-check-preset-section">
                 <div className="blind-check-preset-section-head">
                   <strong>修复项</strong>
-                  <small>已开启 {fixRuleCount} 项；显示当前检查结果中对应规则的处数。</small>
+                  <small>已开启 {fixRuleCount} 项；显示最终问题清单中对应规则的处数，未勾选的可修复项不会改动。</small>
                 </div>
                 <div className="blind-check-fix-groups">
                   {fixGroups.map((group) => (
@@ -1000,8 +1134,10 @@ export default function BlindCheckPage() {
                 </div>
               </section>
               <div className="blind-check-panel-footer blind-check-fix-footer">
-                <button type="button" className="primary-action" onClick={() => void runFix()} disabled={!checkReady || busy !== null || state.fixRules.length === 0}>
-                  {busy === 'fix' ? '正在修复，请稍候…' : fixResult.status === 'success' && !state.fixStale ? '重新修复' : '开始修复'}
+                <button type="button" className="primary-action" onClick={() => void runFix()} disabled={!checkReady || busy !== null || (state.fixRules.length === 0 && !aiFixActive)}>
+                  {busy === 'fix'
+                    ? (aiFixActive ? '正在程序修复与 AI 修复，请稍候…' : '正在修复，请稍候…')
+                    : fixResult.status === 'success' && !state.fixStale ? '重新修复' : '开始修复'}
                 </button>
                 {state.fixedDocumentAvailable && !state.fixStale && (
                   <button type="button" className="blind-check-secondary" onClick={() => void downloadFixed()} disabled={busy !== null}>
@@ -1009,7 +1145,7 @@ export default function BlindCheckPage() {
                   </button>
                 )}
               </div>
-              {busy === 'fix' && <div className="blind-check-notice">自动修复与修复后复查在服务器端运行，较大文档可能需要数十秒；请勿关闭页面。</div>}
+              {busy === 'fix' && <div className="blind-check-notice">自动修复与修复后复查在服务器端运行{aiFixActive ? '；AI 修复通常需要几分钟' : ''}，请勿关闭页面。</div>}
               {fixResult.status === 'error' && !state.fixStale && (
                 <div className="blind-check-error">
                   <strong>修复失败（原文件未改动）</strong>
@@ -1023,7 +1159,7 @@ export default function BlindCheckPage() {
                 <section className="blind-check-fix-result">
                   <div className="blind-check-result-meta">
                     <strong>修复结果</strong>
-                    <span>修复前（勾选范围内）→ 修复后剩余问题</span>
+                    <span>修复前（本次范围）→ 修复后待人工处理（含新出现的问题）</span>
                   </div>
                   <div className="blind-check-fix-summary">
                     <SummaryCards summary={fixResult.beforeSummary || null} />
@@ -1043,8 +1179,25 @@ export default function BlindCheckPage() {
                   {fixResult.notes && fixResult.notes.length > 0 && (
                     <ul className="blind-check-notes">{fixResult.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
                   )}
-                  <h3>修复后仍需人工处理的问题</h3>
-                  <FindingGroupList groups={fixGroupsRemaining} emptyText="修复后未发现剩余问题。" />
+                  {fixResult.agent?.status === 'success' && (
+                    <div className="blind-check-notice">
+                      <strong>AI 处理</strong>
+                      <p>{fixResult.agent.summary || 'AI 修复已完成，处理结论以复查对账结果为准。'}</p>
+                    </div>
+                  )}
+                  {fixResult.agent?.status === 'error' && (
+                    <div className="blind-check-warning">
+                      <strong>AI 修复未完成</strong>
+                      <p>{fixResult.agent.error || 'AI 修复失败，程序修复已完成的修改仍然保留。'}</p>
+                    </div>
+                  )}
+                  {fixResult.agent?.status === 'skipped' && (
+                    <div className="blind-check-notice">AI 修复未执行：{fixResult.agent.reason || '程序修复后没有需要 AI 处理的问题'}</div>
+                  )}
+                  <h3>本次修复范围内仍需人工处理的问题</h3>
+                  {fixResult.items
+                    ? <FixItemList items={fixResult.items} />
+                    : <FindingGroupList groups={fixGroupsRemaining} emptyText="修复后未发现剩余问题。" />}
                 </section>
               )}
             </>

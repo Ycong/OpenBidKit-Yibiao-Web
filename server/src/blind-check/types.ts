@@ -285,8 +285,22 @@ export interface BlindCheckReviewState {
   inputSignature?: string;
   tenderName?: string;
   review?: BlindCheckReview | null;
+  /** 复核时导出的图片清单，供修复阶段核对替代文字是否已清除。 */
+  images?: BlindCheckDumpImage[];
   error?: string | null;
   updatedAt?: string;
+}
+
+/** 标书导出的图片或图形：id 用于位置引用，part 为空表示文本框/图形。 */
+export interface BlindCheckDumpImage {
+  id: string;
+  locator?: string;
+  part?: string;
+  name?: string;
+  description?: string;
+  title?: string;
+  width_cm?: number | null;
+  height_cm?: number | null;
 }
 
 /** 一处出现位置：位置、原文摘录和附注（补充说明、格式来源、复核理由等）。 */
@@ -324,6 +338,41 @@ export interface BlindCheckFixEdit {
   target: string;
   before: string;
   after: string;
+}
+
+/** AI 修复阶段的处理结果：每个待处理问题恰好一条，人工处理要写明原因和做法。 */
+export interface BlindCheckDispositionItem {
+  id: string;
+  action: 'fixed' | 'manual';
+  reason: string;
+  suggestion: string;
+}
+
+export interface BlindCheckDispositionClause {
+  id: string;
+  status: BlindCheckClauseStatus;
+  explanation: string;
+}
+
+export interface BlindCheckDisposition {
+  summary: string;
+  items: BlindCheckDispositionItem[];
+  clauses: BlindCheckDispositionClause[];
+}
+
+/** 修复阶段交给 Agent 的待处理问题，id 与检查阶段一致。 */
+export interface BlindCheckOpenItem {
+  id: string;
+  source: 'program' | 'ai';
+  title: string;
+  rule?: string;
+  severity: BlindCheckSeverity;
+  remaining?: number;
+  hint?: string;
+  detail?: string;
+  suggestion?: string;
+  locations?: Array<{ target: string; where?: string; text: string; image_part?: 'alt' | 'content'; unverified?: boolean }>;
+  verdicts?: Array<{ text: string; verdict: BlindCheckVerdict }>;
 }
 
 /** 修复结果的一行：修复范围内的一条问题，或修复后新出现的问题；处理情况以修复后复查为准，count = fixed + pending。 */
@@ -409,6 +458,8 @@ export interface BlindCheckFixResultState {
   /** 待人工处理的处数（含修复后新出现的）。 */
   afterSummary?: BlindCheckSummary | null;
   afterStats?: BlindCheckStats | null;
+  /** 修复副本复查/编辑沿用标题识别回退标志（删除目录时为 false）。 */
+  headingFallback?: boolean;
   error?: string | null;
   updatedAt?: string;
   groups: BlindCheckFindingGroup[];
