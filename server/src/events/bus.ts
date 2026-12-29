@@ -16,7 +16,8 @@ export type SseChannel =
   | 'ai-http-error' // AI 上游 HTML 类错误弹窗：AiHttpErrorPayload
   | 'export-progress' // 导出 Word 进度：WordExportProgressEvent
   | 'agent-question' // pi ask-user 挂起问题下发：AgentPendingQuestion（project_id 路由）
-  | 'blind-check'; // 暗标检查任务进度：{ field, task }
+  | 'blind-check' // 暗标检查任务进度：{ field, task }
+  | 'feasibility-report'; // 可研任务进度：{ field, task, state }
 
 export interface SseEvent {
   channel: SseChannel;

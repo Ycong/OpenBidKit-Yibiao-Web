@@ -3,6 +3,7 @@ export type SectionId =
   | 'project-summary'
   | 'bid-generation'
   | 'technical-plan'
+  | 'feasibility-report'
   | 'existing-plan-expansion'
   | 'business-bid'
   | 'response-deviation-table'

@@ -18,6 +18,7 @@ import { personnelRoutes } from './routes/personnel';
 import { duplicateCheckRoutes } from './routes/duplicate-check';
 import { rejectionCheckRoutes } from './routes/rejection-check';
 import { blindCheckRoutes } from './routes/blind-check';
+import { feasibilityReportRoutes } from './routes/feasibility-report';
 import { documentRoutes } from './routes/documents';
 import { exportRoutes } from './routes/export';
 import { illustrationRoutes } from './routes/illustrations';
@@ -205,6 +206,7 @@ await app.register(
       await projectApp.register(exportRoutes, { prefix: '/api' });
       await projectApp.register(illustrationRoutes, { prefix: '/api' });
       await projectApp.register(taskRoutes, { prefix: '/api' });
+      await projectApp.register(feasibilityReportRoutes, { prefix: '/api' });
       await projectApp.register(responseDeviationRoutes, { prefix: '/api' });
       await projectApp.register(async (bidCheckApp) => {
         bidCheckApp.addHook('onRequest', requireBidCheck);

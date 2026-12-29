@@ -25,6 +25,7 @@ import SettingsPage from '../features/settings/pages/SettingsPage';
 import DocsPage from '../features/docs/pages/DocsPage';
 import FaqPage from '../features/feedback/pages/FaqPage';
 import TechnicalPlanHome from '../features/technical-plan/pages/TechnicalPlanHome';
+import FeasibilityReportHome from '../features/feasibility-report/pages/FeasibilityReportHome';
 import SecondaryMenuPage from '../shared/ui/SecondaryMenuPage';
 import ResponseDeviationWorkbenchPage from '../features/response-deviation/pages/ResponseDeviationWorkbenchPage';
 
@@ -73,6 +74,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <PromptManagementPage />;
     case 'technical-plan':
       return <TechnicalPlanHome workflowKind="technical-plan" registerLeaveGuard={registerLeaveGuard} onSectionChange={onSectionChange} />;
+    case 'feasibility-report':
+      return <FeasibilityReportHome registerLeaveGuard={registerLeaveGuard} />;
     case 'existing-plan-expansion':
       return <TechnicalPlanHome workflowKind="existing-plan-expansion" registerLeaveGuard={registerLeaveGuard} onSectionChange={onSectionChange} />;
     case 'business-bid':

@@ -1,0 +1,774 @@
+import * as Dialog from '@radix-ui/react-dialog';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import FloatingToolbar, { type FloatingToolbarGroup } from '../../../shared/ui/FloatingToolbar';
+import { useToast } from '../../../shared/ui';
+import { feasibilityReportApi, feasibilityErrorMessage } from '../../../shared/api/feasibility-report';
+import { sseManager } from '../../../shared/api/sse';
+import { templatesApi, type TemplateDto } from '../../../shared/api/templates';
+import { buildExportFormatCssVars } from '../../../shared/utils/exportFormatCss';
+import { DEFAULT_EXPORT_FORMAT, type ExportFormatConfig } from '../../../shared/types/exportFormat';
+import type { OutlineItem } from '../../../shared/types';
+import { TemplatePreview } from '../../export-format/pages/ExportFormatPage';
+import AnalysisPage from './AnalysisPage';
+import ContentPage from './ContentPage';
+import MaterialsPage from './MaterialsPage';
+import OutlinePage from './OutlinePage';
+import ParametersPage from './ParametersPage';
+import SourcesPage from './SourcesPage';
+import type {
+  FeasibilityExportOptions,
+  FeasibilityOutlineTemplate,
+  FeasibilityProjectInfo,
+  FeasibilityReportState,
+  FeasibilityReportStep,
+  FeasibilityTaskEvent,
+} from '../types';
+import {
+  DEFAULT_FEASIBILITY_EXPORT_OPTIONS,
+  DEFAULT_FEASIBILITY_PROJECT_INFO,
+  FEASIBILITY_STEPS,
+  FEASIBILITY_STEP_LABELS,
+  collectFeasibilityLeaves,
+} from '../types';
+
+interface FeasibilityReportHomeProps {
+  registerLeaveGuard?: (guard: ((nextSection?: string) => Promise<boolean>) | null) => void;
+}
+
+const initialExportProgress = {
+  open: false,
+  running: false,
+  progress: 0,
+  message: '',
+  warnings: [] as string[],
+  error: '',
+};
+
+const emptyState: FeasibilityReportState = {
+  step: 'materials',
+  projectInfo: DEFAULT_FEASIBILITY_PROJECT_INFO,
+  sourceFiles: [],
+  analysisMarkdown: '',
+  outlineTemplate: 'government',
+  targetWords: 30000,
+  referenceDocumentIds: [],
+  keyParametersMarkdown: '',
+  outlineData: null,
+};
+
+function isActiveStatus(status?: string) {
+  return status === 'running' || status === 'pausing';
+}
+
+function sameProjectInfo(left: FeasibilityProjectInfo, right: FeasibilityProjectInfo) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function FeasibilityReportHome({ registerLeaveGuard }: FeasibilityReportHomeProps) {
+  const { showToast } = useToast();
+  const [state, setState] = useState<FeasibilityReportState>(emptyState);
+  const stateRef = useRef<FeasibilityReportState>(emptyState);
+  const [draftProjectInfo, setDraftProjectInfo] = useState<FeasibilityProjectInfo>(DEFAULT_FEASIBILITY_PROJECT_INFO);
+  const [analysisDraft, setAnalysisDraft] = useState('');
+  const [parametersDraft, setParametersDraft] = useState('');
+  const [busyImport, setBusyImport] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [adjustRequirement, setAdjustRequirement] = useState('');
+  const [adjustSubmitting, setAdjustSubmitting] = useState(false);
+  const [exportOptions, setExportOptions] = useState<FeasibilityExportOptions>(DEFAULT_FEASIBILITY_EXPORT_OPTIONS);
+  const [exportTemplateDialogOpen, setExportTemplateDialogOpen] = useState(false);
+  const [exportTemplates, setExportTemplates] = useState<TemplateDto[]>([]);
+  const [exportTemplatesLoading, setExportTemplatesLoading] = useState(false);
+  const [exportTemplateSearch, setExportTemplateSearch] = useState('');
+  const [selectedExportTemplateId, setSelectedExportTemplateId] = useState('');
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(initialExportProgress);
+
+  const activeIndex = Math.max(0, FEASIBILITY_STEPS.indexOf(state.step));
+  const analysisRunning = isActiveStatus(state.analysisTask?.status);
+  const outlineRunning = isActiveStatus(state.outlineTask?.status);
+  const outlineAdjusting = isActiveStatus(state.outlineAdjustmentTask?.status);
+  const parametersRunning = isActiveStatus(state.parametersTask?.status);
+  const contentRunning = isActiveStatus(state.contentTask?.status);
+  const contentPaused = state.contentTask?.status === 'paused';
+  const reviewRunning = isActiveStatus(state.humanWritingTask?.status);
+  const anyRunning = analysisRunning || outlineRunning || outlineAdjusting || parametersRunning || contentRunning || reviewRunning;
+  const generatedContentCount = state.outlineData?.outline
+    ? collectFeasibilityLeaves(state.outlineData.outline).filter((item) => item.content?.trim()).length
+    : 0;
+  const selectedExportTemplate = exportTemplates.find((item) => item.template_id === selectedExportTemplateId) || null;
+  const filteredExportTemplates = useMemo(() => {
+    const keyword = exportTemplateSearch.trim().toLowerCase();
+    if (!keyword) return exportTemplates;
+    return exportTemplates.filter((template) => template.template_name.toLowerCase().includes(keyword));
+  }, [exportTemplateSearch, exportTemplates]);
+  const exportPreviewStyle = useMemo(
+    () => buildExportFormatCssVars((selectedExportTemplate?.config || DEFAULT_EXPORT_FORMAT) as unknown as ExportFormatConfig),
+    [selectedExportTemplate],
+  );
+
+  const applyLoadedState = useCallback((next: FeasibilityReportState) => {
+    stateRef.current = next;
+    setState(next);
+    setDraftProjectInfo(next.projectInfo);
+    setAnalysisDraft(next.analysisMarkdown);
+    setParametersDraft(next.keyParametersMarkdown);
+  }, []);
+
+  // SSE/轮询回传的状态：不覆盖用户尚未保存的本地草稿（仅当草稿与旧持久值一致时同步）。
+  const applyIncomingState = useCallback((next: FeasibilityReportState) => {
+    const prev = stateRef.current;
+    stateRef.current = next;
+    setAnalysisDraft((draft) => (draft === prev.analysisMarkdown ? next.analysisMarkdown : draft));
+    setParametersDraft((draft) => (draft === prev.keyParametersMarkdown ? next.keyParametersMarkdown : draft));
+    setDraftProjectInfo((draft) => (sameProjectInfo(draft, prev.projectInfo) ? next.projectInfo : draft));
+    setState(next);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const unsubscribe = sseManager.subscribe('feasibility-report', (payload) => {
+      const event = payload as FeasibilityTaskEvent;
+      if (event?.state) applyIncomingState(event.state);
+    });
+    void feasibilityReportApi.loadState()
+      .then((next) => {
+        if (mounted) applyLoadedState(next);
+      })
+      .catch((error) => {
+        if (mounted) showToast(feasibilityErrorMessage(error, '读取可研状态失败'), 'error');
+      });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [applyIncomingState, applyLoadedState, showToast]);
+
+  // SSE 断线重连期间可能丢失事件；有任务运行时以轮询兜底，确保进度与产出可恢复。
+  useEffect(() => {
+    if (!anyRunning) return undefined;
+    const timer = window.setInterval(() => {
+      void feasibilityReportApi.loadState().then(applyIncomingState).catch(() => undefined);
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [anyRunning, applyIncomingState]);
+
+  useEffect(() => {
+    registerLeaveGuard?.(async () => {
+      if (anyRunning) {
+        showToast('后台任务仍在运行，离开页面不会取消任务。', 'info');
+      }
+      return true;
+    });
+    return () => registerLeaveGuard?.(null);
+  }, [anyRunning, registerLeaveGuard, showToast]);
+
+  const persistProjectInfoIfNeeded = async (): Promise<FeasibilityReportState> => {
+    if (sameProjectInfo(draftProjectInfo, stateRef.current.projectInfo)) return stateRef.current;
+    const saved = await feasibilityReportApi.saveProjectInfo(draftProjectInfo);
+    applyLoadedState(saved);
+    return saved;
+  };
+
+  const persistAnalysisIfNeeded = async () => {
+    if (analysisDraft === stateRef.current.analysisMarkdown) return;
+    const next = await feasibilityReportApi.saveAnalysis(analysisDraft);
+    applyLoadedState(next);
+  };
+
+  const persistParametersIfNeeded = async () => {
+    if (parametersDraft === stateRef.current.keyParametersMarkdown) return;
+    const next = await feasibilityReportApi.saveKeyParameters(parametersDraft);
+    applyLoadedState(next);
+  };
+
+  const switchStep = async (step: FeasibilityReportStep) => {
+    if (step !== 'materials' && !draftProjectInfo.projectName.trim()) {
+      showToast('请先填写项目名称', 'info');
+      return;
+    }
+    const movingForward = FEASIBILITY_STEPS.indexOf(step) > activeIndex;
+    try {
+      if (stateRef.current.step === 'materials') {
+        await persistProjectInfoIfNeeded();
+      }
+      if (movingForward && stateRef.current.step === 'analysis') {
+        await persistAnalysisIfNeeded();
+      }
+      if (movingForward && stateRef.current.step === 'parameters') {
+        await persistParametersIfNeeded();
+      }
+      const next = await feasibilityReportApi.updateStep(step);
+      applyIncomingState({ ...next, step });
+    } catch (error) {
+      showToast(feasibilityErrorMessage(error, '保存当前步骤失败'), 'error');
+    }
+  };
+
+  const goToOffset = async (offset: number) => {
+    const next = FEASIBILITY_STEPS[activeIndex + offset];
+    if (next) await switchStep(next);
+  };
+
+  const importSources = async (files: File[]) => {
+    if (!files.length) return;
+    setBusyImport(true);
+    try {
+      const result = await feasibilityReportApi.importSources(files);
+      if (!result?.success) {
+        showToast(result?.message || '未导入文件', 'error');
+        return;
+      }
+      if (result.state) applyLoadedState(result.state);
+      else applyLoadedState(await feasibilityReportApi.loadState());
+      showToast(result.message || '资料已导入', result.errors?.length ? 'info' : 'success');
+    } catch (error) {
+      showToast(feasibilityErrorMessage(error, '资料导入失败'), 'error');
+    } finally {
+      setBusyImport(false);
+    }
+  };
+
+  const removeSource = async (sourceId: string) => {
+    try {
+      const result = await feasibilityReportApi.removeSource(sourceId);
+      if (result.state) applyLoadedState(result.state);
+      if (!result.success) {
+        showToast(result.message || '移除失败', 'error');
+        return;
+      }
+      showToast(result.message || '已移除资料', 'success');
+    } catch (error) {
+      showToast(feasibilityErrorMessage(error, '移除资料失败'), 'error');
+    }
+  };
+
+  const startAnalysis = async () => {
+    try {
+      await persistProjectInfoIfNeeded();
+      const next = await feasibilityReportApi.startAnalysis();
+      applyIncomingState(next);
+    } catch (error) {
+      showToast(feasibilityErrorMessage(error, '启动分析失败'), 'error');
+    }
+  };
+
+  const saveAnalysis = async () => {
+    setSaving(true);
+    try {
+      const next = await feasibilityReportApi.saveAnalysis(analysisDraft);
+      applyLoadedState(next);
+      showToast('资料分析已保存', 'success');
+    } catch (error) {
+      showToast(feasibilityErrorMessage(error, '保存分析失败'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startOutline = async (config: { outlineTemplate: FeasibilityOutlineTemplate; targetWords: number; referenceDocumentIds: string[] }) => {
+    const next = await feasibilityReportApi.startOutline(config);
+    applyIncomingState(next);
+  };
+
+  const saveKeyParameters = async () => {
+    setSaving(true);
+    try {
+      const next = await feasibilityReportApi.saveKeyParameters(parametersDraft);
+      applyLoadedState(next);
+      showToast('关键参数已保存', 'success');
+    } catch (error) {
+      showToast(feasibilityErrorMessage(error, '保存关键参数失败'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openAdjustDialog = () => {
+    if (!state.outlineData?.outline?.length) {
+      showToast('请先生成目录', 'info');
+      return;
+    }
+    setAdjustRequirement('');
+    setAdjustOpen(true);
+  };
+
+  const submitAdjust = async () => {
+    const requirement = adjustRequirement.trim();
+    if (!requirement) {
+      showToast('请填写目录调整要求', 'info');
+      return;
+    }
+    setAdjustSubmitting(true);
+    try {
+      const next = await feasibilityReportApi.startOutlineAdjustment(requirement);
+      applyIncomingState(next);
+      setAdjustOpen(false);
+      showToast('目录调整任务已启动', 'success');
+    } catch (error) {
+      showToast(feasibilityErrorMessage(error, '启动目录调整失败'), 'error');
+    } finally {
+      setAdjustSubmitting(false);
+    }
+  };
+
+  const loadExportTemplates = useCallback(async () => {
+    setExportTemplatesLoading(true);
+    try {
+      const templates = await templatesApi.list();
+      const nextTemplates = templates || [];
+      setExportTemplates(nextTemplates);
+      setSelectedExportTemplateId((prev) => (nextTemplates.some((item) => item.template_id === prev) ? prev : nextTemplates[0]?.template_id || ''));
+    } catch (error) {
+      setExportTemplates([]);
+      setSelectedExportTemplateId('');
+      showToast(feasibilityErrorMessage(error, '读取导出模板失败'), 'error');
+    } finally {
+      setExportTemplatesLoading(false);
+    }
+  }, [showToast]);
+
+  const openExportTemplateDialog = async () => {
+    if (!state.outlineData?.outline?.length) {
+      showToast('请先生成目录', 'info');
+      return;
+    }
+    setExportTemplateDialogOpen(true);
+    setExportTemplateSearch('');
+    await loadExportTemplates();
+  };
+
+  const runExportWord = async (exportFormat: ExportFormatConfig) => {
+    if (!state.outlineData?.outline?.length) {
+      showToast('请先生成目录', 'info');
+      return;
+    }
+    const requestId = `export-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    let unsubscribe: (() => void) | undefined;
+    try {
+      setIsExporting(true);
+      setExportProgress({ ...initialExportProgress, open: true, running: true, progress: 2, message: '正在准备导出 Word。' });
+      unsubscribe = window.yibiao?.export.onWordExportProgress((event) => {
+        if (event.requestId && event.requestId !== requestId) return;
+        setExportProgress((prev) => ({
+          ...prev,
+          open: true,
+          running: event.phase === 'running',
+          progress: event.progress,
+          message: event.message,
+          warnings: event.warnings || prev.warnings,
+          error: event.phase === 'error' ? event.message : '',
+        }));
+      });
+      if (!window.yibiao?.export?.exportWord) throw new Error('当前环境不支持 Word 导出');
+      const result = await window.yibiao.export.exportWord({
+        requestId,
+        project_name: state.projectInfo.projectName || '可行性研究报告',
+        outline: state.outlineData.outline,
+        export_format: exportFormat,
+        feasibility_options: {
+          ...exportOptions,
+          documentCode: String(exportOptions.documentCode || '').trim() || `KYBG-${Date.now().toString().slice(-6)}`,
+          project_info: state.projectInfo,
+        },
+      });
+      if (result?.canceled) {
+        setExportProgress(initialExportProgress);
+        showToast('已取消导出', 'info');
+        return;
+      }
+      setExportProgress((prev) => ({
+        ...prev,
+        open: true,
+        running: false,
+        progress: 100,
+        message: result?.message || 'Word 已导出，请打开文档核对封面、附表和正文。',
+        warnings: result?.warnings || prev.warnings,
+      }));
+      showToast(result?.message || 'Word 已导出', result?.warnings?.length ? 'info' : 'success');
+    } catch (error) {
+      const message = feasibilityErrorMessage(error, '导出失败');
+      setExportProgress((prev) => ({ ...prev, open: true, running: false, progress: 100, message, error: message }));
+      showToast(message, 'error');
+    } finally {
+      setIsExporting(false);
+      unsubscribe?.();
+    }
+  };
+
+  const confirmExportTemplate = async () => {
+    if (!selectedExportTemplate) {
+      setExportTemplateDialogOpen(false);
+      await runExportWord(DEFAULT_EXPORT_FORMAT);
+      return;
+    }
+    setExportTemplateDialogOpen(false);
+    await runExportWord(selectedExportTemplate.config as unknown as ExportFormatConfig);
+  };
+
+  const aiAdjustDisabled = !state.outlineData?.outline?.length || outlineRunning || outlineAdjusting;
+  const aiAdjustTooltip = outlineAdjusting
+    ? 'AI 正在按要求调整目录，请稍候'
+    : outlineRunning || !state.outlineData?.outline?.length
+      ? '目录生成结束后才能使用 AI 调整'
+      : '输入调整要求，让 AI 修改当前目录';
+
+  const nextDisabled = state.step === 'materials'
+    ? !draftProjectInfo.projectName.trim()
+    : state.step === 'sources'
+      ? busyImport
+      : state.step === 'analysis'
+        ? !analysisDraft.trim() || analysisRunning
+        : state.step === 'outline'
+          ? !state.outlineData?.outline?.length || outlineRunning || outlineAdjusting
+          : state.step === 'parameters'
+            ? !parametersDraft.trim() || parametersRunning
+            : true;
+
+  const previousAction = {
+    id: 'previous-step',
+    label: '上一步',
+    disabled: activeIndex <= 0 || anyRunning,
+    tooltip: activeIndex <= 0 ? '当前已经是第一步' : `返回${FEASIBILITY_STEP_LABELS[FEASIBILITY_STEPS[activeIndex - 1]]}`,
+    onClick: () => { void goToOffset(-1); },
+  };
+
+  const toolbarGroups: FloatingToolbarGroup[] = [
+    {
+      id: 'feasibility-reset',
+      actions: [{ id: 'reset', label: '重置', variant: 'danger', onClick: () => setResetOpen(true) }],
+    },
+    ...(state.step === 'outline' ? [{
+      id: 'feasibility-ai',
+      actions: [{
+        id: 'ai-adjust',
+        label: outlineAdjusting ? 'AI调整中' : 'AI调整',
+        variant: 'primary' as const,
+        disabled: aiAdjustDisabled,
+        tooltip: aiAdjustTooltip,
+        onClick: openAdjustDialog,
+      }],
+    }] : []),
+    {
+      id: 'feasibility-navigation',
+      actions: state.step === 'content'
+        ? [
+          previousAction,
+          {
+            id: 'export-word',
+            label: isExporting ? '导出中...' : '导出 Word',
+            variant: 'primary',
+            disabled: contentRunning || reviewRunning || isExporting || !state.outlineData,
+            tooltip: contentRunning || reviewRunning
+              ? '正文生成或暂停处理中，完成暂停后再导出'
+              : isExporting
+                ? 'Word 正在导出，请稍候'
+                : contentPaused
+                  ? '正文生成已暂停，可导出当前已完成内容'
+                  : generatedContentCount
+                    ? '导出当前可行性研究报告正文（含封面、编制说明与附表选项）'
+                    : '可导出空目录文档，建议先生成正文',
+            onClick: () => { void openExportTemplateDialog(); },
+          },
+        ]
+        : [
+          previousAction,
+          {
+            id: 'next-step',
+            label: '下一步',
+            variant: 'primary',
+            disabled: nextDisabled,
+            tooltip: nextDisabled ? '请先完成本步骤' : `进入${FEASIBILITY_STEP_LABELS[FEASIBILITY_STEPS[activeIndex + 1]]}`,
+            onClick: () => { void goToOffset(1); },
+          },
+        ],
+    },
+  ];
+
+  return (
+    <div className="page-stack technical-workbench">
+      {state.step === 'materials' && (
+        <MaterialsPage projectInfo={draftProjectInfo} onProjectInfoChange={setDraftProjectInfo} />
+      )}
+      {state.step === 'sources' && (
+        <SourcesPage sourceFiles={state.sourceFiles} busy={busyImport} onImport={importSources} onRemove={removeSource} />
+      )}
+      {state.step === 'analysis' && (
+        <AnalysisPage
+          analysisMarkdown={analysisDraft}
+          task={state.analysisTask}
+          running={analysisRunning}
+          saving={saving}
+          dirty={analysisDraft !== state.analysisMarkdown}
+          onChange={setAnalysisDraft}
+          onSave={saveAnalysis}
+          onStart={startAnalysis}
+        />
+      )}
+      {state.step === 'outline' && (
+        <OutlinePage
+          outlineTemplate={state.outlineTemplate}
+          targetWords={state.targetWords}
+          referenceDocumentIds={state.referenceDocumentIds}
+          outlineData={state.outlineData}
+          task={outlineAdjusting ? state.outlineAdjustmentTask : state.outlineTask}
+          running={outlineRunning || outlineAdjusting}
+          locked={contentRunning || contentPaused || reviewRunning || outlineAdjusting}
+          hasAnalysis={Boolean(state.analysisMarkdown.trim())}
+          onConfigChange={async (config) => {
+            const next = await feasibilityReportApi.saveOutlineConfig(config);
+            applyIncomingState(next);
+          }}
+          onOutlineSaved={async (request) => {
+            const next = await feasibilityReportApi.saveOutline(request);
+            applyIncomingState(next);
+          }}
+          onStart={startOutline}
+        />
+      )}
+      {state.step === 'parameters' && (
+        <ParametersPage
+          keyParametersMarkdown={parametersDraft}
+          task={state.parametersTask}
+          running={parametersRunning}
+          saving={saving}
+          dirty={parametersDraft !== state.keyParametersMarkdown}
+          hasOutline={Boolean(state.outlineData?.outline?.length)}
+          onChange={setParametersDraft}
+          onSave={saveKeyParameters}
+          onStart={async () => {
+            try {
+              const next = await feasibilityReportApi.startParameters();
+              applyIncomingState(next);
+            } catch (error) {
+              showToast(feasibilityErrorMessage(error, '启动关键参数生成失败'), 'error');
+            }
+          }}
+        />
+      )}
+      {state.step === 'content' && (
+        <ContentPage
+          outlineData={state.outlineData}
+          contentTask={state.contentTask}
+          humanWritingTask={state.humanWritingTask}
+          generating={contentRunning}
+          reviewing={reviewRunning}
+          locked={contentRunning || contentPaused || reviewRunning}
+          hasKeyParameters={Boolean(state.keyParametersMarkdown.trim())}
+          onSave={async (item: OutlineItem, content: string) => {
+            const next = await feasibilityReportApi.saveChapterContent({ nodeId: item.id, content });
+            applyIncomingState(next);
+            showToast('章节已保存', 'success');
+          }}
+          onStart={async (payload) => {
+            const next = await feasibilityReportApi.startContent(payload);
+            applyIncomingState(next);
+          }}
+          onPause={async () => {
+            const next = await feasibilityReportApi.pauseContent();
+            applyIncomingState(next);
+          }}
+        />
+      )}
+
+      <FloatingToolbar groups={toolbarGroups} label="可行性研究报告工具条" />
+
+      <Dialog.Root open={resetOpen} onOpenChange={setResetOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Content className="feasibility-modal-card">
+            <span className="section-kicker">重置</span>
+            <Dialog.Title asChild><h2>重置可研报告？</h2></Dialog.Title>
+            <Dialog.Description asChild>
+              <p>将清空本模块的项目资料、分析、目录、关键参数和正文，不影响技术方案、知识库和其他功能。</p>
+            </Dialog.Description>
+            <div className="feasibility-modal-actions">
+              <button type="button" className="secondary-action" onClick={() => setResetOpen(false)}>取消</button>
+              <button
+                type="button"
+                className="danger-action"
+                onClick={() => {
+                  void feasibilityReportApi.clear().then(async (result) => {
+                    setResetOpen(false);
+                    applyLoadedState(result.state || await feasibilityReportApi.loadState());
+                    showToast(result.message || '已重置', 'success');
+                  }).catch((error) => showToast(feasibilityErrorMessage(error, '重置失败'), 'error'));
+                }}
+              >确认重置</button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root open={adjustOpen} onOpenChange={(open) => { if (!adjustSubmitting) setAdjustOpen(open); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Content className="feasibility-modal-card feasibility-adjust-dialog">
+            <span className="section-kicker">AI 调整</span>
+            <Dialog.Title asChild><h2>调整当前报告目录</h2></Dialog.Title>
+            <Dialog.Description asChild>
+              <p>输入你的调整要求，AI 会以当前最新目录为基础修改；与要求无关的节点保持原样。调整完成后旧关键参数和正文会被清空。</p>
+            </Dialog.Description>
+            <label>
+              <span>调整要求</span>
+              <textarea
+                value={adjustRequirement}
+                onChange={(event) => setAdjustRequirement(event.target.value)}
+                placeholder="例如：将“项目概况”和“编制依据”合并为一节；在“建设方案”下增加“智慧园区方案”小节。"
+                disabled={adjustSubmitting}
+              />
+            </label>
+            <div className="feasibility-modal-actions">
+              <button type="button" className="secondary-action" onClick={() => setAdjustOpen(false)} disabled={adjustSubmitting}>取消</button>
+              <button type="button" className="primary-action" onClick={() => { void submitAdjust(); }} disabled={adjustSubmitting || !adjustRequirement.trim()}>
+                {adjustSubmitting ? '正在启动...' : '开始调整'}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root open={exportTemplateDialogOpen} onOpenChange={(open) => { if (!open && !isExporting) setExportTemplateDialogOpen(false); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Content className="export-template-select-dialog feasibility-export-dialog">
+            <div className="export-template-select-head">
+              <div>
+                <span className="section-kicker">Word 导出</span>
+                <Dialog.Title>选择导出模板</Dialog.Title>
+                <Dialog.Description>选择一个已保存模板后继续导出。可研封面、编制说明和基本情况附表在下方单独确认；无财务测算时只会生成项目基本情况表。</Dialog.Description>
+              </div>
+              <Dialog.Close className="detail-help-close" type="button" aria-label="关闭模板选择" disabled={isExporting}>×</Dialog.Close>
+            </div>
+
+            <div className="feasibility-export-options">
+              <label className="feasibility-check-label">
+                <span>可研专用封面</span>
+                <input type="checkbox" checked={exportOptions.includeCover} onChange={(event) => setExportOptions((prev) => ({ ...prev, includeCover: event.target.checked }))} aria-label="可研专用封面" />
+              </label>
+              <label className="feasibility-check-label">
+                <span>编制说明</span>
+                <input type="checkbox" checked={exportOptions.includePreparationNotes} onChange={(event) => setExportOptions((prev) => ({ ...prev, includePreparationNotes: event.target.checked }))} aria-label="编制说明" />
+              </label>
+              <label className="feasibility-check-label">
+                <span>基本情况附表</span>
+                <input type="checkbox" checked={exportOptions.includeAppendixTables} onChange={(event) => setExportOptions((prev) => ({ ...prev, includeAppendixTables: event.target.checked }))} aria-label="基本情况附表" />
+              </label>
+              <label>
+                <span>编制单位</span>
+                <input value={exportOptions.preparationUnit} onChange={(event) => setExportOptions((prev) => ({ ...prev, preparationUnit: event.target.value }))} placeholder="可行性研究报告编制中心" />
+              </label>
+              <label>
+                <span>密级</span>
+                <input value={exportOptions.securityLevel} onChange={(event) => setExportOptions((prev) => ({ ...prev, securityLevel: event.target.value }))} placeholder="内部资料 / 普通" />
+              </label>
+              <label>
+                <span>文档号</span>
+                <input value={exportOptions.documentCode} onChange={(event) => setExportOptions((prev) => ({ ...prev, documentCode: event.target.value }))} placeholder="留空则自动生成 KYBG- 编号" />
+              </label>
+            </div>
+
+            <div className="export-template-select-body">
+              <section className="export-template-select-list-panel" aria-label="模板列表">
+                <input
+                  className="export-template-select-search"
+                  type="text"
+                  value={exportTemplateSearch}
+                  onChange={(event) => setExportTemplateSearch(event.target.value)}
+                  placeholder="搜索模板名称"
+                />
+                <div className="export-template-select-list">
+                  {exportTemplatesLoading ? (
+                    <div className="export-template-select-empty"><strong>正在读取模板</strong><span>请稍候...</span></div>
+                  ) : null}
+                  {!exportTemplatesLoading && filteredExportTemplates.length === 0 ? (
+                    <div className="export-template-select-empty">
+                      <strong>{exportTemplates.length ? '没有匹配模板' : '暂无已保存模板'}</strong>
+                      <span>{exportTemplates.length ? '请换个关键词搜索。' : '将使用系统默认排版导出；也可先在“格式管理”中保存模板。'}</span>
+                    </div>
+                  ) : null}
+                  {!exportTemplatesLoading && filteredExportTemplates.map((template) => {
+                    const selected = selectedExportTemplate?.template_id === template.template_id;
+                    return (
+                      <button
+                        type="button"
+                        className={`export-template-select-row${selected ? ' is-active' : ''}`}
+                        key={template.template_id}
+                        onClick={() => setSelectedExportTemplateId(template.template_id)}
+                      >
+                        <strong>{template.template_name}</strong>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+              <section className="export-template-select-preview" aria-label="模板预览">
+                {selectedExportTemplate ? (
+                  <>
+                    <div className="export-template-select-preview-head">
+                      <span className="section-kicker">预览</span>
+                      <strong>{selectedExportTemplate.template_name}</strong>
+                    </div>
+                    <TemplatePreview config={selectedExportTemplate.config as unknown as ExportFormatConfig} previewStyle={exportPreviewStyle} />
+                  </>
+                ) : (
+                  <div className="export-template-select-preview-empty">
+                    <strong>暂无模板预览</strong>
+                    <span>{exportTemplatesLoading ? '模板读取中...' : '未选择模板时将使用默认排版导出。'}</span>
+                  </div>
+                )}
+              </section>
+            </div>
+
+            <div className="content-regenerate-actions export-template-select-actions">
+              <Dialog.Close className="secondary-action" type="button" disabled={isExporting}>取消</Dialog.Close>
+              <button type="button" className="primary-action" onClick={() => { void confirmExportTemplate(); }} disabled={exportTemplatesLoading || isExporting}>
+                {selectedExportTemplate ? '继续导出' : '使用默认排版导出'}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={exportProgress.open}
+        onOpenChange={(open) => {
+          if (!open && !exportProgress.running) setExportProgress(initialExportProgress);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Content className="export-progress-card">
+            <div className="content-regenerate-card-head">
+              <span className="section-kicker">Word 导出</span>
+              <Dialog.Title>{exportProgress.running ? '正在导出 Word' : exportProgress.error ? '导出失败' : '导出完成'}</Dialog.Title>
+              <Dialog.Description>正在将正文、表格和图片写入 Word 文档，并按选项附加封面、编制说明和附表。</Dialog.Description>
+            </div>
+            <div className="export-progress-body">
+              <div className="content-generation-progress-track" aria-label={`Word 导出进度 ${exportProgress.progress}%`}>
+                <span style={{ width: `${Math.max(0, Math.min(100, exportProgress.progress))}%` }} />
+              </div>
+              <p>{exportProgress.message || '正在处理导出任务，请稍候。'}</p>
+              {exportProgress.warnings.length > 0 && (
+                <div className="export-warning-list">
+                  <strong>需要核对</strong>
+                  {exportProgress.warnings.slice(0, 4).map((warning) => <small key={warning}>{warning}</small>)}
+                  {exportProgress.warnings.length > 4 && <small>还有 {exportProgress.warnings.length - 4} 条提示，请打开导出的 Word 核对。</small>}
+                </div>
+              )}
+            </div>
+            {!exportProgress.running && (
+              <div className="content-regenerate-actions">
+                <Dialog.Close className="primary-action" type="button">知道了</Dialog.Close>
+              </div>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>
+  );
+}
+
+export default FeasibilityReportHome;
