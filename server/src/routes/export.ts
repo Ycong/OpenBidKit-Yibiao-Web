@@ -1,7 +1,9 @@
 // 导出 Word 路由（受保护、项目作用域——requireProject preHandler 挂 req.projectId）。
 // POST /api/export/word → 服务端渲染 docx 并以 attachment 流回浏览器。
+// POST /api/export/preview → 服务端渲染 docx 并直接返回字节，供前端 Word 实时预览（不触发下载）。
 // 进度经 EventBus 的 export-progress 通道推 SSE（按 projectId 路由，requestId 过滤）。
 import type { FastifyInstance, FastifyPluginOptions, FastifyRequest, FastifyReply } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
 import { exportWordToBuffer } from '../export/service';
 import type { ExportWordPayload } from '../export/format';
@@ -17,53 +19,65 @@ function buildContentDisposition(filename: string): string {
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
+// 编号(projectCode)仅服务端从 DB 取（客户端不传）；名称优先用客户端值，兜底 DB。
+async function resolveExportPayload(
+  prisma: PrismaClient,
+  req: FastifyRequest,
+  projectId: string,
+  body: ExportWordPayload | undefined,
+): Promise<ExportWordPayload> {
+  let projectCode: string | undefined;
+  let projectName: string | undefined = body?.project_name;
+  let subjectReplacementCommentTerms: string[] = [];
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: Number(projectId) },
+      select: { projectCode: true, name: true, subjectReplacements: true },
+    });
+    if (project?.projectCode) projectCode = project.projectCode;
+    if (!projectName && project?.name) projectName = project.name;
+    subjectReplacementCommentTerms = [...new Set(
+      normalizeSubjectReplacements(project?.subjectReplacements)
+        .map((item) => String(item.fullname || '').trim())
+        .filter(Boolean),
+    )];
+  } catch (err) {
+    req.log.warn({ err, projectId }, '读取项目编号/名称失败（不影响导出）');
+  }
+
+  return {
+    requestId: body?.requestId,
+    project_code: projectCode,
+    project_name: projectName,
+    outline: Array.isArray(body?.outline) ? body.outline : [],
+    export_format: body?.export_format ?? null,
+    base_dir: body?.base_dir || body?.baseDir,
+    subject_replacement_comment_terms: subjectReplacementCommentTerms,
+  };
+}
+
+// onProgress → SSE export-progress 通道（按 requestId 过滤，UI 只关心自己发起的那次）。
+function createProgressEmitter(projectId: string, requestId: string | undefined) {
+  return (event: { phase?: string; progress?: number; message?: string; warnings?: string[] }) => {
+    eventBus.emit(projectId, 'export-progress', {
+      requestId,
+      phase: event.phase || 'running',
+      progress: typeof event.progress === 'number' ? event.progress : 0,
+      message: event.message || '',
+      warnings: event.warnings || [],
+    });
+  };
+}
+
 export async function exportRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
-  const prisma = (app as unknown as { prisma: import('@prisma/client').PrismaClient }).prisma;
+  const prisma = (app as unknown as { prisma: PrismaClient }).prisma;
   app.post('/export/word', { bodyLimit: 50 * 1024 * 1024 }, async (req: FastifyRequest, reply: FastifyReply) => {
     const body = (req as FastifyRequest & { body: unknown }).body as ExportWordPayload | undefined;
     const projectId = String(getProjectId(req));
     const requestId = body?.requestId;
 
-    // 编号(projectCode)仅服务端从 DB 取（客户端不传）；名称优先用客户端值，兜底 DB。
-    let projectCode: string | undefined;
-    let projectName: string | undefined = body?.project_name;
-    let subjectReplacementCommentTerms: string[] = [];
-    try {
-      const project = await prisma.project.findUnique({
-        where: { id: Number(projectId) },
-        select: { projectCode: true, name: true, subjectReplacements: true },
-      });
-      if (project?.projectCode) projectCode = project.projectCode;
-      if (!projectName && project?.name) projectName = project.name;
-      subjectReplacementCommentTerms = [...new Set(
-        normalizeSubjectReplacements(project?.subjectReplacements)
-          .map((item) => String(item.fullname || '').trim())
-          .filter(Boolean),
-      )];
-    } catch (err) {
-      req.log.warn({ err, projectId }, '读取项目编号/名称失败（不影响导出）');
-    }
-
-    const payload: ExportWordPayload = {
-      requestId,
-      project_code: projectCode,
-      project_name: projectName,
-      outline: Array.isArray(body?.outline) ? body.outline : [],
-      export_format: body?.export_format ?? null,
-      base_dir: body?.base_dir || body?.baseDir,
-      subject_replacement_comment_terms: subjectReplacementCommentTerms,
-    };
-
-    // onProgress → SSE export-progress 通道（按 requestId 过滤，UI 只关心自己发起的那次）。
-    const onProgress = (event: { phase?: string; progress?: number; message?: string; warnings?: string[] }) => {
-      eventBus.emit(projectId, 'export-progress', {
-        requestId,
-        phase: event.phase || 'running',
-        progress: typeof event.progress === 'number' ? event.progress : 0,
-        message: event.message || '',
-        warnings: event.warnings || [],
-      });
-    };
+    const payload = await resolveExportPayload(prisma, req, projectId, body);
+    const onProgress = createProgressEmitter(projectId, requestId);
 
     let result;
     try {
@@ -87,5 +101,29 @@ export async function exportRoutes(app: FastifyInstance, _opts: FastifyPluginOpt
       .header('Content-Disposition', buildContentDisposition(result.filename))
       .header('Content-Length', String(result.buffer.length))
       .send(result.buffer);
+  });
+
+  app.post('/export/preview', { bodyLimit: 50 * 1024 * 1024 }, async (req: FastifyRequest, reply: FastifyReply) => {
+    const body = (req as FastifyRequest & { body: unknown }).body as ExportWordPayload | undefined;
+    const projectId = String(getProjectId(req));
+    const payload = await resolveExportPayload(prisma, req, projectId, body);
+    if (!payload.outline?.length) {
+      return reply.code(400).send({ error: '没有可预览的正文。' });
+    }
+
+    const onProgress = createProgressEmitter(projectId, payload.requestId);
+    try {
+      const result = await exportWordToBuffer(payload, { onProgress });
+      return reply
+        .header('Content-Type', DOCX_MIME)
+        .header('Content-Length', String(result.buffer.length))
+        .header('Cache-Control', 'no-store')
+        .send(result.buffer);
+    } catch (error) {
+      const message = (error as Error).message || '预览生成失败';
+      req.log.error({ err: error, projectId }, 'export/preview failed');
+      eventBus.emit(projectId, 'export-progress', { requestId: payload.requestId, phase: 'error', progress: 100, message, warnings: [] });
+      return reply.code(400).send({ error: message });
+    }
   });
 }

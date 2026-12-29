@@ -10,6 +10,7 @@ import type { ExportFormatConfig } from '../../../shared/types/exportFormat';
 import { DEFAULT_EXPORT_FORMAT } from '../../../shared/types/exportFormat';
 import { buildExportFormatCssVars } from '../../../shared/utils/exportFormatCss';
 import { formatOutlineTitle } from '../../../shared/utils/outlineNumbering';
+import WordPreviewDialog from '../components/WordPreviewDialog';
 import aiImageExampleUrl from '../../../../assets/generate_img_example/ai.png';
 import mermaidImageExampleUrl from '../../../../assets/generate_img_example/mermaid.png';
 import htmlImageExampleUrl from '../../../../assets/generate_img_example/html.png';
@@ -302,6 +303,7 @@ function ContentEditPage({
   const [htmlImageTypesDraft, setHtmlImageTypesDraft] = useState(DEFAULT_HTML_IMAGE_TYPES);
   const [pendingMinimumWordsChoice, setPendingMinimumWordsChoice] = useState<PendingMinimumWordsChoice | null>(null);
   const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
+  const [wordPreviewOpen, setWordPreviewOpen] = useState(false);
   const [pausePending, setPausePending] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormatConfig>(DEFAULT_EXPORT_FORMAT);
   const [developerMode, setDeveloperMode] = useState(false);
@@ -309,6 +311,10 @@ function ContentEditPage({
   const selectedItem = outlineData?.outline && selectedItemId ? findItem(outlineData.outline, selectedItemId) : null;
   const selectedIsLeaf = Boolean(selectedItem && !selectedItem.children?.length);
   const selectedContent = selectedItem && selectedIsLeaf ? getLeafContent(selectedItem, sections) : '';
+  const previewOutline = useMemo<OutlineItem[]>(
+    () => (selectedItem && selectedIsLeaf && selectedContent.trim() ? [{ ...selectedItem, content: selectedContent }] : []),
+    [selectedItem, selectedIsLeaf, selectedContent],
+  );
   const exportFormatPreviewStyle = useMemo<CSSProperties>(() => buildExportFormatCssVars(exportFormat), [exportFormat]);
   const running = task?.status === 'running';
   const pausing = task?.status === 'pausing' || pausePending;
@@ -1139,6 +1145,7 @@ function ContentEditPage({
             </div>
             <div className="content-reader-actions">
               <span className={`content-status-badge is-${selectedStatus}`}>{statusLabels[selectedStatus]}</span>
+              <button type="button" className="secondary-action" onClick={() => setWordPreviewOpen(true)} disabled={!previewOutline.length}>Word 预览</button>
               {editing ? (
                 <>
                   <button type="button" className={isPreviewing ? 'secondary-action' : 'primary-action'} onClick={togglePreview}>
@@ -1502,6 +1509,14 @@ function ContentEditPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+      <WordPreviewDialog
+        open={wordPreviewOpen}
+        onOpenChange={setWordPreviewOpen}
+        title={selectedItem ? `${selectedItem.id} ${selectedItem.title}` : 'Word 预览'}
+        outline={previewOutline}
+        exportFormat={exportFormat}
+        projectName={outlineData?.project_name}
+      />
     </div>
   );
 }

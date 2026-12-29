@@ -56,8 +56,21 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-// responseType:'blob' 时，错误响应体也是 Blob（服务端 send 的 JSON），需读出再 parse。
+// responseType:'blob' / 'arraybuffer' 时，错误响应体也是 Blob / ArrayBuffer（服务端 send 的 JSON），需读出再 parse。
 async function extractErrorMessage(data: unknown): Promise<string> {
+  if (data instanceof ArrayBuffer) {
+    try {
+      const text = new TextDecoder().decode(data);
+      try {
+        const parsed = JSON.parse(text) as { error?: string };
+        return parsed.error || text;
+      } catch {
+        return text;
+      }
+    } catch {
+      return '请求失败';
+    }
+  }
   if (data instanceof Blob) {
     try {
       const text = await data.text();
@@ -93,6 +106,20 @@ export async function exportWord(payload: ExportWordPayload): Promise<ExportWord
       message: 'Word 已导出，请打开文档核对图片、表格和版式。',
       warnings: [],
     };
+  } catch (error) {
+    const message = await extractErrorMessage((error as { response?: { data?: unknown } })?.response?.data);
+    throw new Error(message);
+  }
+}
+
+// 实时预览：POST /api/export/preview 直接返回 docx 字节，不触发下载。
+export async function previewWord(payload: ExportWordPayload): Promise<Uint8Array> {
+  try {
+    const response = await http.post('/export/preview', payload, {
+      responseType: 'arraybuffer',
+      timeout: 300000,
+    });
+    return new Uint8Array(response.data as ArrayBuffer);
   } catch (error) {
     const message = await extractErrorMessage((error as { response?: { data?: unknown } })?.response?.data);
     throw new Error(message);
