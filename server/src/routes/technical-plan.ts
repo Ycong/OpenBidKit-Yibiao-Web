@@ -202,6 +202,24 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     }
   });
 
+  // 商务模板版式校验：字段槽位、章节块范围、规则表行列与页码引用；返回结构化问题并写入 layout-check.json。
+  app.post('/technical-plan/bid-template/layout-check', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const bidTemplate = createBidTemplateService({ prisma });
+    try {
+      const plan = (await store.loadTechnicalPlan(projectId)) as unknown as {
+        outlineData?: { outline?: Array<Record<string, unknown>> };
+      };
+      const outline = plan.outlineData?.outline || [];
+      const report = await bidTemplate.checkBidTemplateLayout(projectId, { outline });
+      return { ok: true, report };
+    } catch (error) {
+      const message = (error as Error).message || '商务模板版式校验失败';
+      req.log.warn({ err: error, projectId }, 'bid-template layout check failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
   // 商务模板附件：上传图片 / 列出已上传图片 / 带鉴权读取图片 / 资信库选图。
   app.get('/technical-plan/bid-template/attachments', async (req, reply) => {
     const projectId = Number(getProjectId(req));

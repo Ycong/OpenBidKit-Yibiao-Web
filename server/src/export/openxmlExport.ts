@@ -15,13 +15,17 @@ import { renderMarkdownHtml } from './markdown';
 import { sanitizeFilename, formatExportTimestampMinute, type ExportWordPayload } from './format';
 import { getOpenXmlHelperService, type OpenXmlHelperService } from '../openxml/service';
 import { fillExportPageNumbers, type ExportPageAnchor, type ExportTocEntry } from './pageNumbers';
+import { collectPageReferenceIds } from './pageReferences';
 import { isHtmlBodyContentMode } from '../technical-plan/outlineModes';
 import {
   createBidTemplateService,
   hasBidTemplateFiles,
   type BidTemplateChapterMeta,
 } from '../technical-plan/bidTemplate';
+import { formatTemplateLayoutIssues } from '../technical-plan/templateLayoutCheck';
 import type { PrismaClient } from '@prisma/client';
+
+export { collectPageReferenceIds } from './pageReferences';
 
 export interface AssembledWholeDocument {
   html: string;
@@ -80,18 +84,6 @@ async function markdownToRestrictedHtml(markdown: string, warnings: string[], la
     $(element).removeAttr('src');
   });
   return $.root().html() || '';
-}
-
-const PAGE_REFERENCE_PATTERN = /\{\{YBPAGE:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?::([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}))?(?:\|text)?\}\}/g;
-
-/** 从规则表/字段值/正文中收集 {{YBPAGE:节点ID}} 引用的目录节点 ID（含起止范围两端）。 */
-export function collectPageReferenceIds(text: string, ids: Set<string> = new Set()): Set<string> {
-  const pattern = new RegExp(PAGE_REFERENCE_PATTERN.source, 'g');
-  for (const match of String(text || '').matchAll(pattern)) {
-    ids.add(match[1].toLowerCase());
-    if (match[2]) ids.add(match[2].toLowerCase());
-  }
-  return ids;
 }
 
 interface AssembleOptions {
@@ -349,6 +341,7 @@ export async function exportWordWithOpenXml(
   let template = options.businessTemplate || null;
   const referencedNodeIds = new Set<string>();
   let templateStateWarning: string | null = null;
+  let layoutCheckWarning: string | null = null;
   if (options.projectId && options.prisma) {
     const bidTemplate = createBidTemplateService({ prisma: options.prisma, openXml: service });
     if (!template) template = await bidTemplate.resolveBidTemplateForExport(options.projectId);
@@ -378,6 +371,18 @@ export async function exportWordWithOpenXml(
     } catch (error) {
       templateStateWarning = `读取商务模板页码引用失败：${error instanceof Error ? error.message : String(error)}`;
     }
+    // 导出前版式检查：字段槽位、规则表行列、页码引用与目录锚点；问题作为告警随导出返回（不阻断出稿）。
+    try {
+      const report = await bidTemplate.checkBidTemplateLayout(options.projectId, {
+        outline: outline as unknown as Array<Record<string, unknown>>,
+        persist: true,
+      });
+      if (report.summary.errors || report.summary.warnings) {
+        layoutCheckWarning = `商务模板版式校验发现 ${report.summary.errors} 项错误、${report.summary.warnings} 项提示：${formatTemplateLayoutIssues(report.issues, 3)}`;
+      }
+    } catch (error) {
+      layoutCheckWarning = `商务模板版式校验未执行：${error instanceof Error ? error.message : String(error)}`;
+    }
   }
 
   onProgress?.({ phase: 'running', progress: 15, message: '正在组装整本导出的受限 HTML。', warnings: [] });
@@ -396,7 +401,12 @@ export async function exportWordWithOpenXml(
     ...(template && template.chapters.length ? { businessTemplate: { input: template.input, chapters: template.chapters as unknown as Array<Record<string, unknown>> } } : {}),
   });
 
-  const warnings = [...assembled.warnings, ...(templateStateWarning ? [templateStateWarning] : []), ...(result.businessWarnings || []).map((item) => String(item))];
+  const warnings = [
+    ...assembled.warnings,
+    ...(templateStateWarning ? [templateStateWarning] : []),
+    ...(layoutCheckWarning ? [layoutCheckWarning] : []),
+    ...(result.businessWarnings || []).map((item) => String(item)),
+  ];
   let outputBytes = result.bytes;
   const tocEntries = (result.toc as { entries?: ExportTocEntry[] } | null)?.entries || [];
   const pageAnchors = (result.pageRefs as { anchors?: ExportPageAnchor[] } | null)?.anchors || [];

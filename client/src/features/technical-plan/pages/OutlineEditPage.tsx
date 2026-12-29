@@ -609,8 +609,12 @@ function OutlineEditPage({
     if (bidTemplateFieldsSaving) return;
     try {
       setBidTemplateFieldsSaving(true);
-      await window.yibiao?.technicalPlan.saveBidTemplateFields(values, ruleTables);
-      showToast(`已回填 ${values.length} 个字段${ruleTables.length ? `、${ruleTables.length} 张规则表` : ''}，整本导出将使用填写后的商务模板`, 'success');
+      const result = await window.yibiao?.technicalPlan.saveBidTemplateFields(values, ruleTables);
+      const checkWarnings = result?.warnings || [];
+      showToast(
+        `已回填 ${values.length} 个字段${ruleTables.length ? `、${ruleTables.length} 张规则表` : ''}${checkWarnings.length ? `；版式校验 ${checkWarnings.length} 条提示` : ''}，整本导出将使用填写后的商务模板`,
+        checkWarnings.length ? 'info' : 'success',
+      );
       setBidTemplateFieldsOpen(false);
       await loadBidTemplateState();
     } catch (error) {
