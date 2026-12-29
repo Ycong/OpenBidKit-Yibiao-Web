@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { seedPromptDefaults } from '../prompts/store';
 import { seedInitialAdmin } from './seedInitialAdmin';
+import { syncSystemTemplates } from '../templates/store';
 
 const prisma = new PrismaClient();
 
@@ -19,6 +20,9 @@ async function main(): Promise<void> {
   console.log(adminSeed === 'created'
     ? 'created default administrator account'
     : 'skipped default administrator: users already exist');
+
+  const systemTemplates = await syncSystemTemplates(prisma);
+  console.log(`synced ${systemTemplates.synced} system export template(s)`);
 
   // 提示词管理：幂等写 20 条 builtin（18 投标分析 task + 1 system prompt + 1 废标 invalid_bid）。
   // 已存在不覆盖（保留管理员编辑）。runner 加载兜底硬编码，故未 seed 也能跑；seed 仅为可编辑。

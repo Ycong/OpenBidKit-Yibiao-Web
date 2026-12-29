@@ -83,6 +83,7 @@ model ExportTemplate {
   templateName String
   config       Json
   isShared     Boolean  @default(false)
+  isSystem     Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

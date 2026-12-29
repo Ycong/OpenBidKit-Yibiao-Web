@@ -56,6 +56,7 @@ interface TemplateDto {
   owner_id?: number;
   owner_name?: string | null;
   can_edit?: boolean;
+  is_system?: boolean;
 }
 
 interface WebBridge {
@@ -84,6 +85,7 @@ interface WebBridge {
     update: (templateId: string, config: unknown) => Promise<TemplateDto>;
     delete: (templateId: string) => Promise<{ success: boolean; message: string }>;
     setShared: (templateId: string, isShared: boolean) => Promise<TemplateDto>;
+    duplicate: (templateId: string) => Promise<TemplateDto>;
   };
   technicalPlan: {
     loadState: () => Promise<TechnicalPlanState>;
@@ -287,6 +289,7 @@ export function installWebBridge(): void {
         templatesApi.update(templateId, config as Record<string, unknown>),
       delete: (templateId: string) => templatesApi.delete(templateId),
       setShared: (templateId: string, isShared: boolean) => templatesApi.setShared(templateId, isShared),
+      duplicate: (templateId: string) => templatesApi.duplicate(templateId),
     },
 
     // file 命名空间：桌面 file:select-duplicate-check-files 通道（标书查重选文件）。

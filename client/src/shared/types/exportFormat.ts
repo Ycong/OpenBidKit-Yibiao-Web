@@ -36,9 +36,13 @@ export interface HeadingStyleConfig {
 export interface HeadingBorderConfig {
   enabled: boolean;
   min_heading_left_enabled: boolean;
+  include_headings: boolean;
   border_color: string;
   level_cell_colors: string[];
   structure: HeadingBorderStructure;
+  heading_top_border_space_pt: number;
+  heading_bottom_border_space_pt: number;
+  heading_bottom_border_enabled: boolean;
 }
 
 // ── 正文样式 ──────────────────────────────────────
@@ -68,6 +72,11 @@ export interface TableStyleConfig {
   border_color: string;
   cell_padding_pt: number;
   full_width: boolean;
+  caption_font: string;
+  caption_size: string;
+  caption_alignment: string;
+  caption_bold: boolean;
+  caption_italic: boolean;
   header_row: TableCellStyleConfig;
   first_column: TableCellStyleConfig;
   body_cell: TableCellStyleConfig;
@@ -157,6 +166,7 @@ export function usesHeaderTextColor(style: string | undefined): boolean {
 export interface PageSetupConfig {
   paper_size: PaperSize;
   orientation: 'portrait' | 'landscape';
+  two_column: boolean;
   first_page_different: boolean;
   margin_top_cm: number;
   margin_bottom_cm: number;
@@ -217,6 +227,7 @@ export interface ExportTemplateRecord {
   owner_id?: number;
   owner_name?: string | null;
   can_edit?: boolean;
+  is_system?: boolean;
 }
 
 // ── 选项常量 ──────────────────────────────────────
@@ -386,6 +397,7 @@ export const ALIGNMENT_TO_CSS: Record<string, string> = {
 const DEFAULT_PAGE_SETUP: PageSetupConfig = {
   paper_size: 'a4',
   orientation: 'portrait',
+  two_column: false,
   first_page_different: false,
   margin_top_cm: 2,
   margin_bottom_cm: 2,
@@ -446,6 +458,11 @@ const DEFAULT_TABLE_STYLE: TableStyleConfig = {
   border_color: '#dcdff6',
   cell_padding_pt: 6,
   full_width: true,
+  caption_font: '宋体',
+  caption_size: '小四',
+  caption_alignment: '居中对齐',
+  caption_bold: true,
+  caption_italic: false,
   header_row: {
     font: '黑体',
     size: '小四',
@@ -478,7 +495,11 @@ export const DEFAULT_HEADING_BORDER_CELL_COLORS = ['#eef5ff', '#f3f7ff', '#f8fbf
 const DEFAULT_HEADING_BORDER: HeadingBorderConfig = {
   enabled: false,
   min_heading_left_enabled: false,
+  include_headings: true,
   border_color: '#cfd8ee',
+  heading_top_border_space_pt: 1,
+  heading_bottom_border_space_pt: 1,
+  heading_bottom_border_enabled: false,
   level_cell_colors: [...DEFAULT_HEADING_BORDER_CELL_COLORS],
   structure: '上下结构',
 };
@@ -509,6 +530,11 @@ export const DEFAULT_EXPORT_FORMAT: ExportFormatConfig = {
     border_color: DEFAULT_TABLE_STYLE.border_color,
     cell_padding_pt: DEFAULT_TABLE_STYLE.cell_padding_pt,
     full_width: DEFAULT_TABLE_STYLE.full_width,
+    caption_font: DEFAULT_TABLE_STYLE.caption_font,
+    caption_size: DEFAULT_TABLE_STYLE.caption_size,
+    caption_alignment: DEFAULT_TABLE_STYLE.caption_alignment,
+    caption_bold: DEFAULT_TABLE_STYLE.caption_bold,
+    caption_italic: DEFAULT_TABLE_STYLE.caption_italic,
     header_row: { ...DEFAULT_TABLE_STYLE.header_row },
     first_column: { ...DEFAULT_TABLE_STYLE.first_column },
     body_cell: { ...DEFAULT_TABLE_STYLE.body_cell },

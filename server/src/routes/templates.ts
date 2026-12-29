@@ -28,6 +28,17 @@ export async function templateRoutes(app: FastifyInstance, _opts: FastifyPluginO
     return store.getTemplate(userOf(req), id);
   });
 
+  app.post('/templates/:id/duplicate', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    try {
+      return await store.duplicateTemplate(userOf(req), id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '复制模板失败';
+      const code = msg.includes('不存在') ? 404 : 400;
+      return reply.code(code).send({ error: msg });
+    }
+  });
+
   app.post('/templates', async (req) => {
     const body = (req as FastifyRequest & { body: any }).body ?? {};
     // is_shared 从 body 剥出，不混进模板 config blob。

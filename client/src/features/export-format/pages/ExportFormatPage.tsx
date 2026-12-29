@@ -1,4 +1,4 @@
-﻿import * as Dialog from '@radix-ui/react-dialog';
+import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { FloatingToolbar, useToast } from '../../../shared/ui';
 import { useAuth } from '../../../shared/api/auth';
@@ -272,6 +272,11 @@ function createDefaultExportFormat(): ExportFormatConfig {
       border_color: DEFAULT_EXPORT_FORMAT.table.border_color,
       cell_padding_pt: DEFAULT_EXPORT_FORMAT.table.cell_padding_pt,
       full_width: DEFAULT_EXPORT_FORMAT.table.full_width,
+      caption_font: DEFAULT_EXPORT_FORMAT.table.caption_font,
+      caption_size: DEFAULT_EXPORT_FORMAT.table.caption_size,
+      caption_alignment: DEFAULT_EXPORT_FORMAT.table.caption_alignment,
+      caption_bold: DEFAULT_EXPORT_FORMAT.table.caption_bold,
+      caption_italic: DEFAULT_EXPORT_FORMAT.table.caption_italic,
       header_row: { ...DEFAULT_EXPORT_FORMAT.table.header_row },
       first_column: { ...DEFAULT_EXPORT_FORMAT.table.first_column },
       body_cell: { ...DEFAULT_EXPORT_FORMAT.table.body_cell },
@@ -763,6 +768,10 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
             <option value="portrait">纵向</option>
             <option value="landscape">横向</option>
           </select>
+        </label>
+        <label className="settings-row">
+          <div className="settings-row-copy"><strong>横向双栏排版</strong><span>仅 A4/A3 等横向页面生效，系统 A3 预设默认开启</span></div>
+          <input type="checkbox" checked={config.page.two_column} onChange={(event) => updatePage({ two_column: event.target.checked })} />
         </label>
         <div className="settings-row">
           <div className="settings-row-copy"><strong>页边距</strong><span>上 / 右 / 下 / 左（厘米）</span></div>

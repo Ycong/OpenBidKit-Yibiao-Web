@@ -33,13 +33,17 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate }: MyTemplatesPagePr
   const [deleteTarget, setDeleteTarget] = useState<ExportTemplateRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState('');
 
-  const visibleTemplates = useMemo(() => {
-    if (filter === 'shared') return templates.filter((t) => t.is_shared);
-    if (filter === 'all') return templates;
+  const systemTemplates = useMemo(() => templates.filter((t) => t.is_system), [templates]);
+  const visibleUserTemplates = useMemo(() => {
+    const userTemplates = templates.filter((t) => !t.is_system);
+    if (filter === 'shared') return userTemplates.filter((t) => t.is_shared);
+    if (filter === 'all') return userTemplates;
     // mine：当前用户创建的（含自己私有的 + 自己创建的共享）。
-    return templates.filter((t) => t.owner_id === user?.id);
+    return userTemplates.filter((t) => t.owner_id === user?.id);
   }, [templates, filter, user?.id]);
+  const visibleTemplates = useMemo(() => [...systemTemplates, ...visibleUserTemplates], [systemTemplates, visibleUserTemplates]);
 
   const selectedTemplate = visibleTemplates.find((t) => t.template_id === selectedId) || visibleTemplates[0] || null;
   const previewConfig = selectedTemplate?.config || DEFAULT_EXPORT_FORMAT;
@@ -80,6 +84,23 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate }: MyTemplatesPagePr
     }
   };
 
+  const handleDuplicate = async (template: ExportTemplateRecord) => {
+    if (duplicatingId) return;
+    setDuplicatingId(template.template_id);
+    try {
+      const copy = await window.yibiao?.templates.duplicate(template.template_id);
+      if (!copy) throw new Error('复制模板失败');
+      await loadTemplates();
+      setSelectedId(copy.template_id);
+      setFilter('mine');
+      showToast(`已复制为“${copy.template_name}”`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '复制模板失败', 'error');
+    } finally {
+      setDuplicatingId('');
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
 
@@ -110,6 +131,57 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate }: MyTemplatesPagePr
       ? { strong: '还没有任何用户保存模板', span: '所有用户保存的导出模板都会汇总在这里。' }
       : { strong: '还没有保存模板', span: '进入新建模板页配置排版样式，保存后会出现在这里。' };
 
+  const renderTemplateCard = (template: ExportTemplateRecord) => {
+    const selected = selectedTemplate?.template_id === template.template_id;
+    const canEdit = !!template.can_edit;
+    const busy = togglingId === template.template_id;
+    return (
+      <article className={`template-library-card${selected ? ' is-active' : ''}`} key={template.template_id}>
+        <button type="button" className="template-library-card-main" onClick={() => setSelectedId(template.template_id)}>
+          <span className="template-library-card-title">
+            {template.template_name}
+            {template.is_system ? <em className="template-library-system-badge">系统预设</em> : null}
+            {template.is_shared && !template.is_system ? <em className="template-shared-badge">共享</em> : null}
+          </span>
+          <small>
+            {filter === 'all' && !template.is_system && template.owner_name ? `归属：${template.owner_name} · ` : ''}
+            {template.is_system ? '系统内置 · 只读 · ' : ''}
+            更新于 {formatTemplateDate(template.updated_at)}
+          </small>
+        </button>
+        <div className="template-library-card-actions">
+          {isAdmin && !template.is_system ? (
+            <button
+              type="button"
+              className={`template-share-toggle${template.is_shared ? ' is-on' : ''}`}
+              onClick={() => void handleToggleShared(template)}
+              disabled={busy}
+              title={template.is_shared ? '点击取消共享' : '点击设为共享'}
+            >
+              {busy ? '处理中' : template.is_shared ? '● 共享' : '○ 私有'}
+            </button>
+          ) : null}
+          {template.is_system ? (
+            <button
+              type="button"
+              disabled={duplicatingId === template.template_id}
+              onClick={() => void handleDuplicate(template)}
+            >
+              {duplicatingId === template.template_id ? '复制中' : '复制'}
+            </button>
+          ) : canEdit ? (
+            <>
+              <button type="button" onClick={() => onEditTemplate(template.template_id)}>编辑</button>
+              <button type="button" className="is-danger" onClick={() => setDeleteTarget(template)}>删除</button>
+            </>
+          ) : (
+            <span className="template-readonly-hint">只读</span>
+          )}
+        </div>
+      </article>
+    );
+  };
+
   return (
     <div className="template-library-page">
       <section className="template-library-panel" aria-label="我的模板">
@@ -139,53 +211,25 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate }: MyTemplatesPagePr
 
         <div className="template-library-list">
           {loading ? <div className="template-library-empty"><strong>正在读取模板</strong><span>请稍候...</span></div> : null}
-          {!loading && visibleTemplates.length === 0 ? (
-            <div className="template-library-empty">
-              <strong>{emptyCopy.strong}</strong>
-              <span>{emptyCopy.span}</span>
-              {filter === 'mine' ? <button type="button" className="primary-action" onClick={onCreateTemplate}>新建第一个模板</button> : null}
-            </div>
+          {!loading && systemTemplates.length > 0 ? (
+            <>
+              <h3 className="template-library-group-title">系统预设模板</h3>
+              <p className="template-library-group-hint">不可编辑和删除，复制一份后即可自由调整。</p>
+              {systemTemplates.map(renderTemplateCard)}
+            </>
           ) : null}
-          {!loading && visibleTemplates.map((template) => {
-            const selected = selectedTemplate?.template_id === template.template_id;
-            const canEdit = !!template.can_edit;
-            const busy = togglingId === template.template_id;
-            return (
-              <article className={`template-library-card${selected ? ' is-active' : ''}`} key={template.template_id}>
-                <button type="button" className="template-library-card-main" onClick={() => setSelectedId(template.template_id)}>
-                  <span className="template-library-card-title">
-                    {template.template_name}
-                    {template.is_shared ? <em className="template-shared-badge">共享</em> : null}
-                  </span>
-                  <small>
-                    {filter === 'all' && template.owner_name ? `归属：${template.owner_name} · ` : ''}
-                    更新于 {formatTemplateDate(template.updated_at)}
-                  </small>
-                </button>
-                <div className="template-library-card-actions">
-                  {isAdmin ? (
-                    <button
-                      type="button"
-                      className={`template-share-toggle${template.is_shared ? ' is-on' : ''}`}
-                      onClick={() => void handleToggleShared(template)}
-                      disabled={busy}
-                      title={template.is_shared ? '点击取消共享' : '点击设为共享'}
-                    >
-                      {busy ? '处理中' : template.is_shared ? '● 共享' : '○ 私有'}
-                    </button>
-                  ) : null}
-                  {canEdit ? (
-                    <>
-                      <button type="button" onClick={() => onEditTemplate(template.template_id)}>编辑</button>
-                      <button type="button" className="is-danger" onClick={() => setDeleteTarget(template)}>删除</button>
-                    </>
-                  ) : (
-                    <span className="template-readonly-hint">只读</span>
-                  )}
+          {!loading ? (
+            <>
+              <h3 className="template-library-group-title">{filter === 'shared' ? '共享模板' : filter === 'all' ? '全部用户模板' : '我的模板'}</h3>
+              {visibleUserTemplates.length > 0 ? visibleUserTemplates.map(renderTemplateCard) : (
+                <div className="template-library-empty">
+                  <strong>{emptyCopy.strong}</strong>
+                  <span>{emptyCopy.span}</span>
+                  {filter === 'mine' ? <button type="button" className="primary-action" onClick={onCreateTemplate}>新建第一个模板</button> : null}
                 </div>
-              </article>
-            );
-          })}
+              )}
+            </>
+          ) : null}
         </div>
       </section>
 
@@ -197,9 +241,20 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate }: MyTemplatesPagePr
                 <span className="section-kicker">实时预览</span>
                 <h3>{selectedTemplate.template_name}</h3>
               </div>
-              {selectedTemplate.can_edit ? (
-                <button type="button" className="secondary-action" onClick={() => onEditTemplate(selectedTemplate.template_id)}>编辑模板</button>
-              ) : null}
+              <div className="template-library-preview-actions">
+                {selectedTemplate.is_system ? (
+                  <button
+                    type="button"
+                    className="secondary-action"
+                    disabled={duplicatingId === selectedTemplate.template_id}
+                    onClick={() => void handleDuplicate(selectedTemplate)}
+                  >
+                    {duplicatingId === selectedTemplate.template_id ? '复制中' : '复制模板'}
+                  </button>
+                ) : selectedTemplate.can_edit ? (
+                  <button type="button" className="secondary-action" onClick={() => onEditTemplate(selectedTemplate.template_id)}>编辑模板</button>
+                ) : null}
+              </div>
             </div>
             <TemplatePreview config={previewConfig} previewStyle={previewStyle} />
           </>

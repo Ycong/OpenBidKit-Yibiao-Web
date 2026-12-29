@@ -161,6 +161,7 @@ const defaultExportFormat: any = {
   page: {
     paper_size: 'a4',
     orientation: 'portrait',
+    two_column: false,
     first_page_different: false,
     margin_top_cm: 2,
     margin_bottom_cm: 2,
@@ -199,7 +200,11 @@ const defaultExportFormat: any = {
   heading_border: {
     enabled: false,
     min_heading_left_enabled: false,
+    include_headings: true,
     border_color: '#cfd8ee',
+    heading_top_border_space_pt: 1,
+    heading_bottom_border_space_pt: 1,
+    heading_bottom_border_enabled: false,
     level_cell_colors: [...DEFAULT_HEADING_BORDER_CELL_COLORS],
     structure: '上下结构',
   },
@@ -228,6 +233,11 @@ const defaultExportFormat: any = {
     border_color: '#dcdff6',
     cell_padding_pt: 6,
     full_width: true,
+    caption_font: '宋体',
+    caption_size: '小四',
+    caption_alignment: '居中对齐',
+    caption_bold: true,
+    caption_italic: false,
     header_row: { font: '黑体', size: '小四', alignment: '居中对齐', text_color: '#243048', background_color: '#eef5ff' },
     first_column: { font: '宋体', size: '小四', alignment: '左对齐', text_color: '#243048', background_color: '#ffffff' },
     body_cell: { font: '宋体', size: '小四', alignment: '左对齐', text_color: '#243048', background_color: '#ffffff' },
@@ -524,7 +534,7 @@ function normalizeImageStyle(source: any, def: any): any {
   };
 }
 
-function normalizeExportFormat(source: any): any {
+export function normalizeExportFormat(source: any): any {
   const def = defaultExportFormat;
   if (!source || typeof source !== 'object') return cloneDefaultExportFormat(def);
 
@@ -532,6 +542,7 @@ function normalizeExportFormat(source: any): any {
   const page = {
     paper_size: ['a4','a3','a5','b4','b5','letter','legal','16k'].includes(srcPage.paper_size) ? srcPage.paper_size : def.page.paper_size,
     orientation: ['portrait', 'landscape'].includes(srcPage.orientation) ? srcPage.orientation : def.page.orientation,
+    two_column: typeof srcPage.two_column === 'boolean' ? srcPage.two_column : def.page.two_column,
     first_page_different: typeof srcPage.first_page_different === 'boolean' ? srcPage.first_page_different : def.page.first_page_different,
     margin_top_cm: typeof srcPage.margin_top_cm === 'number' ? srcPage.margin_top_cm : def.page.margin_top_cm,
     margin_bottom_cm: typeof srcPage.margin_bottom_cm === 'number' ? srcPage.margin_bottom_cm : def.page.margin_bottom_cm,
@@ -572,7 +583,11 @@ function normalizeExportFormat(source: any): any {
   const heading_border = {
     enabled: typeof srcHeadingBorder.enabled === 'boolean' ? srcHeadingBorder.enabled : def.heading_border.enabled,
     min_heading_left_enabled: typeof srcHeadingBorder.min_heading_left_enabled === 'boolean' ? srcHeadingBorder.min_heading_left_enabled : def.heading_border.min_heading_left_enabled,
+    include_headings: typeof srcHeadingBorder.include_headings === 'boolean' ? srcHeadingBorder.include_headings : def.heading_border.include_headings,
     border_color: typeof srcHeadingBorder.border_color === 'string' && srcHeadingBorder.border_color ? srcHeadingBorder.border_color : def.heading_border.border_color,
+    heading_top_border_space_pt: typeof srcHeadingBorder.heading_top_border_space_pt === 'number' ? srcHeadingBorder.heading_top_border_space_pt : def.heading_border.heading_top_border_space_pt,
+    heading_bottom_border_space_pt: typeof srcHeadingBorder.heading_bottom_border_space_pt === 'number' ? srcHeadingBorder.heading_bottom_border_space_pt : def.heading_border.heading_bottom_border_space_pt,
+    heading_bottom_border_enabled: typeof srcHeadingBorder.heading_bottom_border_enabled === 'boolean' ? srcHeadingBorder.heading_bottom_border_enabled : def.heading_border.heading_bottom_border_enabled,
     level_cell_colors: defHeadingCellColors.map((color: string, index: number) => (typeof srcHeadingCellColors[index] === 'string' && srcHeadingCellColors[index] ? srcHeadingCellColors[index] : color)),
     structure: typeof srcHeadingBorder.structure === 'string' && VALID_HEADING_BORDER_STRUCTURES.includes(srcHeadingBorder.structure) ? srcHeadingBorder.structure : def.heading_border.structure,
   };
@@ -616,6 +631,11 @@ function normalizeExportFormat(source: any): any {
     border_color: typeof srcTable.border_color === 'string' && srcTable.border_color ? srcTable.border_color : def.table.border_color,
     cell_padding_pt: typeof srcTable.cell_padding_pt === 'number' ? srcTable.cell_padding_pt : def.table.cell_padding_pt,
     full_width: typeof srcTable.full_width === 'boolean' ? srcTable.full_width : def.table.full_width,
+    caption_font: typeof srcTable.caption_font === 'string' && srcTable.caption_font ? srcTable.caption_font : def.table.caption_font,
+    caption_size: typeof srcTable.caption_size === 'string' && srcTable.caption_size ? srcTable.caption_size : def.table.caption_size,
+    caption_alignment: typeof srcTable.caption_alignment === 'string' && srcTable.caption_alignment ? srcTable.caption_alignment : def.table.caption_alignment,
+    caption_bold: typeof srcTable.caption_bold === 'boolean' ? srcTable.caption_bold : def.table.caption_bold,
+    caption_italic: typeof srcTable.caption_italic === 'boolean' ? srcTable.caption_italic : def.table.caption_italic,
     header_row: normalizeTableCellStyle(srcTable.header_row, def.table.header_row),
     first_column: normalizeTableCellStyle(srcTable.first_column, def.table.first_column),
     body_cell: normalizeTableCellStyle(srcTable.body_cell, def.table.body_cell),

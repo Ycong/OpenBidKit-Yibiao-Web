@@ -527,9 +527,11 @@ export interface YibiaoBridge {
   templates: {
     list: () => Promise<ExportTemplateRecord[]>;
     get: (templateId: string) => Promise<ExportTemplateRecord | null>;
-    create: (config: ExportFormatConfig) => Promise<ExportTemplateRecord>;
+    create: (config: ExportFormatConfig, isShared?: boolean) => Promise<ExportTemplateRecord>;
     update: (templateId: string, config: ExportFormatConfig) => Promise<ExportTemplateRecord>;
     delete: (templateId: string) => Promise<{ success: boolean; message: string }>;
+    setShared: (templateId: string, isShared: boolean) => Promise<ExportTemplateRecord>;
+    duplicate: (templateId: string) => Promise<ExportTemplateRecord>;
   };
   tasks: {
     startBidSectionExtraction: (payload?: unknown) => Promise<unknown>;

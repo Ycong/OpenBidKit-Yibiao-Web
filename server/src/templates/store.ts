@@ -9,6 +9,7 @@
 //  - 普通用户：list 看"自己 + 全部共享"；建的模板强制私有（不能自行共享）。
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient, ExportTemplate, User } from '@prisma/client';
+import { SYSTEM_EXPORT_TEMPLATES } from './systemTemplates';
 
 export interface TemplateUser {
   id: number;
@@ -25,6 +26,7 @@ export interface TemplateDto {
   owner_id: number;
   owner_name: string | null;
   can_edit: boolean;
+  is_system: boolean;
 }
 
 type RowWithUser = ExportTemplate & { user?: Pick<User, 'displayName'> | null };
@@ -35,7 +37,7 @@ function resolveTemplateName(config: unknown): string {
 }
 
 function toDto(row: RowWithUser, user: TemplateUser): TemplateDto {
-  const canEdit = row.userId === user.id || user.role === 'admin';
+  const canEdit = !row.isSystem && (row.userId === user.id || user.role === 'admin');
   return {
     template_id: row.templateId,
     template_name: row.templateName,
@@ -46,6 +48,7 @@ function toDto(row: RowWithUser, user: TemplateUser): TemplateDto {
     owner_id: row.userId,
     owner_name: row.user?.displayName ?? null,
     can_edit: canEdit,
+    is_system: row.isSystem,
   };
 }
 
@@ -55,7 +58,7 @@ export function createTemplateStore(prisma: PrismaClient) {
     const rows = await prisma.exportTemplate.findMany({
       where,
       include: { user: { select: { displayName: true } } },
-      orderBy: [{ isShared: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ isSystem: 'desc' }, { isShared: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }],
     });
     return rows.map((row) => toDto(row, user));
   }
@@ -99,6 +102,9 @@ export function createTemplateStore(prisma: PrismaClient) {
     config: unknown,
   ): Promise<TemplateDto> {
     const existing = await prisma.exportTemplate.findFirst({ where: { templateId } });
+    if (existing?.isSystem) {
+      throw new Error('系统预设模板不可编辑，请先复制为我的模板');
+    }
     if (!existing || !(existing.userId === user.id || user.role === 'admin')) {
       throw new Error('模板不存在或无权操作');
     }
@@ -117,6 +123,9 @@ export function createTemplateStore(prisma: PrismaClient) {
     templateId: string,
   ): Promise<{ success: boolean; message: string }> {
     const existing = await prisma.exportTemplate.findFirst({ where: { templateId } });
+    if (existing?.isSystem) {
+      return { success: false, message: '系统预设模板不可删除' };
+    }
     if (!existing || !(existing.userId === user.id || user.role === 'admin')) {
       return { success: false, message: '模板不存在或无权操作' };
     }
@@ -136,6 +145,9 @@ export function createTemplateStore(prisma: PrismaClient) {
     if (!existing) {
       throw new Error('模板不存在');
     }
+    if (existing.isSystem) {
+      throw new Error('系统预设模板不可调整共享状态');
+    }
     const row = await prisma.exportTemplate.update({
       where: { templateId: existing.templateId },
       data: { isShared },
@@ -144,5 +156,55 @@ export function createTemplateStore(prisma: PrismaClient) {
     return toDto(row, user);
   }
 
-  return { listTemplates, getTemplate, createTemplate, updateTemplate, deleteTemplate, setShared };
+  async function duplicateTemplate(user: TemplateUser, templateId: string): Promise<TemplateDto> {
+    const source = await getTemplate(user, templateId);
+    if (!source) {
+      throw new Error('模板不存在或无权操作');
+    }
+    const config = { ...(source.config as Record<string, unknown>), template_name: `${source.template_name} 副本` };
+    return createTemplate(user, config);
+  }
+
+  return { listTemplates, getTemplate, createTemplate, updateTemplate, deleteTemplate, setShared, duplicateTemplate };
+}
+
+/**
+ * 把系统预设模板幂等同步进库：存在则整份覆盖，不存在则插入；下架的旧系统模板删除。
+ * 系统模板没有独立归属用户，统一挂在最早的管理员名下并强制共享，普通用户只读可见。
+ */
+export async function syncSystemTemplates(prisma: PrismaClient): Promise<{ synced: number }> {
+  const owner = await prisma.user.findFirst({
+    where: { role: 'admin' },
+    orderBy: { id: 'asc' },
+    select: { id: true },
+  });
+  if (!owner) return { synced: 0 };
+
+  for (const template of SYSTEM_EXPORT_TEMPLATES) {
+    const templateName = String(template.config.template_name || '').trim() || '未命名模板';
+    const config = { ...template.config, template_name: templateName };
+    await prisma.exportTemplate.upsert({
+      where: { templateId: template.template_id },
+      create: {
+        templateId: template.template_id,
+        userId: owner.id,
+        templateName,
+        config: config as any,
+        isShared: true,
+        isSystem: true,
+      },
+      update: {
+        templateName,
+        config: config as any,
+        isShared: true,
+        isSystem: true,
+      },
+    });
+  }
+
+  const keptIds = SYSTEM_EXPORT_TEMPLATES.map((template) => template.template_id);
+  await prisma.exportTemplate.deleteMany({
+    where: { isSystem: true, templateId: { notIn: keptIds } },
+  });
+  return { synced: keptIds.length };
 }

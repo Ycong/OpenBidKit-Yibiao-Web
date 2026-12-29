@@ -1321,6 +1321,48 @@
   border-radius: 999px;
 }
 
+.template-library-group-title {
+  margin: 4px 0 0;
+  color: var(--yb-text-muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.template-library-list .template-library-group-title:first-child {
+  margin-top: 0;
+}
+
+.template-library-group-hint {
+  margin: -6px 0 0;
+  color: var(--yb-text-muted);
+  font-size: 12px;
+}
+
+.template-library-system-badge {
+  flex: none;
+  margin-left: 8px;
+  padding: 2px 8px;
+  color: var(--yb-primary);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+  vertical-align: middle;
+  background: rgba(33, 116, 253, 0.1);
+  border-radius: 999px;
+}
+
+.template-library-card-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.template-library-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .template-library-filter {
   display: flex;
   align-items: center;

@@ -48,6 +48,7 @@ import { createProjectTenderSourceService } from './response-deviation/tenderSou
 import { createResponseDeviationStore } from './response-deviation/store';
 import { responseDeviationRoutes } from './routes/response-deviation';
 import { closeImageRenderer } from './illustration/render';
+import { syncSystemTemplates } from './templates/store';
 
 const prisma = new PrismaClient({
   // 默认交互事务超时 5s → 30s：正文落库会逐行写大纲/章节，大目录 + 高并发下顶破 5s
@@ -217,6 +218,9 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
 try {
+  await syncSystemTemplates(prisma).catch((err) => {
+    app.log.warn({ err }, 'sync system export templates failed');
+  });
   await app.listen({ port: PORT, host: HOST });
   app.log.info(`yibiao-server listening on ${HOST}:${PORT}`);
 } catch (err) {

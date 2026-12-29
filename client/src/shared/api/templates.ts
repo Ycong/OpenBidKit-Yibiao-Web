@@ -12,6 +12,7 @@ export interface TemplateDto {
   owner_id?: number;
   owner_name?: string | null;
   can_edit?: boolean;
+  is_system?: boolean;
 }
 
 export const templatesApi = {
@@ -33,5 +34,8 @@ export const templatesApi = {
   },
   setShared(templateId: string, isShared: boolean): Promise<TemplateDto> {
     return http.patch<TemplateDto>(`/templates/${encodeURIComponent(templateId)}/share`, { isShared }).then((r) => r.data);
+  },
+  duplicate(templateId: string): Promise<TemplateDto> {
+    return http.post<TemplateDto>(`/templates/${encodeURIComponent(templateId)}/duplicate`).then((r) => r.data);
   },
 };
