@@ -56,6 +56,14 @@ import {
 import { getMermaidCacheEntry, saveMermaidCacheImage } from './mermaid';
 import { renderMermaidToPng } from '../illustration/render';
 import {
+  buildFeasibilityAppendixParagraphs,
+  buildFeasibilityCoverParagraphs,
+  buildFeasibilityImageGuidanceBox,
+  buildFeasibilityNotesParagraphs,
+  readFeasibilityExportContext,
+  type FeasibilityExportContext,
+} from './feasibilityDocx';
+import {
   chineseSizeToHalfPt,
   charsToTwips,
   cmToTwips,
@@ -122,6 +130,7 @@ interface ExportContext {
   exportFormat: Record<string, unknown> | null;
   subjectReplacementCommentTerms: string[];
   comments: ExportCommentRegistry;
+  feasibility: FeasibilityExportContext | null;
   // 正文样式注入（buildDocxResult 计算）
   bodyRunFont?: string;
   bodyRunSize?: number;
@@ -1678,6 +1687,10 @@ async function htmlNodeToDocxBlocks($: CheerioAPI, node: HtmlNode, context: Expo
   if (tag === 'img') return [await imageParagraphFromSource(($(node as never).attr('src') as string) || '', ($(node as never).attr('alt') as string) || 'HTML 图片', context)];
   if (tag === 'ul' || tag === 'ol') return htmlListToDocx($, node, context, options);
   if (tag === 'blockquote') {
+    const blockquoteText = String($(node as never).text() || '').trim();
+    if (context.feasibility && blockquoteText.includes('📸') && blockquoteText.includes('【插图指引】')) {
+      return buildFeasibilityImageGuidanceBox(blockquoteText) as (Paragraph | Table)[];
+    }
     return [paragraph(await htmlInlineRuns($, ($(node as never).contents().toArray() as HtmlNode[]), context, { color: '536176' }), {
       indent: { left: 360 },
       border: { left: { style: BorderStyle.SINGLE, size: 12, color: '2174FD' } },
@@ -1963,7 +1976,7 @@ function buildHeadingDefaultOverrides(exportFormat: ExportFormatLike | null): Re
 
 // ── 顶层装配 ────────────────────────────────────────────────────────────────
 export async function buildDocxResult(
-  payload: { project_name?: string; outline?: OutlineItemLike[]; export_format?: Record<string, unknown> | null; base_dir?: string; baseDir?: string; subject_replacement_comment_terms?: string[] },
+  payload: { project_name?: string; outline?: OutlineItemLike[]; export_format?: Record<string, unknown> | null; base_dir?: string; baseDir?: string; subject_replacement_comment_terms?: string[]; feasibility_options?: Record<string, unknown> },
   options: { onProgress?: (p: BuildProgress) => void; warnings?: string[] } = {},
 ): Promise<BuildResult> {
   const exportFormat = (payload && payload.export_format) || null;
@@ -1985,6 +1998,7 @@ export async function buildDocxResult(
     exportFormat,
     subjectReplacementCommentTerms: normalizeCommentTerms(payload.subject_replacement_comment_terms),
     comments: new ExportCommentRegistry(),
+    feasibility: readFeasibilityExportContext(payload),
   };
   writeExportLog(context, 'export.docx.build.started', { stats, content_metrics: countOutlineContentMetrics(payload.outline || []) });
 
@@ -2011,14 +2025,26 @@ export async function buildDocxResult(
     }
   }
 
-  const children: (Paragraph | Table)[] = [
-    paragraph([textRun(payload.project_name || '投标技术文件', { bold: true, size: 34 })], { alignment: AlignmentType.CENTER, after: 300 }),
-  ];
+  const feasibility = context.feasibility;
+  const children: (Paragraph | Table)[] = [];
+  if (feasibility?.includeCover) {
+    children.push(...buildFeasibilityCoverParagraphs(payload, feasibility));
+  } else {
+    children.push(
+      paragraph([textRun(payload.project_name || (feasibility ? '可行性研究报告' : '投标技术文件'), { bold: true, size: 34 })], { alignment: AlignmentType.CENTER, after: 300 }),
+    );
+  }
+  if (feasibility?.includeNotes) {
+    children.push(...buildFeasibilityNotesParagraphs(payload, feasibility));
+  }
 
   reportProgress(context, 10, stats.mermaidCount
     ? `准备导出正文，并转换 ${stats.mermaidCount} 张 Mermaid 图。`
     : '准备导出正文。');
   await addOutlineItems(children, payload.outline || [], context);
+  if (feasibility?.includeAppendix) {
+    children.push(...buildFeasibilityAppendixParagraphs(feasibility));
+  }
   reportProgress(context, 90, '正在生成 Word 文件。');
 
   const pageSetup = (exportFormat && exportFormat.page) ? (exportFormat.page as Record<string, unknown>) : null;

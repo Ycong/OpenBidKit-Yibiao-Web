@@ -11,6 +11,9 @@ export interface ExportWordPayload {
   outline?: any[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   export_format?: any;
+  // 可行性研究报告专属导出选项（封面/编制说明/附表与项目信息）。
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  feasibility_options?: any;
   base_dir?: string;
   baseDir?: string;
 }

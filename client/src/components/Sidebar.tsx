@@ -20,6 +20,7 @@ const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>>
   'project-summary': DashboardIcon,
   'bid-generation': BidGenerationIcon,
   'technical-plan': DocumentIcon,
+  'feasibility-report': DocumentIcon,
   'existing-plan-expansion': DocumentIcon,
   'business-bid': BriefcaseIcon,
   'response-deviation-table': CompareIcon,

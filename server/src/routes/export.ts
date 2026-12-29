@@ -58,6 +58,7 @@ async function resolveExportPayload(
     // 服务端默认以项目 workspace 根为 base_dir：相对路径图片与 yibiao-asset:// 配图都按它解析。
     base_dir: body?.base_dir || body?.baseDir || createWorkspacePaths(Number(projectId)).workspaceDir,
     subject_replacement_comment_terms: subjectReplacementCommentTerms,
+    feasibility_options: body?.feasibility_options,
   };
 }
 
@@ -70,6 +71,8 @@ async function resolveExportEngine(
 ): Promise<'openxml' | 'legacy'> {
   const requested = String(body?.export_engine || '').trim();
   if (requested === 'legacy') return 'legacy';
+  // 可研报告的封面/编制说明/附表是 docx 库导出链路的专属内容；未显式指定时固定走 legacy。
+  if (body?.feasibility_options && requested !== 'openxml') return 'legacy';
   const service = getOpenXmlHelperService();
   const available = service.isAvailable();
   if (requested === 'openxml') {
