@@ -5540,6 +5540,59 @@
   box-shadow: 0 0 0 3px rgba(31, 95, 230, 0.12);
 }
 
+.business-template-rule-table-wrap th input {
+  width: 100%;
+  min-width: 96px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  color: var(--yb-text);
+  font: inherit;
+  font-weight: 600;
+  background: #ffffff;
+  border: 1px solid #cfd9ea;
+  border-radius: 8px;
+}
+
+.business-template-rule-table-wrap th {
+  padding: 5px 6px;
+  background: #f4f8ff;
+  border: 1px solid #e2e8f4;
+}
+
+.business-template-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 14px 14px;
+}
+
+.business-template-slot-actions button,
+.business-template-slot-row-remove {
+  padding: 4px 8px;
+  color: var(--yb-primary);
+  font-size: 12px;
+  background: #ffffff;
+  border: 1px solid #cfd9ea;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.business-template-slot-row-remove {
+  color: #c83220;
+}
+
+.business-template-slot-actions button:hover:not(:disabled),
+.business-template-slot-row-remove:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+.business-template-slot-actions button:disabled,
+.business-template-slot-row-remove:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .business-template-rule-table-notice {
   padding: 10px 14px;
   font-size: 12px;

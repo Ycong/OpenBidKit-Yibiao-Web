@@ -7,6 +7,11 @@ import type { BidTemplateAssetImage, BidTemplateFieldDefinition, BidTemplateLayo
 import BusinessTemplateAttachmentField from './BusinessTemplateAttachmentField';
 import BusinessTemplateLayoutPreview from './BusinessTemplateLayoutPreview';
 import BusinessTemplateRuleTables, { buildRuleTableFills, collectRuleTables, extractRuleTableDraftValues } from './BusinessTemplateRuleTables';
+import BusinessTemplateTableSlots, {
+  buildTableSlotFills,
+  createTableSlotDrafts,
+  type TableSlotDraft,
+} from './BusinessTemplateTableSlots';
 
 interface BusinessTemplateFieldsDialogProps {
   open: boolean;
@@ -57,6 +62,7 @@ export default function BusinessTemplateFieldsDialog({
   onGenerateRuleTables,
 }: BusinessTemplateFieldsDialogProps) {
   const [drafts, setDrafts] = useState<Record<string, FieldDraft>>({});
+  const [slotDrafts, setSlotDrafts] = useState<Record<string, TableSlotDraft>>({});
   const [keyword, setKeyword] = useState('');
   const [view, setView] = useState<'form' | 'preview'>('form');
   const [layout, setLayout] = useState<BidTemplateLayout | null>(null);
@@ -143,6 +149,12 @@ export default function BusinessTemplateFieldsDialog({
     [fields, ruleTableFieldIds],
   );
 
+  // table-slot 是整张新建表，不依赖 layout 中的原表；按已保存 rule_tables 恢复手工草稿。
+  useEffect(() => {
+    if (!open) return;
+    setSlotDrafts(createTableSlotDrafts(tableSlotFields, savedRuleTables || []));
+  }, [open, fields, savedRuleTables, tableSlotFields]);
+
   // 已保存的规则表（AI 或手工）回显到模板原表行草稿；仅填充空值，不覆盖用户正在编辑的内容。
   useEffect(() => {
     if (!open || !savedRuleTables?.length || !ruleTables.length) return;
@@ -204,7 +216,15 @@ export default function BusinessTemplateFieldsDialog({
     () => buildRuleTableFills(ruleTables, drafts).reduce((sum, table) => sum + (table.rows || []).reduce((rowSum, row) => rowSum + (row.cells?.length || 0), 0), 0),
     [ruleTables, drafts],
   );
-  const filledCount = useMemo(() => buildValues().length + filledRuleCellCount, [drafts, editableFields, filledRuleCellCount]);
+  const slotFills = useMemo(() => buildTableSlotFills(tableSlotFields, slotDrafts), [tableSlotFields, slotDrafts]);
+  const filledSlotRowCount = useMemo(
+    () => slotFills.reduce((sum, table) => sum + (table.rows?.length || 0), 0),
+    [slotFills],
+  );
+  const filledCount = useMemo(
+    () => buildValues().length + filledRuleCellCount + filledSlotRowCount,
+    [drafts, editableFields, filledRuleCellCount, filledSlotRowCount],
+  );
 
   const updateDraft = (id: string, patch: Partial<FieldDraft>) => {
     setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] || { text: '', selected: [], option: '', image: '' }), ...patch } }));
@@ -222,7 +242,10 @@ export default function BusinessTemplateFieldsDialog({
 
   const handleSave = async () => {
     const payload = buildValues();
-    const ruleFills = buildRuleTableFills(ruleTables, drafts);
+    const ruleFills = [
+      ...buildRuleTableFills(ruleTables, drafts),
+      ...buildTableSlotFills(tableSlotFields, slotDrafts),
+    ];
     if (!payload.length && !ruleFills.length) return;
     await onSave(payload, ruleFills);
   };
@@ -244,7 +267,7 @@ export default function BusinessTemplateFieldsDialog({
                 {hasFilled ? '已回填 Word' : '未回填'}
               </span>
               <span className="outline-coverage-status-pill is-repaired">
-                已填 {filledCount} / {editableFields.length + ruleTableFieldIds.size}
+                已填 {filledCount} / {editableFields.length + ruleTableFieldIds.size + tableSlotFields.length}
               </span>
             </div>
           </div>
@@ -323,9 +346,12 @@ export default function BusinessTemplateFieldsDialog({
                 />
               )}
               {tableSlotFields.length > 0 && (
-                <div className="business-template-rule-table-notice">
-                  以下规则表格位置需由规则和页码自动编制生成，当前版本暂不支持在此填写：{tableSlotFields.map((field) => field.name).join('、')}。
-                </div>
+                <BusinessTemplateTableSlots
+                  fields={tableSlotFields}
+                  drafts={slotDrafts}
+                  disabled={saving}
+                  onChange={(id, next) => setSlotDrafts((prev) => ({ ...prev, [id]: next }))}
+                />
               )}
               {editableFields.length > 0 && (
                 <>

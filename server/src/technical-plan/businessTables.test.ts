@@ -7,7 +7,7 @@ import {
   normalizeBusinessTableMarkdown,
 } from './businessTables';
 
-test('collectBusinessTableLeaves: 只收集 rule-page / bid-opening-summary / priced-boq 叶子', () => {
+test('collectBusinessTableLeaves: 收集全部可自动生成表格的商务叶子', () => {
   const outline = [
     { id: '1', title: '封面', contentMode: 'template-fill' },
     {
@@ -16,6 +16,9 @@ test('collectBusinessTableLeaves: 只收集 rule-page / bid-opening-summary / pr
         { id: '2.2', title: '技术要求点对点应答表', contentMode: 'rule-page' },
         { id: '2.3', title: '已标价工程量清单', content_mode: 'priced-boq' },
         { id: '2.4', title: '技术方案', contentMode: 'ai-generate' },
+        { id: '2.5', title: '开标分项一览表', contentMode: 'itemized-pricing' },
+        { id: '2.6', title: '节能环保产品清单', contentMode: 'energy-eco-list' },
+        { id: '2.7', title: '产品配置清单', contentMode: 'product-config-list' },
       ],
     },
   ];
@@ -24,6 +27,9 @@ test('collectBusinessTableLeaves: 只收集 rule-page / bid-opening-summary / pr
     ['2.1', 'bid-opening-summary'],
     ['2.2', 'rule-page'],
     ['2.3', 'priced-boq'],
+    ['2.5', 'itemized-pricing'],
+    ['2.6', 'energy-eco-list'],
+    ['2.7', 'product-config-list'],
   ]);
 });
 
@@ -58,6 +64,20 @@ test('normalizeBusinessTableMarkdown: 去除代码块围栏并校验表格', () 
   const raw = '```markdown\n| 序号 | 名称 |\n| --- | --- |\n| 1 | 示例 |\n```';
   assert.equal(normalizeBusinessTableMarkdown(raw), '| 序号 | 名称 |\n| --- | --- |\n| 1 | 示例 |');
   assert.throws(() => normalizeBusinessTableMarkdown('这是一段说明文字，没有表格'), /不是有效的 Markdown 表格/);
+});
+
+test('buildBusinessTableMessages: 新增商务表类型与标段/包信息注入', () => {
+  const context = { bidSectionMode: 'multiple', selectedSectionTitle: '第三标段' };
+  const itemized = buildBusinessTableMessages({ leaf: { id: 'a', title: '开标分项一览表', contentMode: 'itemized-pricing' }, context });
+  assert.match(itemized[1].content, /开标分项一览表/);
+  assert.match(itemized[1].content, /\| 序号 \| 分项名称 \|/);
+  assert.match(itemized[1].content, /第三标段/);
+  const energy = buildBusinessTableMessages({ leaf: { id: 'b', title: '节能环保产品清单', contentMode: 'energy-eco-list' }, context });
+  assert.match(energy[1].content, /节能环保产品清单/);
+  assert.match(energy[1].content, /认证证书编号/);
+  const config = buildBusinessTableMessages({ leaf: { id: 'c', title: '投标产品配置清单', contentMode: 'product-config-list' }, context });
+  assert.match(config[1].content, /投标产品配置清单/);
+  assert.match(config[1].content, /技术参数\/配置说明/);
 });
 
 test('generateBusinessTableContent: 调用 chat 并返回规范化表格', async () => {

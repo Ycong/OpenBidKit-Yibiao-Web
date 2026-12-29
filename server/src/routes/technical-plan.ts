@@ -1,7 +1,7 @@
 // 技术方案状态命名空间路由（受保护，按 projectId 隔离）。
 // RPC 风格 POST：每条写路由返回完整 TechnicalPlanState（select-bid-section/clear 多一层 envelope）。
 // 移植自 client/electron/ipc/technicalPlanIpc.cjs 的 1:1 透传契约。
-import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyPluginOptions, FastifyReply, FastifyRequest } from 'fastify';
 import fs from 'node:fs';
 import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
@@ -16,14 +16,54 @@ import {
 } from '../technical-plan/businessTables';
 import { collectParsedImports } from '../document/multipart';
 import { collectAssetParts } from '../asset-library/multipart';
+import { calculateBoq, calculatePriceSchedule, normalizeUploadedTotal } from '../technical-plan/boqCalculator';
+import { calculateAppendixTable } from '../technical-plan/appendixTableCalculator';
 
 export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
   const prisma = (app as unknown as { prisma: PrismaClient }).prisma;
   const store = createTechnicalPlanStore(prisma);
 
   const bodyOf = (req: FastifyRequest) => (req as FastifyRequest & { body: unknown }).body as Record<string, unknown> | undefined;
+  const calculationError = (reply: FastifyReply, error: unknown, fallback: string) => {
+    const detail = error as { message?: string; code?: string; details?: unknown };
+    return reply.code(400).send({
+      error: detail?.message || fallback,
+      ...(detail?.code ? { code: detail.code } : {}),
+      ...(detail?.details ? { details: detail.details } : {}),
+    });
+  };
 
   app.get('/technical-plan/state', async (req) => store.loadTechnicalPlan(getProjectId(req)));
+
+  // 投标计算器（与桌面 contentTools 的纯计算逻辑等价；不写工作区，不产生动态事实）。
+  app.post('/technical-plan/calculator/boq', async (req, reply) => {
+    try {
+      return calculateBoq(bodyOf(req));
+    } catch (error) {
+      return calculationError(reply, error, '工程量清单计价失败');
+    }
+  });
+  app.post('/technical-plan/calculator/price-schedule', async (req, reply) => {
+    try {
+      return calculatePriceSchedule(bodyOf(req));
+    } catch (error) {
+      return calculationError(reply, error, '分项报价计算失败');
+    }
+  });
+  app.post('/technical-plan/calculator/total', async (req, reply) => {
+    try {
+      return normalizeUploadedTotal(bodyOf(req));
+    } catch (error) {
+      return calculationError(reply, error, '投标总价换算失败');
+    }
+  });
+  app.post('/technical-plan/calculator/appendix', async (req, reply) => {
+    try {
+      return calculateAppendixTable(bodyOf(req));
+    } catch (error) {
+      return calculationError(reply, error, '工程附表核算失败');
+    }
+  });
 
   app.post('/technical-plan/step', async (req) => store.updateStep(getProjectId(req), bodyOf(req)?.step));
 
@@ -211,7 +251,7 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     }
   });
 
-  // 商务表格自动生成（Web 简化版）：对 rule-page / bid-opening-summary / priced-boq 叶子生成 Markdown 表格正文。
+  // 商务表格自动生成（Web 简化版）：对全部商务表格叶子生成 Markdown 表格正文。
   app.post('/technical-plan/business-tables/generate', async (req, reply) => {
     const projectId = Number(getProjectId(req));
     const body = bodyOf(req) || {};
@@ -229,8 +269,8 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
       if (!targets.length) {
         return reply.code(400).send({
           error: requestedIds.size
-            ? '指定的章节不是可自动生成的商务表格（仅支持 rule-page / bid-opening-summary / priced-boq）。'
-            : '当前目录没有可自动生成的商务表格章节（仅支持 rule-page / bid-opening-summary / priced-boq）。',
+            ? '指定的章节不是可自动生成的商务表格（支持 rule-page / bid-opening-summary / priced-boq / itemized-pricing / energy-eco-list / product-config-list）。'
+            : '当前目录没有可自动生成的商务表格章节（支持 rule-page / bid-opening-summary / priced-boq / itemized-pricing / energy-eco-list / product-config-list）。',
         });
       }
       const project = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
@@ -244,6 +284,8 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
         bidAnalysisTasks: ((state as { bidAnalysisTasks?: BusinessTableContext['bidAnalysisTasks'] }).bidAnalysisTasks) || {},
         globalFacts: ((state as { globalFacts?: BusinessTableContext['globalFacts'] }).globalFacts) || [],
         outline,
+        bidSectionMode: String((state as { bidSectionMode?: string }).bidSectionMode || ''),
+        selectedSectionTitle: String(((state as { tenderFile?: { selectedSectionTitle?: string } }).tenderFile?.selectedSectionTitle) || ''),
       };
       const generated: Array<{ id: string; title: string; contentMode: string; content: string }> = [];
       const warnings: string[] = [];

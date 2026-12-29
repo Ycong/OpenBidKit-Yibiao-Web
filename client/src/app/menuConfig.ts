@@ -27,9 +27,8 @@ export const appMenuItems: AppMenuItem[] = [
       {
         id: 'business-bid',
         label: '投标计算器',
-        description: '综合报价、技术、商务评分标准计算标书最终得分',
+        description: '工程量清单精确计价、分项报价汇总、总价大写与工程附表核算',
         icon: 'briefcase',
-        notice: { message: '正在开发中，敬请期待。' },
       },
       {
         id: 'response-deviation-table',

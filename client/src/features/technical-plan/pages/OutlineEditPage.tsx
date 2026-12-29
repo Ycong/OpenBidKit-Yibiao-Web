@@ -22,7 +22,7 @@ import { DEFAULT_EXPORT_FORMAT } from '../../../shared/types/exportFormat';
 import { formatOutlineTitle } from '../../../shared/utils/outlineNumbering';
 
 /** 可自动生成表格正文的商务类叶子内容模式（与服务端 businessTables.ts 保持一致）。 */
-const BUSINESS_TABLE_CONTENT_MODES = new Set(['rule-page', 'bid-opening-summary', 'priced-boq']);
+const BUSINESS_TABLE_CONTENT_MODES = new Set(['rule-page', 'bid-opening-summary', 'priced-boq', 'itemized-pricing', 'energy-eco-list', 'product-config-list']);
 
 function collectBusinessTableLeaves(items: OutlineItem[] | undefined): OutlineItem[] {
   const leaves: OutlineItem[] = [];
