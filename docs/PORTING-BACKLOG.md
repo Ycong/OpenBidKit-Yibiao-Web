@@ -44,7 +44,7 @@
 
 | # | 工作 | 桌面参考 | Web 现状 |
 | --- | --- | --- | --- |
-| 3.1 | 暗标检查与修复（明暗标识别、合规检查、原格式一键修复） | `blindCheck*.cjs`、`blind-check` feature、OpenXmlHelper `blind-check-inspect/fix/edit/dump` | **已完成（`0f0077f`/`f620f8a`/`e2c2b38`/`e5b9011`/`e2393df`）**：Web `features/blind-check` 四步页面 + `server/src/blind-check/`；程序检查/修复、AI 复核、AI 文字级修复/逐条对账、AI 预设提取均已接入。`e2393df` 补齐：多模态 `prepareMultimodalMessages` 与配置开关、复核/修复 Agent 的 Pi `inspect-image` 动态工具（docx 图片经 Chromium Canvas 转 JPEG 后交模型）、资信库企业名称/简称/人员/电话敏感词开关、招标文件明暗标识别与页面徽标、检查/复核/修复/提取任务状态持久化与 `blind-check` SSE 日志（含并发保护与中断恢复）、AI 修复 `disposition.json` 落盘及条款状态回写。测试：盲检 34 项（`taskProgress.test.ts` 4、`blindCheck.test.ts` 5、`review.test.ts` 13、`presetExtraction*` 7、`imageInput.test.ts` 4、`imageInspect.test.ts` 3、`credentialWords.test.ts` 2、`darkBidDetection.test.ts` 3，其中同目录合计 34）；测试机真实 SSE、多模态 inspect-image、明暗标验证通过，详情见 `docs/HANDOFF-2026-12-29.md` §2.1。**剩余限制**：明暗标识别目前仅文本模型，未移植桌面 Jev 优先路径；资信库词条目前聚合项目投标方名称和人员姓名/电话，3.5 完成后可扩展。 |
+| 3.1 | 暗标检查与修复（明暗标识别、合规检查、原格式一键修复） | `blindCheck*.cjs`、`blind-check` feature、OpenXmlHelper `blind-check-inspect/fix/edit/dump` | **已完成（`0f0077f`/`f620f8a`/`e2c2b38`/`e5b9011`/`e2393df`/`b1b2de6`）**：Web `features/blind-check` 四步页面 + `server/src/blind-check/`；程序检查/修复、AI 复核、AI 文字级修复/逐条对账、AI 预设提取均已接入。`e2393df` 补齐：多模态 `prepareMultimodalMessages` 与配置开关、复核/修复 Agent 的 Pi `inspect-image` 动态工具（docx 图片经 Chromium Canvas 转 JPEG 后交模型）、资信库企业名称/简称/人员/电话敏感词开关、招标文件明暗标识别与页面徽标、检查/复核/修复/提取任务状态持久化与 `blind-check` SSE 日志（含并发保护与中断恢复）、AI 修复 `disposition.json` 落盘及条款状态回写。`b1b2de6` 补上明暗标识别 Jev 优先路径（失败/非法段回退文本模型，6 项测试通过）。盲检测试 34 项通过；测试机真实 SSE、多模态、明暗标验证通过。资信库词条字段已随 `ed6981b` 扩展。 |
 | 3.2 | 可行性研究报告 | `feasibility-report` feature、`feasibility*.cjs` | **已完成（`4369bcc`）**：六步流程页面、项目工作区状态、资料解析/分析、目录生成与 AI 调整、关键参数、正文生成/暂停恢复/编辑、专属封面附表与导出；新增 28 项模块测试及导出回归通过（未连接真实 PG/模型端到端）。 |
 | 3.3 | 双层 PDF / 离线 OCR | `dual-layer-pdf` feature、`dualLayerPdf/`、`playwright-pdf-worker.cjs`、`ocr-v1` | **进行中**：已委派 `ocr-pdf` 子代理实现双层 PDF/离线 OCR 及降级链路，完成后更新。 |
 | 3.4 | 知识库全局检索、图片知识库 | `knowledge-base` feature（2026-09-03 / 2026-08-25） | **已完成（`81a6a3a`）**：跨文件夹搜索分页、图片文件夹类型、图片上传/缩略图/标签/搜索/删除等接口与图片知识库页面；16 项测试通过。 |
@@ -53,16 +53,16 @@
 | 3.7 | 多标段识别升级为 AI + jev | `bidSectionExtractionTask.cjs`、`bidSectionModeDetection.cjs`（2026-11-24） | **已完成（`b1df866`，并入 main `f4dee1e`）**：`bidSectionModeDetection.ts`（200k 分段调用 Jev Noul + 概率判定 + 文本模型接力 + 正则确定性兜底）、Jev 配置/脱敏、自动/手动多标段任务编排、选段后自动续接解析、取消待选与前端自动识别选项；31 项测试通过。真实 Jev 联网验证未做。 |
 | 3.8 | 正文生成：AI 调整正文、提示词前缀缓存、12-22 新正文框架重构 | 桌面 2026-11-17 / 2026-10-06 / 2026-12-22 提交 | **进行中**：已委派 `content-gen` 子代理移植 AI 调整正文、前缀缓存与新正文框架。 |
 | 3.9 | 已有方案扩写 STEP 06 页面 | 桌面扩写改写完整页面 | **已完成（`d7ebab2`）**：STEP 06 工作台（上传/原方案预览与统计、目录模式、整本/单章扩写、暂停恢复、结果编辑保存、导出入口）与服务端还原统计接口/任务统计；客户端 4 项与服务端 6 项测试通过。 |
-| 3.10 | 多模态图片输入 | 桌面 2026-08-28 支持 AI 图片输入 | **进行中（`e2393df` 已完成暗标 inspect-image/多模态配置）**：通用聊天/正文生成图片附件入口由 `multimodal` 子代理实现中。 |
+| 3.10 | 多模态图片输入 | 桌面 2026-08-28 支持 AI 图片输入 | **已完成（`3aff9a0`，并入 main `14f2a0e`）**：`imageAttachments.ts` 临时附件上传/校验/项目隔离/2h TTL 清理，`/api/ai/attachments` 与 chat/request-json 附件解析；正文生成、小节重生成、已有方案扩写与开发者测试页接入共享 `ImageAttachmentPicker`（选择/拖拽/粘贴/预览/移除，关闭多模态时禁用）；服务端 21 项、客户端 6 项测试通过。限制：无独立聊天页，图片入口在正文/扩写/开发者测试。 |
 | 3.11 | Agent V2 多阶段状态机与诊断自修复 | `outlineGenerationTaskV2.cjs`、`globalFactsTaskV2.cjs`、诊断 agent | **进行中**：已委派 `agent-v2` 子代理。 |
-| 3.12 | 插件 / 资源 / 公告 / 更新日志 | `plugins`、`resources`、`notice`、`changelog` feature | **评估/实现中**：已委派 `plugins-eval` 子代理逐项评估并落地 Web 等价实现或给出明确不移植依据。 |
+| 3.12 | 插件 / 资源 / 公告 / 更新日志 | `plugins`、`resources`、`notice`、`changelog` feature | **已完成（`9178a5e`，并入 main `14f2a0e`）**：公告/更新日志/精选资源只读 Web 页面与未读红点，服务端代理 6s 超时/5 分钟缓存/stale 降级，登录鉴权；插件市场（Electron 插件安装/运行）评估为不移植，提供「插件说明」页与服务/资源导航代替；服务端 8 项、客户端 6 项测试通过。限制：未移植公告自动弹窗/媒体缓存/资源点击埋点。 |
 
 ## 3. 其他零散差距（P2）
 
 - **系统导出模板**：已完成（`4e1c1ca`）——三套系统预设模板（标准投标简版/A4 图文版/A3 横版图文）、启动/seed 幂等同步、只读与复制、双栏与标题边框/题注等样式字段、`MyTemplatesPage` 系统分组与复制按钮；3 项测试通过。
 - **导出前去除无意义空行和分页**：桌面 `7e39e85a` 已包含在桌面基线 `4ddb5895`，Web OpenXmlHelper 二进制由该基线编译，直接生效（无需 Web 代码重复实现）。
 - **商务模板专项指南与选填留空、仅填充文件的章节类型**：已并入 `template-quality` 子代理任务（进行中）。
-- **桌面 `check-template-positions.cjs` 等排版校验**：已委派 `layout-checks` 子代理移植（进行中）。
+- **桌面 `check-template-positions.cjs` 等排版校验**：已完成（`129e199`，并入 main `14f2a0e`）——`templateLayoutCheck.ts` 字段槽位/规则表/章节范围/页码引用校验与 `/bid-template/layout-check` 接口，抽取/保存/规则表生成/导出前接入，前端「版式校验」页签；52 项定向测试通过。剩余：桌面整本试导出测图片前留白/补写过渡段的内容排版规则未移植（仍由 C# 与现有导出链路承担）。
 
 ## 4. 移植注意事项
 
