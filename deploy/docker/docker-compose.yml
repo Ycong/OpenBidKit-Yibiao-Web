@@ -31,6 +31,8 @@ services:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
       YIBIAO_RENDER_CONCURRENCY: ${YIBIAO_RENDER_CONCURRENCY:-2}
       YIBIAO_RENDER_IDLE_TTL_MS: ${YIBIAO_RENDER_IDLE_TTL_MS:-120000}
+      YIBIAO_OPENXML_HELPER_PATH: ${YIBIAO_OPENXML_HELPER_PATH:-/app/vendor/openxml-tools/openxmlhelper}
+      YIBIAO_MUTOOL_PATH: ${YIBIAO_MUTOOL_PATH:-/app/vendor/mutool/mutool}
     volumes:
       - server_data:/app/data
     depends_on:

@@ -37,12 +37,14 @@ FROM node:22-bookworm-slim AS runtime
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     YIBIAO_DATA_DIR=/app/data \
+    YIBIAO_OPENXML_HELPER_PATH=/app/vendor/openxml-tools/openxmlhelper \
+    YIBIAO_MUTOOL_PATH=/app/vendor/mutool/mutool \
     HOST=0.0.0.0 \
     PORT=3000 \
     NODE_ENV=production
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssl ca-certificates tini \
+    && apt-get install -y --no-install-recommends openssl ca-certificates tini libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -69,6 +71,12 @@ RUN apt-get update \
 # 源码与 Prisma schema 放在浏览器层之后：日常改服务端代码不会触发 Chromium 重新下载
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/src ./src
+
+# 内置 Linux 工具二进制（不提交 git，部署时由 rsync 放入 server/vendor/）：
+#  - openxml-tools/openxmlhelper：商务标成册导出 / 商务模板抽章与字段回填（stdio JSON 协议）
+#  - mutool/mutool：文字版 PDF 招标文件预转 Word（商务模板提取用）
+COPY server/vendor ./vendor
+RUN chmod +x /app/vendor/openxml-tools/openxmlhelper /app/vendor/mutool/mutool 2>/dev/null || true
 
 COPY server/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh

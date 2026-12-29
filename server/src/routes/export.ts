@@ -6,10 +6,13 @@ import type { FastifyInstance, FastifyPluginOptions, FastifyRequest, FastifyRepl
 import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
 import { exportWordToBuffer } from '../export/service';
+import { exportWordWithOpenXml, shouldUseOpenXmlExport } from '../export/openxmlExport';
 import type { ExportWordPayload } from '../export/format';
 import { eventBus } from '../events/bus';
 import { normalizeSubjectReplacements } from '../tasks/utils/subjectReplacement';
 import { createWorkspacePaths } from '../document/paths';
+import { getOpenXmlHelperService } from '../openxml/service';
+import { createTechnicalPlanStore } from '../technical-plan/store';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -58,6 +61,31 @@ async function resolveExportPayload(
   };
 }
 
+// 导出引擎选择：完整投标文件/商务标独立成册（或已抽取商务模板）且 OpenXmlHelper 可用时走整本导出，
+// 否则沿用 docx 库导出（技术方案 aligned 模式行为不变）；body.export_engine 可显式指定 openxml / legacy。
+async function resolveExportEngine(
+  prisma: PrismaClient,
+  projectId: string,
+  body: (ExportWordPayload & { export_engine?: string }) | undefined,
+): Promise<'openxml' | 'legacy'> {
+  const requested = String(body?.export_engine || '').trim();
+  if (requested === 'legacy') return 'legacy';
+  const service = getOpenXmlHelperService();
+  const available = service.isAvailable();
+  if (requested === 'openxml') {
+    if (!available) throw new Error(`Open XML 助手尚未安装：${service.executablePath}`);
+    return 'openxml';
+  }
+  let outlineMode = 'aligned';
+  try {
+    const plan = await createTechnicalPlanStore(prisma).loadTechnicalPlan(Number(projectId));
+    outlineMode = String((plan as { outlineMode?: string }).outlineMode || 'aligned');
+  } catch (err) {
+    // 读不到技术方案状态时按 aligned 处理，保持原有导出链路。
+  }
+  return shouldUseOpenXmlExport(Number(projectId), outlineMode, available) ? 'openxml' : 'legacy';
+}
+
 // onProgress → SSE export-progress 通道（按 requestId 过滤，UI 只关心自己发起的那次）。
 function createProgressEmitter(projectId: string, requestId: string | undefined) {
   return (event: { phase?: string; progress?: number; message?: string; warnings?: string[] }) => {
@@ -83,7 +111,10 @@ export async function exportRoutes(app: FastifyInstance, _opts: FastifyPluginOpt
 
     let result;
     try {
-      result = await exportWordToBuffer(payload, { onProgress });
+      const engine = await resolveExportEngine(prisma, projectId, body as (ExportWordPayload & { export_engine?: string }) | undefined);
+      result = engine === 'openxml'
+        ? await exportWordWithOpenXml({ ...payload, projectId: Number(projectId) }, { prisma, projectId: Number(projectId), onProgress })
+        : await exportWordToBuffer(payload, { onProgress });
     } catch (error) {
       const message = (error as Error).message || '导出失败';
       req.log.error({ err: error, projectId }, 'export/word failed');
@@ -115,7 +146,10 @@ export async function exportRoutes(app: FastifyInstance, _opts: FastifyPluginOpt
 
     const onProgress = createProgressEmitter(projectId, payload.requestId);
     try {
-      const result = await exportWordToBuffer(payload, { onProgress });
+      const engine = await resolveExportEngine(prisma, projectId, body as (ExportWordPayload & { export_engine?: string }) | undefined);
+      const result = engine === 'openxml'
+        ? await exportWordWithOpenXml({ ...payload, projectId: Number(projectId) }, { prisma, projectId: Number(projectId), onProgress })
+        : await exportWordToBuffer(payload, { onProgress });
       return reply
         .header('Content-Type', DOCX_MIME)
         .header('Content-Length', String(result.buffer.length))

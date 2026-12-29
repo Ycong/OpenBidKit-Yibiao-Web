@@ -141,6 +141,7 @@ export interface WorkspacePaths {
   technicalPlanTenderOriginalMarkdownPath: string;
   technicalPlanOriginalPlanMarkdownPath: string;
   technicalPlanTenderFilesDir: string;
+  technicalPlanTenderOriginalsDir: string;
   duplicateCheckDir: string;
   duplicateCheckSourcesDir: string;
   duplicateCheckContentDir: string;
@@ -175,6 +176,7 @@ export function createWorkspacePaths(userId: number, dataDir: string = getDataDi
     technicalPlanTenderOriginalMarkdownPath: path.join(technicalPlanDir, 'tender-original.md'),
     technicalPlanOriginalPlanMarkdownPath: path.join(technicalPlanDir, 'original-plan.md'),
     technicalPlanTenderFilesDir: path.join(technicalPlanDir, 'tender-files'),
+    technicalPlanTenderOriginalsDir: path.join(technicalPlanDir, 'tender-originals'),
     duplicateCheckDir,
     duplicateCheckSourcesDir: path.join(duplicateCheckDir, 'sources'),
     duplicateCheckContentDir: path.join(duplicateCheckDir, 'contents'),

@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fast
 import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
 import { createTechnicalPlanStore } from '../technical-plan/store';
+import { createBidTemplateService } from '../technical-plan/bidTemplate';
 import { collectParsedImports } from '../document/multipart';
 
 export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
@@ -31,7 +32,7 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
   app.post('/technical-plan/outline-config', async (req) =>
     store.saveOutlineConfig(
       getProjectId(req),
-      bodyOf(req) as { referenceKnowledgeDocumentIds?: unknown; outlineExpansionMode?: unknown; mirrorProcurementEnabled?: unknown; outlineWordControlOptions?: unknown },
+      bodyOf(req) as { referenceKnowledgeDocumentIds?: unknown; outlineExpansionMode?: unknown; outlineMode?: unknown; mirrorProcurementEnabled?: unknown; outlineWordControlOptions?: unknown },
     ),
   );
 
@@ -57,6 +58,39 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
   );
 
   app.post('/technical-plan/clear', async (req) => store.clear(getProjectId(req)));
+
+  // 商务模板：从招标原件 Word 抽章 → 扫描字段；字段回填写入 template-filled.docx；整本导出时自动并入。
+  app.get('/technical-plan/bid-template', async (req) => {
+    const projectId = Number(getProjectId(req));
+    const bidTemplate = createBidTemplateService({ prisma });
+    const state = await bidTemplate.readBidTemplateState(projectId);
+    return { ok: true, ...state };
+  });
+
+  app.post('/technical-plan/bid-template/extract', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const bidTemplate = createBidTemplateService({ prisma });
+    try {
+      return await bidTemplate.extractBidTemplate(projectId);
+    } catch (error) {
+      const message = (error as Error).message || '商务模板抽取失败';
+      req.log.warn({ err: error, projectId }, 'bid-template extract failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  app.post('/technical-plan/bid-template/fields', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const bidTemplate = createBidTemplateService({ prisma });
+    try {
+      const values = (bodyOf(req)?.values ?? []) as unknown[];
+      return await bidTemplate.saveBidTemplateFields(projectId, values);
+    } catch (error) {
+      const message = (error as Error).message || '商务模板字段回填失败';
+      req.log.warn({ err: error, projectId }, 'bid-template fields failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
 
   // 文件导入（multipart）：bridge 侧 pickFiles → FormData 上传，route 解析后交 store 落盘+写库。
   app.post('/technical-plan/import-tender-document', async (req, reply) => {

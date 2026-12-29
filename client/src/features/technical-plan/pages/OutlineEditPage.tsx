@@ -9,6 +9,7 @@ import type {
   OutlineData,
   OutlineExpansionMode,
   OutlineItem,
+  OutlineMode,
   OutlineWordControlOptions,
   ProposalStructureCoverage,
   ProposalStructureCoverageItem,
@@ -22,6 +23,7 @@ interface OutlineEditPageProps {
   workflowKind: TechnicalPlanWorkflowKind;
   projectOverview: string;
   techRequirements: string;
+  outlineMode: OutlineMode;
   outlineExpansionMode: OutlineExpansionMode;
   referenceKnowledgeDocumentIds: string[];
   mirrorProcurementEnabled: boolean;
@@ -29,7 +31,7 @@ interface OutlineEditPageProps {
   outlineData: OutlineData | null;
   task?: BackgroundTaskState;
   contentTaskStatus?: BackgroundTaskState['status'];
-  onOutlineConfigChange: (config: { referenceKnowledgeDocumentIds: string[]; outlineExpansionMode: OutlineExpansionMode; mirrorProcurementEnabled: boolean; outlineWordControlOptions: OutlineWordControlOptions }) => void;
+  onOutlineConfigChange: (config: { referenceKnowledgeDocumentIds: string[]; outlineMode: OutlineMode; outlineExpansionMode: OutlineExpansionMode; mirrorProcurementEnabled: boolean; outlineWordControlOptions: OutlineWordControlOptions }) => void;
   onOutlineSaved: (request: SaveOutlineRequest) => Promise<void>;
   onSortGuardChange?: (guard: OutlineSortGuard | null) => void;
 }
@@ -64,6 +66,34 @@ const DEFAULT_OUTLINE_WORD_CONTROL_OPTIONS: OutlineWordControlOptions = {
   wordsPerSectionWan: 0,
   forceSectionWords: false,
 };
+const outlineModeLabels: Record<OutlineMode, string> = {
+  aligned: '技术方案（评分对齐）',
+  'response-file': '完整投标文件',
+  'standalone-technical': '技术文件独立成册',
+  'standalone-business': '商务标独立成册',
+};
+const outlineModeOptions: Array<{ value: OutlineMode; title: string; description: string }> = [
+  {
+    value: 'aligned',
+    title: outlineModeLabels.aligned,
+    description: '按技术评分项生成技术方案目录（默认方式）。',
+  },
+  {
+    value: 'response-file',
+    title: outlineModeLabels['response-file'],
+    description: '按招标文件格式章节/响应文件要求生成完整投标文件目录，覆盖商务、报价与技术方案。',
+  },
+  {
+    value: 'standalone-technical',
+    title: outlineModeLabels['standalone-technical'],
+    description: '只保留技术方案正文与工程附表类章节，适合技术文件单独成册。',
+  },
+  {
+    value: 'standalone-business',
+    title: outlineModeLabels['standalone-business'],
+    description: '只保留商务、资格、报价类章节，适合商务标单独成册。',
+  },
+];
 const outlineExpansionModeLabels: Record<OutlineExpansionMode, string> = {
   'original-only': '仅使用原方案目录',
   'ai-complement': 'AI基于原方案补充',
@@ -297,6 +327,7 @@ function OutlineEditPage({
   workflowKind,
   projectOverview,
   techRequirements,
+  outlineMode,
   outlineExpansionMode,
   referenceKnowledgeDocumentIds,
   mirrorProcurementEnabled,
@@ -316,6 +347,7 @@ function OutlineEditPage({
   const [startingOutline, setStartingOutline] = useState(false);
   const [progressCollapsed, setProgressCollapsed] = useState(false);
   const [generationDialogOpen, setGenerationDialogOpen] = useState(false);
+  const [draftOutlineMode, setDraftOutlineMode] = useState<OutlineMode>(outlineMode);
   const [draftOutlineExpansionMode, setDraftOutlineExpansionMode] = useState<OutlineExpansionMode>(outlineExpansionMode);
   const [draftKnowledgeDocumentIds, setDraftKnowledgeDocumentIds] = useState<string[]>(referenceKnowledgeDocumentIds);
   const [draftMirrorProcurement, setDraftMirrorProcurement] = useState<boolean>(mirrorProcurementEnabled);
@@ -458,6 +490,7 @@ function OutlineEditPage({
       return;
     }
 
+    setDraftOutlineMode(outlineMode);
     setDraftOutlineExpansionMode(isExpansionWorkflow ? outlineExpansionMode : 'ai-complement');
     setDraftKnowledgeDocumentIds(referenceKnowledgeDocumentIds);
     setDraftMirrorProcurement(mirrorProcurementEnabled);
@@ -465,7 +498,7 @@ function OutlineEditPage({
     setDraftForceOutlineAgentRepair(false);
     setKnowledgeSearch('');
     void loadKnowledgeIndex();
-  }, [generationDialogOpen, isExpansionWorkflow, outlineExpansionMode, referenceKnowledgeDocumentIds, mirrorProcurementEnabled, outlineWordControlOptions]);
+  }, [generationDialogOpen, isExpansionWorkflow, outlineMode, outlineExpansionMode, referenceKnowledgeDocumentIds, mirrorProcurementEnabled, outlineWordControlOptions]);
 
   const loadKnowledgeIndex = async () => {
     try {
@@ -497,6 +530,7 @@ function OutlineEditPage({
       return;
     }
 
+    setDraftOutlineMode(outlineMode);
     setDraftOutlineExpansionMode(isExpansionWorkflow ? outlineExpansionMode : 'ai-complement');
     setDraftKnowledgeDocumentIds(referenceKnowledgeDocumentIds);
     setDraftMirrorProcurement(mirrorProcurementEnabled);
@@ -508,6 +542,7 @@ function OutlineEditPage({
   const saveOutlineConfig = () => {
     onOutlineConfigChange({
       referenceKnowledgeDocumentIds: draftKnowledgeDocumentIds,
+      outlineMode: draftOutlineMode,
       outlineExpansionMode: isExpansionWorkflow ? draftOutlineExpansionMode : 'ai-complement',
       mirrorProcurementEnabled: draftMirrorProcurement,
       outlineWordControlOptions: draftOutlineWordControlOptions,
@@ -545,6 +580,7 @@ function OutlineEditPage({
       const nextOutlineExpansionMode = isExpansionWorkflow ? draftOutlineExpansionMode : 'ai-complement';
       onOutlineConfigChange({
         referenceKnowledgeDocumentIds: draftKnowledgeDocumentIds,
+        outlineMode: draftOutlineMode,
         outlineExpansionMode: nextOutlineExpansionMode,
         mirrorProcurementEnabled: draftMirrorProcurement,
         outlineWordControlOptions: draftOutlineWordControlOptions,
@@ -552,6 +588,7 @@ function OutlineEditPage({
       setGenerationDialogOpen(false);
       await window.yibiao?.tasks.startOutlineGeneration({
         reference_knowledge_document_ids: draftKnowledgeDocumentIds,
+        outline_mode: draftOutlineMode,
         outline_expansion_mode: nextOutlineExpansionMode,
         mirror_procurement: draftMirrorProcurement,
         outline_word_control_options: draftOutlineWordControlOptions,
@@ -978,6 +1015,35 @@ function OutlineEditPage({
     );
   };
 
+  const renderOutlineModePicker = () => {
+    return (
+      <section className="outline-generation-config-section outline-expansion-mode-section">
+        <div className="outline-generation-config-head">
+          <strong>成册模式</strong>
+          <span>{outlineModeLabels[draftOutlineMode]}</span>
+        </div>
+        <div className="outline-expansion-mode-switch">
+          {outlineModeOptions.map((option) => {
+            const selected = draftOutlineMode === option.value;
+            return (
+              <button
+                type="button"
+                className={`outline-expansion-mode-option${selected ? ' is-selected' : ''}`}
+                key={option.value}
+                onClick={() => setDraftOutlineMode(option.value)}
+                disabled={generating}
+                aria-pressed={selected}
+              >
+                <strong>{option.title}</strong>
+                <span>{option.description}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
   const renderOutlineExpansionModePicker = () => {
     if (!isExpansionWorkflow) {
       return null;
@@ -1126,7 +1192,7 @@ function OutlineEditPage({
         <div>
           <span className="section-kicker">STEP 03</span>
           <strong>目录生成</strong>
-          <p>{isExpansionWorkflow ? `当前原方案目录使用方式：${outlineExpansionModeLabels[outlineExpansionMode]}；参考知识库：${referenceKnowledgeDocumentIds.length ? `已选择 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择'}。` : `生成前选择参考知识库；当前参考知识库：${referenceKnowledgeDocumentIds.length ? `已选择 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择'}。`}</p>
+          <p>{isExpansionWorkflow ? `当前成册模式：${outlineModeLabels[outlineMode]}；原方案目录使用方式：${outlineExpansionModeLabels[outlineExpansionMode]}；参考知识库：${referenceKnowledgeDocumentIds.length ? `已选择 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择'}。` : `当前成册模式：${outlineModeLabels[outlineMode]}；参考知识库：${referenceKnowledgeDocumentIds.length ? `已选择 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择'}。`}</p>
         </div>
         <div className="outline-command-actions">
           <button
@@ -1430,6 +1496,7 @@ function OutlineEditPage({
 
             <div className={`outline-generation-config-body${isExpansionWorkflow ? ' has-expansion-mode' : ''}${developerMode ? ' has-dev-tools' : ''}`}>
               <div className="outline-generation-config-left">
+                {renderOutlineModePicker()}
                 {renderOutlineExpansionModePicker()}
                 <section className="outline-generation-config-section outline-mirror-procurement-section">
                   <div className="outline-mirror-procurement-row">

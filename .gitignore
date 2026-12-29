@@ -51,3 +51,7 @@ temp/
 Thumbs.db
 .idea/
 .vscode/settings.json
+
+# Linux tool binaries (deployed via rsync, not committed)
+server/vendor/openxml-tools/
+server/vendor/mutool/

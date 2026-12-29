@@ -25,6 +25,7 @@
 import { createHash } from 'node:crypto';
 import { splitUserTextByContextLimit } from '../../document/userTextSplitter';
 import { getBidAnalysisTasks } from './bidAnalysis';
+import { OUTLINE_MODE_LABELS, normalizeOutlineMode } from '../../technical-plan/outlineModes';
 import type { AgentService, AgentActivityEvent } from '../../agent/types';
 import { isAgentBusyResult } from '../../agent/types';
 
@@ -317,9 +318,9 @@ export function normalizeMirrorProcurement(
   return true;
 }
 
-export function getMissingRequiredBidAnalysisLabels(storedPlan: Record<string, unknown> | null | undefined): string[] {
+export function getMissingRequiredBidAnalysisLabels(storedPlan: Record<string, unknown> | null | undefined, outlineMode: string = 'aligned'): string[] {
   const bidAnalysisTasks = (storedPlan?.bidAnalysisTasks as Record<string, { status?: string; content?: string }>) || {};
-  return getBidAnalysisTasks('key')
+  return getBidAnalysisTasks('key', undefined, outlineMode)
     .filter((task) => {
       const state = bidAnalysisTasks[task.id];
       return state?.status !== 'success' || !String(state.content || '').trim();
@@ -602,13 +603,18 @@ interface OutlineSharedContextInput {
   oldOutline: unknown;
   wordControlInstruction?: string;
   proposalStructureInstruction?: string;
+  outlineModeInstruction?: string;
+  outlineMode?: string;
 }
 
-function buildOutlineSharedContextMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction }: OutlineSharedContextInput): Array<{ role: string; content: string }> {
+function buildOutlineSharedContextMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction, outlineModeInstruction }: OutlineSharedContextInput): Array<{ role: string; content: string }> {
   const messages = [
     { role: 'user', content: `项目概述：\n${overview}` },
     { role: 'user', content: `技术评分要求：\n${requirements}` },
   ];
+  if (String(outlineModeInstruction || '').trim()) {
+    messages.push({ role: 'user', content: String(outlineModeInstruction || '').trim() });
+  }
   if (String(proposalStructureInstruction || '').trim()) {
     messages.push({ role: 'user', content: String(proposalStructureInstruction || '').trim() });
   }
@@ -626,7 +632,7 @@ export function buildOutlineSharedContextMessagesForTest(input: OutlineSharedCon
   return buildOutlineSharedContextMessages(input);
 }
 
-function extractRequirementGroupsMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction }: OutlineSharedContextInput, suggestions?: string[] | null): Array<{ role: string; content: string }> {
+function extractRequirementGroupsMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction, outlineModeInstruction, outlineMode }: OutlineSharedContextInput, suggestions?: string[] | null): Array<{ role: string; content: string }> {
   const instructionPrompt = `你是一个专业的招标文件分析专家。请从技术评分信息中提取适合作为技术标一级目录的评分项大类。
 
 要求：
@@ -655,13 +661,13 @@ JSON 格式要求：
   ]
 }`;
   return [
-    ...buildOutlineSharedContextMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction }),
+    ...buildOutlineSharedContextMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction, outlineModeInstruction, outlineMode }),
     { role: 'user', content: `${instructionPrompt}\n\n请提取所有适合作为技术标一级目录的技术评分项大类，保持顺序稳定，并把每个大类下的评分细项归入 detail_points。${formatSuggestions(suggestions)}` },
   ];
 }
 
-function generateAlignedChildrenMessages({ overview, requirements, parentItem, group, oldOutline, suggestions, wordControlInstruction, proposalStructureInstruction }: {
-  overview: string; requirements: string; parentItem: OutlineItem; group: RequirementGroup; oldOutline: unknown; suggestions?: string[] | null; wordControlInstruction?: string; proposalStructureInstruction?: string;
+function generateAlignedChildrenMessages({ overview, requirements, parentItem, group, oldOutline, suggestions, wordControlInstruction, proposalStructureInstruction, outlineModeInstruction, outlineMode }: {
+  overview: string; requirements: string; parentItem: OutlineItem; group: RequirementGroup; oldOutline: unknown; suggestions?: string[] | null; wordControlInstruction?: string; proposalStructureInstruction?: string; outlineModeInstruction?: string; outlineMode?: string;
 }): Array<{ role: string; content: string }> {
   const detailLines = (group.detail_points || [])
     .filter((item) => typeof item === 'string' && item.trim())
@@ -683,7 +689,7 @@ function generateAlignedChildrenMessages({ overview, requirements, parentItem, g
 
 ${childrenOutlineFixedStructureRules()}`;
   const messages = [
-    ...buildOutlineSharedContextMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction }),
+    ...buildOutlineSharedContextMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction, outlineModeInstruction, outlineMode }),
     { role: 'user', content: instructionPrompt },
     { role: 'user', content: `当前固定一级目录：\n编号：${parentItem.id}\n标题：${parentItem.title}\n描述：${parentItem.description || ''}` },
     { role: 'user', content: `当前对应的技术评分项大类：\nrequirement_id：${group.requirement_id}\n标题：${group.title}\n描述：${group.description}\n细项：\n${detailContent}` },
@@ -738,27 +744,42 @@ ${String(invalidContent || '').slice(0, 60000)}
 }
 
 function getFinalOutlineModeLabel(context: FinalOutlineContext): string {
-  if (context.workflowKind !== 'existing-plan-expansion') return '普通技术方案目录生成';
-  return context.outlineExpansionMode === 'original-only' ? '已有方案扩写-仅使用原方案目录' : '已有方案扩写-AI补充目录';
+  const outlineMode = normalizeOutlineMode(context.payload?.outlineMode, 'aligned');
+  const modeSuffix = outlineMode === 'aligned' ? '' : `（成册模式：${OUTLINE_MODE_LABELS[outlineMode]}）`;
+  if (context.workflowKind !== 'existing-plan-expansion') return `普通技术方案目录生成${modeSuffix}`;
+  return context.outlineExpansionMode === 'original-only' ? `已有方案扩写-仅使用原方案目录${modeSuffix}` : `已有方案扩写-AI补充目录${modeSuffix}`;
+}
+
+function getFinalOutlineModeConstraint(outlineMode: string): string {
+  if (outlineMode === 'standalone-technical') {
+    return `4. 当前成册模式为“技术文件独立成册”：目录只保留技术方案正文类（contentMode 为 ai-generate / engineering-appendix）的叶子目录，不得生成商务、报价、资质证明、格式文件类叶子目录。`;
+  }
+  if (outlineMode === 'response-file') {
+    return `4. 当前成册模式为“完整投标文件”：目录需覆盖招标文件要求的完整投标文件章节（技术方案、商务标、报价等），商务类章节保持其原有 contentMode，不要改写为技术方案正文。`;
+  }
+  return '';
 }
 
 function getFinalOutlineConstraintText(context: FinalOutlineContext): string {
+  const outlineMode = normalizeOutlineMode(context.payload?.outlineMode, 'aligned');
+  const modeConstraint = getFinalOutlineModeConstraint(outlineMode);
+  const appendMode = (text: string) => (modeConstraint ? `${text}\n${modeConstraint}` : text);
   if (context.workflowKind !== 'existing-plan-expansion') {
-    return `硬性约束：
+    return appendMode(`硬性约束：
 1. 一级目录必须与提供的 groups 数量一致、顺序一致、标题完全一致。
 2. 每个一级目录的 source_requirement_id 必须等于对应 group.requirement_id。
-3. 完整目录整体至少包含三级结构。`;
+3. 完整目录整体至少包含三级结构。`);
   }
   if (context.outlineExpansionMode === 'original-only') {
-    return `硬性约束：
+    return appendMode(`硬性约束：
 1. 完整目录整体至少包含三级结构。
 2. 目录层级不能超过四级。
-3. 优先保留原方案目录结构和表达，但允许为了覆盖评分要求做必要修复。`;
+3. 优先保留原方案目录结构和表达，但允许为了覆盖评分要求做必要修复。`);
   }
-  return `硬性约束：
+  return appendMode(`硬性约束：
 1. 原方案已有一级目录必须作为最终目录前缀保留，不能删除或重排。
 2. 完整目录整体至少包含三级结构。
-3. 目录层级不能超过四级。`;
+3. 目录层级不能超过四级。`);
 }
 
 function buildFinalOutlineReviewMessages(context: FinalOutlineContext): Array<{ role: string; content: string }> {
@@ -766,6 +787,10 @@ function buildFinalOutlineReviewMessages(context: FinalOutlineContext): Array<{ 
     { role: 'user', content: `项目概述：\n${context.payload?.overview || ''}` },
     { role: 'user', content: `技术评分要求：\n${context.payload?.requirements || ''}` },
   ];
+  const outlineModeInstruction = String(context.payload?.outlineModeInstruction || '').trim();
+  if (outlineModeInstruction) {
+    messages.push({ role: 'user', content: outlineModeInstruction });
+  }
   const proposalStructureInstruction = String(context.payload?.proposalStructureInstruction || '').trim();
   if (proposalStructureInstruction) {
     messages.push({ role: 'user', content: proposalStructureInstruction });
@@ -789,7 +814,7 @@ function buildFinalOutlineReviewMessages(context: FinalOutlineContext): Array<{ 
   return messages;
 }
 
-function buildExpansionTopLevelComplementMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction }: OutlineSharedContextInput): Array<{ role: string; content: string }> {
+function buildExpansionTopLevelComplementMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction, outlineModeInstruction, outlineMode }: OutlineSharedContextInput): Array<{ role: string; content: string }> {
   const instructionPrompt = `你是一个严格的标书目录规划专家。请基于已有目录，判断原方案一级目录是否已覆盖技术评分项大类，并只补充缺失的一级目录。
 
 要求：
@@ -817,15 +842,16 @@ function buildExpansionTopLevelComplementMessages({ overview, requirements, oldO
   ]
 }`;
   return [
-    ...buildOutlineSharedContextMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction }),
+    ...buildOutlineSharedContextMessages({ overview, requirements, oldOutline, wordControlInstruction, proposalStructureInstruction, outlineModeInstruction, outlineMode }),
     { role: 'user', content: `${instructionPrompt}\n\n请先完成一级目录补充计划：识别每个技术评分项大类由哪个原方案一级目录承载，无法承载的再作为新增一级目录追加。` },
   ];
 }
 
-function buildExpansionChildSharedMessages({ overview, requirements, wordControlInstruction, proposalStructureInstruction }: { overview: string; requirements: string; wordControlInstruction?: string; proposalStructureInstruction?: string }): Array<{ role: string; content: string }> {
+function buildExpansionChildSharedMessages({ overview, requirements, wordControlInstruction, proposalStructureInstruction, outlineModeInstruction }: { overview: string; requirements: string; wordControlInstruction?: string; proposalStructureInstruction?: string; outlineModeInstruction?: string }): Array<{ role: string; content: string }> {
   return [
     { role: 'user', content: `项目概述：\n${overview}` },
     { role: 'user', content: `技术评分要求：\n${requirements}` },
+    ...(String(outlineModeInstruction || '').trim() ? [{ role: 'user', content: String(outlineModeInstruction || '').trim() }] : []),
     ...(String(proposalStructureInstruction || '').trim() ? [{ role: 'user', content: String(proposalStructureInstruction || '').trim() }] : []),
     ...(String(wordControlInstruction || '').trim() ? [{ role: 'user', content: `目录字数规划要求：\n${String(wordControlInstruction || '').trim()}` }] : []),
   ];
@@ -944,7 +970,7 @@ function buildExpansionChildPatchRepairMessages({ invalidContent, issues }: { in
   ];
 }
 
-function buildKnowledgePatchSharedMessages({ overview, requirements, proposalStructureInstruction, outline }: { overview: string; requirements: string; proposalStructureInstruction?: string; outline: OutlinePayload }): Array<{ role: string; content: string }> {
+function buildKnowledgePatchSharedMessages({ overview, requirements, proposalStructureInstruction, outlineModeInstruction, outline }: { overview: string; requirements: string; proposalStructureInstruction?: string; outlineModeInstruction?: string; outline: OutlinePayload }): Array<{ role: string; content: string }> {
   const outlineItems = outline?.outline || [];
   const samples = getKnowledgePatchSamples(outlineItems);
   const instructionPrompt = `你是一个严格的标书目录增强专家。请根据参考知识库判断当前技术标目录的非一级目录是否需要优化。
@@ -981,6 +1007,7 @@ function buildKnowledgePatchSharedMessages({ overview, requirements, proposalStr
   return [
     { role: 'user', content: `项目概述：\n${overview}` },
     { role: 'user', content: `技术评分要求：\n${requirements}` },
+    ...(String(outlineModeInstruction || '').trim() ? [{ role: 'user', content: String(outlineModeInstruction || '').trim() }] : []),
     ...(String(proposalStructureInstruction || '').trim() ? [{ role: 'user', content: String(proposalStructureInstruction || '').trim() }] : []),
     { role: 'user', content: instructionPrompt },
     { role: 'user', content: `当前完整目录 JSON：\n${JSON.stringify(outline, null, 2)}` },
@@ -2215,6 +2242,7 @@ function buildOutlineAgentRecoveryFiles(context: AgentRecoveryContext): Array<{ 
         recovery_kind: context.recoveryKind || 'final-outline-repair',
         workflow_kind: context.workflowKind,
         outline_expansion_mode: context.outlineExpansionMode,
+        outline_mode: normalizeOutlineMode(context.payload?.outlineMode, 'aligned'),
         hard_constraints: getFinalOutlineConstraintText(context as FinalOutlineContext),
       }, null, 2),
     },
@@ -2735,6 +2763,8 @@ async function extractRequirementGroups(aiService: OutlineAiService, payload: Re
       oldOutline: payload.oldOutline,
       wordControlInstruction: String(payload.wordControlInstruction || ''),
       proposalStructureInstruction: String(payload.proposalStructureInstruction || ''),
+      outlineModeInstruction: String(payload.outlineModeInstruction || ''),
+      outlineMode: String(payload.outlineMode || 'aligned'),
     }, suggestions),
     temperature: 0.3,
     normalizer: normalizeRequirementGroupsResponse,
@@ -2757,6 +2787,8 @@ async function generateAlignedChildrenForGroup(aiService: OutlineAiService, payl
       suggestions,
       wordControlInstruction: String(payload.wordControlInstruction || ''),
       proposalStructureInstruction: String(payload.proposalStructureInstruction || ''),
+      outlineModeInstruction: String(payload.outlineModeInstruction || ''),
+      outlineMode: String(payload.outlineMode || 'aligned'),
     }),
     temperature: 0.7,
     normalizer: (value: unknown) => normalizeChildrenResponse(value, null),
@@ -2777,6 +2809,8 @@ async function generateExpansionTopLevelPlan(aiService: OutlineAiService, payloa
       oldOutline: payload.oldOutline,
       wordControlInstruction: String(payload.wordControlInstruction || ''),
       proposalStructureInstruction: String(payload.proposalStructureInstruction || ''),
+      outlineModeInstruction: String(payload.outlineModeInstruction || ''),
+      outlineMode: String(payload.outlineMode || 'aligned'),
     }),
     temperature: 0.3,
     normalizer: normalizeExpansionTopLevelPlanResponse,
@@ -2836,6 +2870,7 @@ export async function expansionComplementWorkflow(aiService: OutlineAiService, p
     requirements: String(payload.requirements || ''),
     wordControlInstruction: String(payload.wordControlInstruction || ''),
     proposalStructureInstruction: String(payload.proposalStructureInstruction || ''),
+    outlineModeInstruction: String(payload.outlineModeInstruction || ''),
   });
   const progressRange = { start: 32, end: 82 };
   let completedChildren = 0;
@@ -3014,6 +3049,7 @@ export async function enhanceOutlineWithKnowledgeAdditions(aiService: OutlineAiS
     overview: String(payload.overview || ''),
     requirements: String(payload.requirements || ''),
     proposalStructureInstruction: String(payload.proposalStructureInstruction || ''),
+    outlineModeInstruction: String(payload.outlineModeInstruction || ''),
     outline,
   });
   const knowledgeSegments = buildKnowledgeSegments(knowledgeItems, aiService, sharedMessages);

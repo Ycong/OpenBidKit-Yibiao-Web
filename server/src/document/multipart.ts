@@ -7,6 +7,7 @@ import os from 'node:os';
 import fs from 'node:fs/promises';
 import type { FastifyRequest } from 'fastify';
 import { parseDocument, isLibreOfficeMissingError, type ParsedImport } from './parser';
+import { convertPdfToDocx, isMutoolAvailable } from './pdfToDocx';
 
 export interface CollectedImports {
   docs: ParsedImport[];
@@ -26,8 +27,26 @@ export async function collectParsedImports(req: FastifyRequest): Promise<Collect
     try {
       const buffer = await part.toBuffer();
       await fs.writeFile(tmpPath, buffer);
-      const result = await parseDocument(tmpPath);
-      docs.push({ fileName, ...result });
+      let pdfHasTextLayer: boolean | undefined;
+      const result = await parseDocument(
+        tmpPath,
+        ext === '.pdf' ? { onPdfTextLayer: (present) => { pdfHasTextLayer = present; } } : {},
+      );
+      const doc: ParsedImport = { fileName, ...result };
+      if (ext === '.pdf' && pdfHasTextLayer !== undefined) {
+        doc.pdfHasTextLayer = pdfHasTextLayer;
+        // 文字版 PDF 预转 Word 原件（商务模板提取/抽章依赖 docx 原文结构）。
+        if (pdfHasTextLayer && isMutoolAvailable()) {
+          try {
+            const docxPath = path.join(tmpDir, 'converted.docx');
+            await convertPdfToDocx(tmpPath, docxPath);
+            doc.sourceDocxBytes = await fs.readFile(docxPath);
+          } catch (convertError) {
+            doc.sourceDocxError = convertError instanceof Error ? convertError.message : String(convertError);
+          }
+        }
+      }
+      docs.push(doc);
     } catch (error) {
       if (isLibreOfficeMissingError(error)) officeMissing = true;
       errors.push(`${fileName}: ${error instanceof Error ? error.message : String(error)}`);

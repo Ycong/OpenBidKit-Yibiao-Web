@@ -33,6 +33,10 @@ const PDF_GRID_MIN_WIDTH = 40;
 const PDF_GRID_MIN_HEIGHT = 12;
 const PDF_TEXT_DUPLICATE_TOLERANCE = 1;
 const PDF_TEXT_LINE_TOLERANCE = 3;
+// 文字层检测只看前几页是否出现字母/数字/汉字，用于判断扫描件 PDF。
+const PDF_TEXT_LAYER_PAGE_LIMIT = 3;
+const PDF_TEXT_LAYER_CHARACTER = /[\p{L}\p{N}]/u;
+const MUTOOL_CONVERT_TIMEOUT_MS = 180000;
 const OFFICE_CONVERSION_TIMEOUT_MS = 180000;
 const WPS_WORD_PROG_IDS = ['Kwps.Application', 'KWPS.Application', 'wps.Application'];
 const MICROSOFT_WORD_PROG_IDS = ['Word.Application'];
@@ -110,7 +114,7 @@ export async function convertPathToMarkdown(inputPath, options = {}) {
     return convertDocxFile(resolvedPath, includeImages, imageResolver);
   }
   if (format === 'pdf') {
-    return convertPdfFile(resolvedPath, includeImages, imageResolver);
+    return convertPdfFile(resolvedPath, includeImages, imageResolver, options.onPdfTextLayer);
   }
   if (format === 'legacy_word') {
     return convertLegacyWordFile(resolvedPath, includeImages, imageResolver);
@@ -562,12 +566,15 @@ function restoreTables(markdown, placeholders) {
   return restored;
 }
 
-async function convertPdfFile(inputPath, includeImages, imageResolver) {
+async function convertPdfFile(inputPath, includeImages, imageResolver, onPdfTextLayer) {
   const buffer = await readFile(inputPath);
   const parser = new PDFParse({ data: buffer });
 
   try {
     const textResult = await parser.getText({ parseHyperlinks: true });
+    const hasTextLayer = Boolean(onPdfTextLayer) && Array.isArray(textResult?.pages)
+      && textResult.pages.slice(0, PDF_TEXT_LAYER_PAGE_LIMIT).some((page) => PDF_TEXT_LAYER_CHARACTER.test(String(page?.text || '')));
+    if (typeof onPdfTextLayer === 'function') onPdfTextLayer(hasTextLayer);
     const tableResult = await safePdfCall(() => parser.getTable());
     const pdfJsTableResult = await safePdfCall(() => extractPdfJsTables(buffer));
     const imageResult = includeImages ? await safePdfCall(() => parser.getImage()) : null;
@@ -583,6 +590,12 @@ async function convertPdfFile(inputPath, includeImages, imageResolver) {
   } finally {
     await parser.destroy();
   }
+}
+
+/** 使用安装包内的 MuPDF 转换器把招标 PDF 整份转成 Word 原件（供商务模板提取/抽章）。 */
+export async function convertTenderPdfToDocx(command, inputPath, outputPath) {
+  await runProcess(command, ['convert', '-F', 'docx', '-o', outputPath, inputPath], { timeoutMs: MUTOOL_CONVERT_TIMEOUT_MS });
+  await assertGeneratedDocxFile(outputPath, 'MuPDF', inputPath);
 }
 
 async function safePdfCall(callback) {

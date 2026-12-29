@@ -14,6 +14,11 @@ import { createHash } from 'node:crypto';
 import { createWorkspacePaths } from '../document/paths';
 import type { ParsedImport } from '../document/parser';
 import { detectBidSections, type BidSectionDetection } from './bidSectionDetector';
+import {
+  isValidOutlineMode,
+  normalizeOutlineContentModeValue,
+  type OutlineMode,
+} from './outlineModes';
 
 export type { ParsedImport };
 
@@ -164,9 +169,9 @@ const INITIAL_STATE = {
 
 // 招标解析任务规范集（移植自 bidAnalysisTask.cjs 的 tasks 数组，仅取 id/label/required）。
 // 用于 bid_items 的 label 兜底、sort_order、以及 mode↔selectedTaskIds 归一化。
-const BID_ANALYSIS_TASKS: Array<{ id: string; label: string; required: boolean }> = [
+const BID_ANALYSIS_TASKS: Array<{ id: string; label: string; required: boolean; requiredIn?: string[] }> = [
   { id: 'projectOverview', label: '项目概述', required: true },
-  { id: 'techRequirements', label: '技术评分要求', required: true },
+  { id: 'techRequirements', label: '技术评分要求', required: true, requiredIn: ['aligned', 'response-file', 'standalone-technical'] },
   { id: 'projectInfo', label: '项目信息', required: true },
   { id: 'partAInfo', label: '甲方信息', required: true },
   { id: 'deliveryAndServiceRequirements', label: '交货和服务要求', required: true },
@@ -179,14 +184,20 @@ const BID_ANALYSIS_TASKS: Array<{ id: string; label: string; required: boolean }
   { id: 'complianceCheck', label: '符合性检查', required: false },
   { id: 'openBid', label: '开标要求', required: false },
   { id: 'evaluationBid', label: '评标要求', required: false },
-  { id: 'businessScoring', label: '商务评分要求', required: false },
+  { id: 'businessScoring', label: '商务评分要求', required: false, requiredIn: ['response-file', 'standalone-business'] },
   { id: 'discardedBids', label: '无效标与废标项', required: false },
   { id: 'signingProcess', label: '合同授予与签订', required: false },
   { id: 'terminationCondition', label: '合同解除和终止', required: false },
 ];
 
-function getBidAnalysisTasks(mode: 'full' | 'key'): typeof BID_ANALYSIS_TASKS {
-  return mode === 'full' ? BID_ANALYSIS_TASKS : BID_ANALYSIS_TASKS.filter((t) => t.required);
+// 必选项随成册模式变化（桌面 bidAnalysisTask.cjs isRequiredBidAnalysisTask）：
+// 带 requiredIn 的按生成类型决定（技术评分要求/商务评分要求），其余看 required。
+function isRequiredBidAnalysisTask(task: { required: boolean; requiredIn?: string[] }, outlineMode: string): boolean {
+  return task.requiredIn ? task.requiredIn.includes(outlineMode) : task.required;
+}
+
+function getBidAnalysisTasks(mode: 'full' | 'key', outlineMode: string = 'aligned'): typeof BID_ANALYSIS_TASKS {
+  return mode === 'full' ? BID_ANALYSIS_TASKS : BID_ANALYSIS_TASKS.filter((t) => isRequiredBidAnalysisTask(t, outlineMode));
 }
 
 // task 字段名 ↔ task type（technicalPlanStore.cjs:54-62）
@@ -243,16 +254,13 @@ function normalizeBidSectionExtractionStatus(value: unknown): string {
   return normalizeStatus(value, ['idle', 'running', 'success', 'error'], 'idle');
 }
 
-function isValidOutlineMode(value: unknown): boolean {
-  return value === 'aligned';
-}
 
 function isValidOutlineExpansionMode(value: unknown): boolean {
   return value === 'original-only' || value === 'ai-complement';
 }
 
-function normalizeOutlineContentMode(value: unknown): 'ai-generate' | 'template-fill' | 'point-to-point' | 'other' {
-  return value === 'template-fill' || value === 'point-to-point' || value === 'other' ? value : 'ai-generate';
+function normalizeOutlineContentMode(value: unknown): ReturnType<typeof normalizeOutlineContentModeValue> {
+  return normalizeOutlineContentModeValue(value);
 }
 
 function normalizeOutlineAttribute(value: unknown): 'general' | 'business' | 'qualification' | 'technical' | 'other' {
@@ -302,9 +310,9 @@ function normalizeBidAnalysisTaskIds(taskIds: unknown): string[] {
   return BID_ANALYSIS_TASKS.filter((t) => requestedIds.has(t.id)).map((t) => t.id);
 }
 
-function normalizeBidAnalysisConfig(mode: unknown, selectedTaskIds: unknown): { mode: string; selectedTaskIds: string[] } {
+function normalizeBidAnalysisConfig(mode: unknown, selectedTaskIds: unknown, outlineMode: string = 'aligned'): { mode: string; selectedTaskIds: string[] } {
   const allTaskIds = BID_ANALYSIS_TASKS.map((t) => t.id);
-  const requiredTaskIds = getBidAnalysisTasks('key').map((t) => t.id);
+  const requiredTaskIds = getBidAnalysisTasks('key', outlineMode).map((t) => t.id);
   const requiredSet = new Set(requiredTaskIds);
   const selectedSet = new Set([...requiredTaskIds, ...normalizeBidAnalysisTaskIds(selectedTaskIds)]);
   const selectedIds = allTaskIds.filter((id) => selectedSet.has(id));
@@ -316,8 +324,8 @@ function normalizeBidAnalysisConfig(mode: unknown, selectedTaskIds: unknown): { 
   return { mode: 'key', selectedTaskIds: requiredTaskIds };
 }
 
-function getBidAnalysisTaskIdsForConfig(mode: unknown, selectedTaskIds: unknown): string[] {
-  return normalizeBidAnalysisConfig(mode, selectedTaskIds).selectedTaskIds;
+function getBidAnalysisTaskIdsForConfig(mode: unknown, selectedTaskIds: unknown, outlineMode: string = 'aligned'): string[] {
+  return normalizeBidAnalysisConfig(mode, selectedTaskIds, outlineMode).selectedTaskIds;
 }
 
 function getBidItemSortOrder(itemId: string): number {
@@ -753,6 +761,9 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
           markdownChars: Number(file?.markdownChars || 0),
           contentHash: String(file?.contentHash || ''),
           parserLabel: file?.parserLabel ? String(file.parserLabel) : undefined,
+          pdfHasTextLayer: typeof file?.pdfHasTextLayer === 'boolean' ? file.pdfHasTextLayer : undefined,
+          sourceDocxPath: file?.sourceDocxPath ? String(file.sourceDocxPath) : undefined,
+          sourceDocxError: file?.sourceDocxError ? String(file.sourceDocxError) : undefined,
           importedAt: file?.importedAt ? String(file.importedAt) : undefined,
           updatedAt: file?.updatedAt ? String(file.updatedAt) : meta.updatedAt,
         }))
@@ -778,8 +789,9 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
   // ---- 完整状态装配（technicalPlanStore.cjs:1386-1457，跳过 markdown FS 读取） ----
   async function loadTechnicalPlan(projectId: number): Promise<TechnicalPlanState> {
     const meta = await ensureMetaRow(projectId);
+    const outlineMode: OutlineMode = isValidOutlineMode(meta.outlineMode) ? meta.outlineMode : 'aligned';
     const bidAnalysisMode = isValidBidMode(meta.bidAnalysisMode) ? meta.bidAnalysisMode : 'key';
-    const bidAnalysisSelectedTaskIds = getBidAnalysisTaskIdsForConfig(bidAnalysisMode, readJson(meta.bidAnalysisSelectedTaskIdsJson, []));
+    const bidAnalysisSelectedTaskIds = getBidAnalysisTaskIdsForConfig(bidAnalysisMode, readJson(meta.bidAnalysisSelectedTaskIdsJson, []), outlineMode);
     const bidAnalysisTasks = await loadBidItems(projectId);
     const outlineData = await loadOutlineData(projectId, meta);
     const tasks = await loadTasks(projectId);
@@ -833,7 +845,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
         ? normalizeBidSectionExtractionStatus(bidSectionExtractionTask.status)
         : normalizeBidSectionExtractionStatus(meta.bidSectionExtractionStatus),
       bidSectionExtractionError: bidSectionExtractionTask?.error || meta.bidSectionExtractionError || undefined,
-      outlineMode: isValidOutlineMode(meta.outlineMode) ? meta.outlineMode : 'aligned',
+      outlineMode,
       outlineExpansionMode: isValidOutlineExpansionMode(meta.outlineExpansionMode) ? meta.outlineExpansionMode : 'ai-complement',
       mirrorProcurementEnabled: meta.mirrorProcurementEnabled !== false,
       outlineWordControlOptions: readJson<Record<string, unknown> | undefined>(meta.outlineWordControlOptionsJson, undefined),
@@ -1381,9 +1393,9 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     payload: { mode?: unknown; selectedTaskIds?: unknown; bidSectionMode?: unknown } | undefined,
   ): Promise<TechnicalPlanState> {
     const { mode, selectedTaskIds, bidSectionMode } = payload || {};
-    const config = normalizeBidAnalysisConfig(mode, selectedTaskIds);
-    const nextSectionMode = bidSectionMode === undefined ? null : normalizeBidSectionMode(bidSectionMode);
     const meta = await ensureMetaRow(projectId);
+    const config = normalizeBidAnalysisConfig(mode, selectedTaskIds, isValidOutlineMode(meta.outlineMode) ? meta.outlineMode : 'aligned');
+    const nextSectionMode = bidSectionMode === undefined ? null : normalizeBidSectionMode(bidSectionMode);
     const shouldChangeSectionMode = nextSectionMode && nextSectionMode !== normalizeBidSectionMode(meta.bidSectionMode);
     if (!shouldChangeSectionMode) {
       return updateTechnicalPlan(projectId, {
@@ -1414,11 +1426,12 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
 
   async function saveOutlineConfig(
     projectId: number,
-    payload: { referenceKnowledgeDocumentIds?: unknown; outlineExpansionMode?: unknown; mirrorProcurementEnabled?: unknown; outlineWordControlOptions?: unknown } | undefined,
+    payload: { referenceKnowledgeDocumentIds?: unknown; outlineMode?: unknown; outlineExpansionMode?: unknown; mirrorProcurementEnabled?: unknown; outlineWordControlOptions?: unknown } | undefined,
   ): Promise<TechnicalPlanState> {
-    const { referenceKnowledgeDocumentIds, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions } = payload || {};
+    const { referenceKnowledgeDocumentIds, outlineMode, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions } = payload || {};
     return updateTechnicalPlan(projectId, {
-      outlineMode: 'aligned',
+      // 未传或非法时不覆盖已有成册模式（兼容旧客户端）。
+      ...(isValidOutlineMode(outlineMode) ? { outlineMode } : {}),
       outlineExpansionMode: isValidOutlineExpansionMode(outlineExpansionMode) ? outlineExpansionMode : 'ai-complement',
       mirrorProcurementEnabled: mirrorProcurementEnabled !== false,
       outlineWordControlOptions: normalizeOutlineWordControlOptions(outlineWordControlOptions),
@@ -1670,15 +1683,35 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     const fileName = docs.length > 1 ? `${docs.length} 份招标文件` : docs[0].fileName || '未命名文件';
     const parserLabel = docs.length > 1 ? null : docs[0].parserLabel || null;
 
-    // 清空旧的分源文件目录，写每份独立 markdown（对齐 clearTenderSourceFiles + writeTenderSourceMarkdown）。
+    // 清空旧的分源文件目录与 Word 原件目录，写每份独立 markdown（对齐 clearTenderSourceFiles + writeTenderSourceMarkdown）。
     await fs.rm(paths.technicalPlanTenderFilesDir, { recursive: true, force: true }).catch(() => undefined);
+    await fs.rm(paths.technicalPlanTenderOriginalsDir, { recursive: true, force: true }).catch(() => undefined);
     const tenderFilesJson: Array<Record<string, unknown>> = [];
+    const importNotes: string[] = [];
     for (let index = 0; index < docs.length; index++) {
       const doc = docs[index];
       const markdown = String(doc.markdown || '').trim();
       const id = createTenderSourceId(doc.fileName, markdown, index);
       const relPath = path.join('technical-plan', 'tender-files', `${id}-${safeFileNamePart(doc.fileName)}.md`).replace(/\\/g, '/');
       await writeMarkdownFile(paths.resolve(relPath), markdown, id);
+      // 文字版 PDF 预转的 Word 原件落盘（对齐桌面 persistTenderSourceDocx → tender-originals/<sourceId>.docx）。
+      let sourceDocxPath: string | undefined;
+      let sourceDocxError: string | undefined = doc.sourceDocxError;
+      if (doc.sourceDocxBytes?.length) {
+        const docxRel = path.join('technical-plan', 'tender-originals', `${id}.docx`).replace(/\\/g, '/');
+        try {
+          await fs.mkdir(path.dirname(paths.resolve(docxRel)), { recursive: true });
+          await fs.writeFile(paths.resolve(docxRel), doc.sourceDocxBytes);
+          sourceDocxPath = docxRel;
+        } catch (error) {
+          sourceDocxError = error instanceof Error ? error.message : String(error);
+        }
+      }
+      if (doc.pdfHasTextLayer === false) {
+        importNotes.push(`《${doc.fileName || '招标文件'}》未检测到有效文字层，无法提取商务模板，请上传 Word 原件或文字版 PDF`);
+      } else if (sourceDocxError) {
+        importNotes.push(`《${doc.fileName || '招标文件'}》PDF 转 Word 失败，商务模板提取不可用：${sourceDocxError}`);
+      }
       tenderFilesJson.push({
         id,
         fileName: doc.fileName || '招标文件',
@@ -1686,6 +1719,9 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
         markdownChars: markdown.length,
         contentHash: doc.hash || shortHash(markdown),
         parserLabel: doc.parserLabel || undefined,
+        ...(doc.pdfHasTextLayer !== undefined ? { pdfHasTextLayer: doc.pdfHasTextLayer } : {}),
+        ...(sourceDocxPath ? { sourceDocxPath } : {}),
+        ...(sourceDocxError ? { sourceDocxError } : {}),
         importedAt: now(),
         updatedAt: now(),
       });
@@ -1717,7 +1753,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     });
     return {
       success: true,
-      message: '招标文件已导入',
+      message: importNotes.length ? `招标文件已导入，${importNotes.join('，')}` : '招标文件已导入',
       state: await loadTechnicalPlan(projectId),
       markdown: combinedMarkdown,
     };
@@ -1761,8 +1797,17 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     };
   }
 
+  /** 招标原件 Word 相对工作区路径清单（供商务模板提取/抽章使用）。 */
+  async function listTenderSourceDocxRelativePaths(projectId: number): Promise<string[]> {
+    const meta = await ensureMetaRow(projectId);
+    return loadTenderSourceFiles(meta)
+      .map((file) => String(file.sourceDocxPath || '').trim())
+      .filter(Boolean);
+  }
+
   return {
     loadTechnicalPlan,
+    listTenderSourceDocxRelativePaths,
     updateTechnicalPlan,
     updateStep,
     setWorkflowKind,

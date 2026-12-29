@@ -48,6 +48,12 @@ export interface ParseDocumentResult {
 // 多文件导入场景下带原始文件名的解析结果（multipart 收集层产出，各域 import 方法消费）。
 export interface ParsedImport extends ParseDocumentResult {
   fileName: string;
+  /** 招标 PDF 是否检测到有效文字层（非 PDF 不设置）。 */
+  pdfHasTextLayer?: boolean;
+  /** 招标 PDF 用 mutool 转出的 Word 原件字节（仅文字版 PDF 且转换成功）。 */
+  sourceDocxBytes?: Buffer;
+  /** 招标 PDF 转 Word 失败原因（不阻断导入，供前端提示）。 */
+  sourceDocxError?: string;
 }
 
 async function computeHashAndChars(markdown: string): Promise<{ hash: string; chars: number }> {
@@ -57,7 +63,12 @@ async function computeHashAndChars(markdown: string): Promise<{ hash: string; ch
   return { hash, chars };
 }
 
-export async function parseDocument(filePath: string): Promise<ParseDocumentResult> {
+export interface ParseDocumentOptions {
+  /** PDF 解析时回调前几页是否存在有效文字层（扫描件为 false）。 */
+  onPdfTextLayer?: (hasTextLayer: boolean) => void;
+}
+
+export async function parseDocument(filePath: string, options: ParseDocumentOptions = {}): Promise<ParseDocumentResult> {
   const ext = path.extname(filePath).toLowerCase();
   if (!LOCAL_SUPPORTED_SET.has(ext)) {
     const err = new Error(`本地解析不支持该文件格式（${ext || '无扩展名'}），支持：${LOCAL_SUPPORTED_EXTENSIONS.join(' ')}`);
@@ -72,7 +83,11 @@ export async function parseDocument(filePath: string): Promise<ParseDocumentResu
       markdown = await fs.readFile(filePath, 'utf-8');
     } else {
       const { convertPathToMarkdown } = await import('./doc2markdown/convert.mjs');
-      markdown = await convertPathToMarkdown(filePath, { includeImages: false, imageResolver: null });
+      markdown = await convertPathToMarkdown(filePath, {
+        includeImages: false,
+        imageResolver: null,
+        ...(options.onPdfTextLayer ? { onPdfTextLayer: options.onPdfTextLayer } : {}),
+      });
     }
     markdown = stripMarkdownImages(markdown);
     const { hash, chars } = await computeHashAndChars(markdown);

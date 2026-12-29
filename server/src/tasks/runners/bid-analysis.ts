@@ -76,7 +76,9 @@ export const runBidAnalysisTask: TaskRunner = async (ctx) => {
   // 提示词来源切换为 DB（runnerKey=bid-analysis），兜底硬编码常量。管线不变。
   const { systemPrompt, tasks: catalog } = await loadBidAnalysisCatalog(ctx.prisma);
 
-  const config = normalizeBidAnalysisConfig(payload.mode, payload.selected_task_ids || payload.selectedTaskIds, catalog);
+  const storedPlanForHint = (await workspaceStore.loadTechnicalPlan()) || {};
+  const outlineMode = typeof storedPlanForHint.outlineMode === 'string' ? storedPlanForHint.outlineMode : 'aligned';
+  const config = normalizeBidAnalysisConfig(payload.mode, payload.selected_task_ids || payload.selectedTaskIds, catalog, outlineMode);
   const mode = config.mode;
   const selectedTaskIdSet = new Set(config.taskIds);
   const selectedTasks = catalog.filter((task) => selectedTaskIdSet.has(task.id));
@@ -86,7 +88,6 @@ export const runBidAnalysisTask: TaskRunner = async (ctx) => {
     throw new Error('请先上传招标文件，再开始解析');
   }
 
-  const storedPlanForHint = (await workspaceStore.loadTechnicalPlan()) || {};
   if (storedPlanForHint.bidSectionMode === 'multiple') {
     if (
       storedPlanForHint.bidSectionExtractionStatus !== 'success'

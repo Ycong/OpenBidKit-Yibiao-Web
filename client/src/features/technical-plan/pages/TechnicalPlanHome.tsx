@@ -1108,6 +1108,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
           workflowKind={workflowKind}
           projectOverview={state.projectOverview}
           techRequirements={state.techRequirements}
+          outlineMode={state.outlineMode || 'aligned'}
           outlineExpansionMode={state.outlineExpansionMode || 'ai-complement'}
           mirrorProcurementEnabled={state.mirrorProcurementEnabled !== false}
           outlineWordControlOptions={state.outlineWordControlOptions}
@@ -1115,9 +1116,9 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
           outlineData={state.outlineData}
           task={state.outlineGenerationTask}
           contentTaskStatus={state.contentGenerationTask?.status}
-          onOutlineConfigChange={({ referenceKnowledgeDocumentIds, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions }) => {
-            setState((prev) => ({ ...prev, outlineMode: 'aligned', outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions, referenceKnowledgeDocumentIds }));
-            window.yibiao?.technicalPlan.saveOutlineConfig({ referenceKnowledgeDocumentIds, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions }).then((saved) => {
+          onOutlineConfigChange={({ referenceKnowledgeDocumentIds, outlineMode, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions }) => {
+            setState((prev) => ({ ...prev, outlineMode, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions, referenceKnowledgeDocumentIds }));
+            window.yibiao?.technicalPlan.saveOutlineConfig({ referenceKnowledgeDocumentIds, outlineMode, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions }).then((saved) => {
               setState((prev) => ({ ...prev, ...saved }));
             }).catch((error) => {
               showToast(error instanceof Error ? error.message : '保存目录配置失败', 'error');

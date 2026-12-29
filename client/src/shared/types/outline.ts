@@ -10,14 +10,32 @@ export interface OutlineItem {
   contentModeNote?: string;
   isMirror?: boolean;
   mirrorSourceText?: string;
+  /** 招标原件块范围（response-file / standalone-business 格式目录抽取时保留，供商务模板抽章）。 */
+  source?: { start: number; end: number; source?: string };
+  post_award?: boolean;
   children?: OutlineItem[];
   content?: string;
 }
 
-export type OutlineMode = 'aligned';
+export type OutlineMode = 'aligned' | 'response-file' | 'standalone-technical' | 'standalone-business';
 export type OutlineExpansionMode = 'original-only' | 'ai-complement';
 export type OutlineRootAttribute = 'general' | 'business' | 'qualification' | 'technical' | 'other';
-export type OutlineContentMode = 'ai-generate' | 'template-fill' | 'point-to-point' | 'other';
+export type OutlineContentMode =
+  | 'ai-generate'
+  | 'template-fill'
+  | 'bid-letter'
+  | 'policy-declaration'
+  | 'product-config-list'
+  | 'priced-boq'
+  | 'bid-opening-summary'
+  | 'itemized-pricing'
+  | 'energy-eco-list'
+  | 'engineering-appendix'
+  | 'rule-page'
+  | 'directory-generate'
+  | 'manual-fill'
+  | 'point-to-point'
+  | 'other';
 
 export interface OutlineWordControlOptions {
   minWordsWan: number;

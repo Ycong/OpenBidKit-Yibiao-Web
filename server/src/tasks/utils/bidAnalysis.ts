@@ -22,6 +22,8 @@ export interface BidAnalysisTaskSpec {
   id: string;
   label: string;
   required: boolean;
+  /** 按成册模式决定是否必选（桌面 bidAnalysisTask.cjs requiredIn）；存在时优先于 required。 */
+  requiredIn?: string[];
   output: 'markdown' | 'json';
   description: string;
   prompt: () => string;
@@ -110,7 +112,7 @@ export const bidAnalysisTasks: BidAnalysisTaskSpec[] = [
 工作要求：保持信息全面准确，尽量使用招标文件中的内容；只关注与项目实施有关的内容，不提取商务信息；直接返回整理好的项目概述。`,
   },
   {
-    id: 'techRequirements', label: '技术评分要求', required: true, output: 'markdown', description: '提取技术评分项、权重分值、评分标准和招标文件中的位置。',
+    id: 'techRequirements', label: '技术评分要求', required: true, requiredIn: ['aligned', 'response-file', 'standalone-technical'], output: 'markdown', description: '提取技术评分项、权重分值、评分标准和招标文件中的位置。',
     prompt: () => `任务：提取技术评分信息，并按语义区分“技术评分项”和“技术评分要求”。
 
 重点识别“技术评分”“评标方法”“评分标准”“技术参数”“技术要求”“技术方案”“技术部分”“评审要素”相关章节，不要提取商务、价格、资质等无关条目。
@@ -179,14 +181,19 @@ export const bidAnalysisTasks: BidAnalysisTaskSpec[] = [
   { id: 'complianceCheck', label: '符合性检查', required: false, output: 'markdown', description: '文件完整性、有效性、规范和偏差处理要求。', prompt: () => '任务：总结招标文件中关于符合性检查的信息，包括文件完整性、文件有效性、文件规范、偏差处理等。整理成 Markdown，不要使用表格。仅输出整理结果。' },
   { id: 'openBid', label: '开标要求', required: false, output: 'json', description: '开标时间地点、参与要求、无效标和流程。', prompt: () => jsonTask('提取开标信息', '提取时间地点、参与要求、无效标认定、异议处理、开标流程。', `{"time_place":"时间地点","part_req":"参与要求","invalid_bid":"无效标认定","objection":"异议处理","bid_process":"开标流程"}`) },
   { id: 'evaluationBid', label: '评标要求', required: false, output: 'json', description: '评标委员会、评分构成、方法和原则。', prompt: () => jsonTask('提取评标信息', '提取评标委员会组成、职责、评分构成、评标方法类型、评标原则和方法细节、其他评标相关说明。', `{"committee":"评标委员会组成","duties":"评标委员会职责","scoring":"评分构成","method":"评标方法类型","principles":"评标原则和方法细节","others":"其他和评标相关的说明"}`) },
-  { id: 'businessScoring', label: '商务评分要求', required: false, output: 'markdown', description: '商务评分因素，为商务方案准备。', prompt: () => '任务：提取招标文件中的商务评分因素，为编写投标文件中的商务方案做准备。整理成 Markdown，不要使用表格。仅输出整理结果。' },
+  { id: 'businessScoring', label: '商务评分要求', required: false, requiredIn: ['response-file', 'standalone-business'], output: 'markdown', description: '商务评分因素，为商务方案准备。', prompt: () => '任务：提取招标文件中的商务评分因素，为编写投标文件中的商务方案做准备。整理成 Markdown，不要使用表格。仅输出整理结果。' },
   { id: 'discardedBids', label: '无效标与废标项', required: false, output: 'markdown', description: '投标无效、废标相关风险项。', prompt: buildInvalidBidAndRejectionItemsPrompt },
   { id: 'signingProcess', label: '合同授予与签订', required: false, output: 'json', description: '中标公示、合同签订、履约保证金和合同文本。', prompt: () => jsonTask('提取合同授予和签订流程', '提取中标公示、合同签订、履约保证金、合同文本等信息。', `{"bid_notice":"中标公示","contract_sign":"合同签订","performance_bond":"履约保证金","contract_text":"合同文本"}`) },
   { id: 'terminationCondition', label: '合同解除和终止', required: false, output: 'json', description: '违约解除、不可抗力、合同终止和争议解决。', prompt: () => jsonTask('提取合同解除和终止条件', '提取违约解除、不可抗力、合同终止、争议解决等信息。', `{"breach_termination":"违约解除","force_majeure":"不可抗力","contract_termination":"合同终止","dispute_resolution":"争议解决"}`) },
 ];
 
-export function getBidAnalysisTasks(mode: 'full' | 'key', tasks: BidAnalysisTaskSpec[] = bidAnalysisTasks): BidAnalysisTaskSpec[] {
-  return mode === 'full' ? tasks : tasks.filter((task) => task.required);
+// 必选项随成册模式变化（桌面 isRequiredBidAnalysisTask）：带 requiredIn 的按模式判断，其余看 required。
+export function isRequiredBidAnalysisTask(task: Pick<BidAnalysisTaskSpec, 'required' | 'requiredIn'>, outlineMode: string = 'aligned'): boolean {
+  return Array.isArray(task.requiredIn) ? task.requiredIn.includes(outlineMode) : task.required;
+}
+
+export function getBidAnalysisTasks(mode: 'full' | 'key', tasks: BidAnalysisTaskSpec[] = bidAnalysisTasks, outlineMode: string = 'aligned'): BidAnalysisTaskSpec[] {
+  return mode === 'full' ? tasks : tasks.filter((task) => isRequiredBidAnalysisTask(task, outlineMode));
 }
 
 export function getBidAnalysisTaskById(taskId: string, tasks: BidAnalysisTaskSpec[] = bidAnalysisTasks): BidAnalysisTaskSpec | undefined {
@@ -212,8 +219,8 @@ function normalizeBidAnalysisTaskIds(taskIds: unknown, tasks: BidAnalysisTaskSpe
 }
 
 // 对齐桌面 normalizeBidAnalysisConfig（cjs:166-181）：必填恒在；按 mode/选择决定 full/custom/key。
-export function normalizeBidAnalysisConfig(mode: unknown, selectedTaskIds: unknown, tasks: BidAnalysisTaskSpec[] = bidAnalysisTasks): { mode: 'full' | 'custom' | 'key'; taskIds: string[] } {
-  const requiredTaskIds = getBidAnalysisTasks('key', tasks).map((task) => task.id);
+export function normalizeBidAnalysisConfig(mode: unknown, selectedTaskIds: unknown, tasks: BidAnalysisTaskSpec[] = bidAnalysisTasks, outlineMode: string = 'aligned'): { mode: 'full' | 'custom' | 'key'; taskIds: string[] } {
+  const requiredTaskIds = getBidAnalysisTasks('key', tasks, outlineMode).map((task) => task.id);
   const requiredSet = new Set(requiredTaskIds);
   const selectedSet = new Set([...requiredTaskIds, ...normalizeBidAnalysisTaskIds(selectedTaskIds, tasks)]);
   const selectedIds = tasks.filter((task) => selectedSet.has(task.id)).map((task) => task.id);

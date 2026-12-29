@@ -45,6 +45,13 @@ import {
 } from '../utils/technicalProposalStructure';
 import { buildProposalStructureCoverage } from '../utils/proposalStructureCoverage';
 import { buildScopedTenderMarkdown } from '../../technical-plan/selectedSectionMarkdown';
+import {
+  buildOutlineModeInstruction,
+  filterOutlineByMode,
+  normalizeOutlineMode,
+  type OutlineMode,
+} from '../../technical-plan/outlineModes';
+import { runFormatOutlineWorkflow } from '../utils/formatOutlineGeneration';
 
 interface TechnicalPlanWorkspaceStore {
   loadTechnicalPlan(): Promise<Record<string, unknown>>;
@@ -210,9 +217,14 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
 
   const referenceKnowledgeDocumentIds = normalizeReferenceDocumentIds(payload);
   const storedPlan = (await workspaceStore.loadTechnicalPlan()) || {};
+  const payloadRecord = (payload || {}) as Record<string, unknown>;
+  const outlineMode: OutlineMode = normalizeOutlineMode(
+    payloadRecord.outline_mode ?? payloadRecord.outlineMode ?? storedPlan.outlineMode,
+    'aligned',
+  );
   const overview = String(storedPlan.projectOverview || '');
   const requirements = String(storedPlan.techRequirements || '');
-  const missingRequiredBidAnalysisLabels = getMissingRequiredBidAnalysisLabels(storedPlan);
+  const missingRequiredBidAnalysisLabels = getMissingRequiredBidAnalysisLabels(storedPlan, outlineMode);
   if (missingRequiredBidAnalysisLabels.length) {
     throw new Error(`请先完成关键招标文件解析项：${missingRequiredBidAnalysisLabels.join('、')}`);
   }
@@ -253,6 +265,9 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
     project_id: ctx.projectId,
     overview,
     requirements,
+    outlineMode,
+    outline_mode: outlineMode,
+    outlineModeInstruction: buildOutlineModeInstruction(outlineMode),
     outlineExpansionMode,
     mirrorProcurement,
     outlineWordControlOptions,
@@ -264,12 +279,40 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
   };
 
   await persistOutline(workspaceStore, updateTask, { status: 'running', progress: 5, logs }, {
-    outlineMode: 'aligned',
+    outlineMode,
     outlineExpansionMode,
     mirrorProcurement,
     outlineWordControlOptions,
     referenceKnowledgeDocumentIds,
   });
+
+  // 完整投标文件 / 商务标独立成册：按招标文件格式章节（或响应文件要求）提取目录，再按成册模式裁剪。
+  if (outlineMode === 'response-file' || outlineMode === 'standalone-business') {
+    const bidAnalysisTasks = (storedPlan.bidAnalysisTasks as Record<string, { content?: string }>) || {};
+    const formatResult = await runFormatOutlineWorkflow(aiService, {
+      outlineMode,
+      tenderMarkdown: tenderMarkdownForOutline,
+      overview,
+      techRequirements: requirements,
+      responseFileRequirements: String(bidAnalysisTasks.responseFileRequirements?.content || ''),
+      businessScoring: String(bidAnalysisTasks.businessScoring?.content || ''),
+      projectName: String((storedPlan.outlineData as { project_name?: string } | null)?.project_name || ''),
+    }, log);
+    const filtered = filterOutlineByMode((formatResult.outline.outline || []) as Array<Record<string, unknown>>, outlineMode);
+    if (!filtered.length) {
+      throw new Error('按当前成册模式裁剪后目录为空，请检查招标文件格式章节或切换成册模式。');
+    }
+    await log(`按成册模式「${outlineMode}」裁剪后保留 ${filtered.length} 个一级目录。`, 85);
+    await persistOutline(workspaceStore, updateTask, { status: 'success', progress: 100, logs: [...logs, '目录生成完成。'] }, {
+      outlineData: { outline: filtered, project_overview: overview },
+      outlineWordControlSnapshot: buildOutlineWordControlSnapshot(outlineWordControlOptions, formatResult.outline),
+      contentGenerationTask: undefined,
+      contentGenerationSections: {},
+      contentGenerationPlans: {},
+      contentGenerationRuntime: undefined,
+    });
+    return;
+  }
 
   let oldOutline: OutlinePayload | null = null;
   if (isExpansionWorkflow) {
@@ -308,8 +351,11 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
   if (isExpansionWorkflow) {
     if (outlineExpansionMode === 'original-only') {
       await log('已选择仅使用原方案目录，跳过AI补充和知识库补目录。', 96);
+      const originalOnlyOutline = outlineMode === 'aligned'
+        ? oldOutline as OutlinePayload
+        : { ...(oldOutline as OutlinePayload), outline: filterOutlineByMode(((oldOutline as OutlinePayload)?.outline || []) as Array<Record<string, unknown>>, outlineMode) as unknown as OutlinePayload['outline'] };
       await persistOutline(workspaceStore, updateTask, { status: 'success', progress: 100, logs: [...logs, '目录生成完成。'] }, {
-        outlineData: { ...(oldOutline as OutlinePayload), project_overview: overview },
+        outlineData: { ...originalOnlyOutline, project_overview: overview },
         outlineWordControlSnapshot: buildOutlineWordControlSnapshot(outlineWordControlOptions, oldOutline as OutlinePayload),
         contentGenerationTask: undefined,
         contentGenerationSections: {},
@@ -378,6 +424,12 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
       `响应方案覆盖矩阵生成完成：${proposalStructureCoverage.covered_total}/${proposalStructureCoverage.total} 项覆盖，${proposalStructureCoverage.repaired} 项由最终审核修复，${proposalStructureCoverage.missing} 项缺失。`,
       currentProgress,
     );
+  }
+  if (outlineMode !== 'aligned') {
+    const beforeCount = outline.outline?.length || 0;
+    const filtered = filterOutlineByMode((outline.outline || []) as Array<Record<string, unknown>>, outlineMode);
+    outline = { ...outline, outline: filtered as unknown as OutlinePayload['outline'] };
+    await log(`按成册模式「${outlineMode}」裁剪目录：一级目录 ${beforeCount} → ${filtered.length}。`, currentProgress);
   }
   const finalTaskPartial: Record<string, unknown> = { status: 'success', progress: 100, logs: [...logs, '目录生成完成。'] };
   if (proposalStructureCoverage) {

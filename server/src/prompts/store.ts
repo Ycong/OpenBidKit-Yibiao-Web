@@ -131,6 +131,13 @@ export async function loadBidAnalysisCatalog(
     for (const builtin of BUILTIN_BID_ANALYSIS_TASKS) {
       if (!byKey.has(builtin.id)) tasks.push(builtin);
     }
+    // DB 行不存 requiredIn：按内置定义补回（成册模式必选项，如技术评分要求/商务评分要求）。
+    const requiredInById = new Map(BUILTIN_BID_ANALYSIS_TASKS
+      .filter((task) => Array.isArray(task.requiredIn))
+      .map((task) => [task.id, task.requiredIn as string[]]));
+    for (const task of tasks) {
+      if (!task.requiredIn && requiredInById.has(task.id)) task.requiredIn = requiredInById.get(task.id);
+    }
     // 维持稳定顺序：以 BUILTIN 顺序为基线，自定义项追加其后。
     const orderIndex = new Map(BUILTIN_BID_ANALYSIS_TASKS.map((t, i) => [t.id, i]));
     tasks.sort((a, b) => {
