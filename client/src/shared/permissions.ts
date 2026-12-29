@@ -36,6 +36,7 @@ const SECTION_TO_MODULE: Partial<Record<SectionId, SectionId>> = {
   'export-format': 'template-settings',
   // 知识库
   'document-knowledge-base': 'knowledge-base',
+  'credential-library': 'knowledge-base',
   'tool-asset-library': 'knowledge-base',
   'company-qualification-library': 'knowledge-base',
   'personnel-qualification-library': 'knowledge-base',

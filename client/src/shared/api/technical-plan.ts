@@ -219,7 +219,7 @@ export interface BidTemplateAttachment {
 /** 资信库中可供商务模板附件选择的图片。 */
 export interface BidTemplateAssetImage {
   id: string;
-  library: 'company' | 'personnel';
+  library: string;
   libraryLabel: string;
   group: string;
   label: string;

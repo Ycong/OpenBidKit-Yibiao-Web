@@ -8,6 +8,7 @@ export type SectionId =
   | 'response-deviation-table'
   | 'knowledge-base'
   | 'document-knowledge-base'
+  | 'credential-library'
   | 'tool-asset-library'
   | 'company-qualification-library'
   | 'personnel-qualification-library'

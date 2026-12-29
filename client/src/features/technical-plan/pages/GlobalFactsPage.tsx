@@ -11,6 +11,14 @@ import {
   shouldPromptSubjectIdentityConfirmation,
   type SubjectAliasCandidate,
 } from '../utils/subjectIdentity';
+import { fetchCredentialFacts, useCredentialFacts } from '../../credential-library/api/credentialLibrary';
+
+const CREDENTIAL_SECTION_LABELS: Record<string, string> = {
+  基本信息: '企业基本信息',
+  资质: '企业资质证书',
+  员工: '员工档案',
+  业绩: '项目业绩',
+};
 
 interface GlobalFactsPageProps {
   outlineData: OutlineData | null;
@@ -79,6 +87,20 @@ function GlobalFactsPage({
   const [identitySaving, setIdentitySaving] = useState(false);
   const [bidderNameDraft, setBidderNameDraft] = useState(bidderName || '');
   const [buyerNameDraft, setBuyerNameDraft] = useState(bidAnalysisBuyerName || '');
+  const { data: credentialFactsData } = useCredentialFacts();
+  const credentialAvailableSections = useMemo(
+    () => credentialFactsData?.allSections || [],
+    [credentialFactsData?.allSections],
+  );
+  // null 表示用户尚未调整：默认引用资信库中全部有内容的类别（对齐桌面自动带入）。
+  const [credentialSections, setCredentialSections] = useState<string[] | null>(null);
+  const effectiveCredentialSections = useMemo(
+    () => (credentialSections === null
+      ? credentialAvailableSections
+      : credentialSections.filter((section) => credentialAvailableSections.includes(section))),
+    [credentialAvailableSections, credentialSections],
+  );
+  const [insertingCredentials, setInsertingCredentials] = useState(false);
   const hasOutline = Boolean(outlineData?.outline?.length);
   const running = starting || task?.status === 'running';
   const taskFailed = task?.status === 'error';
@@ -99,6 +121,39 @@ function GlobalFactsPage({
     ...subjectIdentity.buyer.aliases,
   ].filter((item) => item.evidence || item.confidence !== 'default' || item.needsReview), [subjectIdentity]);
 
+  const toggleCredentialSection = (section: string, checked: boolean) => {
+    const next = new Set(effectiveCredentialSections);
+    if (checked) next.add(section);
+    else next.delete(section);
+    setCredentialSections(Array.from(next));
+  };
+
+  const insertCredentialFacts = async () => {
+    if (!activeGroup) {
+      showToast('请先选择或新增一个事实大项，再插入资信库事实', 'info');
+      return;
+    }
+    if (!effectiveCredentialSections.length) {
+      showToast('请至少勾选一个资信库类别', 'info');
+      return;
+    }
+    if (insertingCredentials) return;
+    setInsertingCredentials(true);
+    try {
+      const material = await fetchCredentialFacts(effectiveCredentialSections);
+      if (!material.markdown.trim()) {
+        showToast('所选资信库类别没有可引用的事实', 'info');
+        return;
+      }
+      setDraftContent((prev) => `${prev.trimEnd()}${prev.trim() ? '\n\n' : ''}${material.markdown}`.trim());
+      showToast('已插入到当前大项，请保存后生效；插入不会覆盖已有内容', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '读取资信库事实失败', 'error');
+    } finally {
+      setInsertingCredentials(false);
+    }
+  };
+
   const startGeneration = useCallback(async () => {
     if (!hasOutline) {
       showToast('请先生成目录，再进行全局事实设定', 'info');
@@ -107,16 +162,19 @@ function GlobalFactsPage({
 
     try {
       setStarting(true);
-      const startedTask = await window.yibiao?.tasks.startGlobalFactsGeneration({});
+      const payload = credentialFactsData
+        ? { credential_sections: effectiveCredentialSections }
+        : {};
+      const startedTask = (await window.yibiao?.tasks.startGlobalFactsGeneration(payload)) as BackgroundTaskState | undefined;
       if (!startedTask?.task_id) throw new Error('任务启动响应缺少任务编号');
-      onTaskStarted(startedTask as BackgroundTaskState);
+      onTaskStarted(startedTask);
       showToast(startedTask.reused ? '任务正在运行，已恢复显示当前进度' : '全局事实设定任务已启动', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '启动全局事实设定失败', 'error');
     } finally {
       setStarting(false);
     }
-  }, [hasOutline, onTaskStarted, showToast]);
+  }, [credentialFactsData, effectiveCredentialSections, hasOutline, onTaskStarted, showToast]);
 
   useEffect(() => {
     if (!globalFacts.length) {
@@ -151,6 +209,12 @@ function GlobalFactsPage({
   useEffect(() => {
     setBuyerNameDraft((prev) => prev || bidAnalysisBuyerName || '');
   }, [bidAnalysisBuyerName]);
+
+  useEffect(() => {
+    setCredentialSections((prev) => (
+      prev === null ? null : prev.filter((section) => credentialAvailableSections.includes(section))
+    ));
+  }, [credentialAvailableSections]);
 
   // 主动弹窗：进入 STEP 04 时若本项目尚未确认过主体身份，提示用户统一确认投标主体身份。
   const seedAttemptedRef = useRef(false);
@@ -371,6 +435,49 @@ function GlobalFactsPage({
             </div>
           )}
         </article>
+      </section>
+
+      <section className="global-facts-credential-card" aria-label="资信库引用">
+        <div className="global-facts-credential-head">
+          <div>
+            <span className="section-kicker">资信库引用</span>
+            <strong>投标人资信资料</strong>
+            <p>
+              生成全局事实时，勾选的资信库内容会作为投标人自身事实自动带入提示词（默认带入企业基本信息、资质、员工、业绩）；也可把所选事实插入当前正在编辑的大项。
+            </p>
+          </div>
+          <button
+            type="button"
+            className="secondary-action"
+            onClick={() => void insertCredentialFacts()}
+            disabled={running || saving || insertingCredentials || !activeGroup || !effectiveCredentialSections.length}
+          >
+            {insertingCredentials ? '插入中…' : '插入所选到当前大项'}
+          </button>
+        </div>
+        {credentialAvailableSections.length ? (
+          <div className="global-facts-credential-options">
+            {credentialAvailableSections.map((section) => (
+              <label key={section} className="global-facts-credential-option">
+                <input
+                  type="checkbox"
+                  checked={effectiveCredentialSections.includes(section)}
+                  disabled={running || saving}
+                  onChange={(event) => toggleCredentialSection(section, event.target.checked)}
+                />
+                <span>{CREDENTIAL_SECTION_LABELS[section] || section}</span>
+                <small>已填写</small>
+              </label>
+            ))}
+            {!effectiveCredentialSections.length && (
+              <small className="global-facts-credential-hint">当前未勾选任何类别，生成时将不引用资信库。</small>
+            )}
+          </div>
+        ) : (
+          <p className="global-facts-credential-empty">
+            资信库暂无可引用内容。在「知识库 → 资信库」填写企业基本信息、资质证书、员工档案或项目业绩后，这里会自动出现可选类别。
+          </p>
+        )}
       </section>
 
       <SubjectReplacementCard

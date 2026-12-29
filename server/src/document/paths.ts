@@ -118,6 +118,20 @@ export function getPersonnelCertFile(
   return path.join(getPersonnelProfileDir(dataDir, profileId), certId, `${fileId}${ext || ''}`);
 }
 
+// 资信库（公司共享）：企业档案图片落 <dataDir>/shared/credential-library/images/<fileId><ext>。
+// 证书/业绩/其他资料继续复用 asset-library 目录，人员复用 personnel 目录。
+export function getCredentialLibraryDir(dataDir: string = getDataDir()): string {
+  return path.join(dataDir, 'shared', 'credential-library');
+}
+
+export function getCredentialImageFile(
+  dataDir: string = getDataDir(),
+  fileId: string,
+  ext: string,
+): string {
+  return path.join(getCredentialLibraryDir(dataDir), 'images', `${fileId}${ext || ''}`);
+}
+
 export function createKnowledgeBasePaths(dataDir: string = getDataDir()): KnowledgeBasePaths {
   const kbRoot = getSharedKnowledgeBaseDir(dataDir);
   const resolve = (relativePath: string): string =>

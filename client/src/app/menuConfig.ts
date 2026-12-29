@@ -70,6 +70,12 @@ export const appMenuItems: AppMenuItem[] = [
         icon: 'document',
       },
       {
+        id: 'credential-library',
+        label: '资信库',
+        description: '统一管理企业档案、资质证书、员工、业绩与分类图片，可被全局事实引用',
+        icon: 'shield',
+      },
+      {
         id: 'tool-asset-library',
         label: '工具模板库',
         description: '工具功能截图、软著、采购证明等资产',

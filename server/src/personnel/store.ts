@@ -3,7 +3,7 @@
 // 到期按各证书 expiryDate 独立计算；null 表示不参与提醒。
 import type { PrismaClient, Prisma } from '@prisma/client';
 import fs from 'node:fs/promises';
-import { getPersonnelProfileDir } from '../document/paths';
+import { getCredentialImageFile, getPersonnelProfileDir } from '../document/paths';
 import type { AssetFileMeta } from '../asset-library/store';
 
 export const EXPIRY_WINDOW_DAYS = 30;
@@ -28,6 +28,17 @@ export interface PersonnelProfile {
   department: string;
   position: string;
   phone: string;
+  /** 资信库人员档案扩展字段（对齐桌面 credential_library_employees），旧记录保持空字符串。 */
+  idNumber: string;
+  professionalTitle: string;
+  gender: string;
+  education: string;
+  school: string;
+  major: string;
+  introduction: string;
+  idValidityMode: string;
+  idValidFrom: string;
+  idValidTo: string;
   notes: string;
   tags: string[];
   certificates: PersonnelCertificate[];
@@ -99,6 +110,16 @@ function rowToProfile(
     department: string;
     position: string;
     phone: string;
+    idNumber?: string;
+    professionalTitle?: string;
+    gender?: string;
+    education?: string;
+    school?: string;
+    major?: string;
+    introduction?: string;
+    idValidityMode?: string;
+    idValidFrom?: string;
+    idValidTo?: string;
     notes: string;
     tags: string[];
     createdAt: Date;
@@ -121,6 +142,16 @@ function rowToProfile(
     department: row.department ?? '',
     position: row.position ?? '',
     phone: row.phone ?? '',
+    idNumber: row.idNumber ?? '',
+    professionalTitle: row.professionalTitle ?? '',
+    gender: row.gender ?? '',
+    education: row.education ?? '',
+    school: row.school ?? '',
+    major: row.major ?? '',
+    introduction: row.introduction ?? '',
+    idValidityMode: row.idValidityMode ?? '',
+    idValidFrom: row.idValidFrom ?? '',
+    idValidTo: row.idValidTo ?? '',
     notes: row.notes ?? '',
     tags: row.tags ?? [],
     certificates: row.certificates,
@@ -137,6 +168,16 @@ export interface CreateProfileInput {
   department?: string;
   position?: string;
   phone?: string;
+  idNumber?: string;
+  professionalTitle?: string;
+  gender?: string;
+  education?: string;
+  school?: string;
+  major?: string;
+  introduction?: string;
+  idValidityMode?: string;
+  idValidFrom?: string;
+  idValidTo?: string;
   notes?: string;
   tags?: string[];
 }
@@ -146,6 +187,16 @@ export interface UpdateProfileInput {
   department?: string;
   position?: string;
   phone?: string;
+  idNumber?: string;
+  professionalTitle?: string;
+  gender?: string;
+  education?: string;
+  school?: string;
+  major?: string;
+  introduction?: string;
+  idValidityMode?: string;
+  idValidFrom?: string;
+  idValidTo?: string;
   notes?: string;
   tags?: string[];
 }
@@ -238,6 +289,16 @@ export function createPersonnelStore(prisma: PrismaClient) {
         department: input.department?.trim() ?? '',
         position: input.position?.trim() ?? '',
         phone: input.phone?.trim() ?? '',
+        idNumber: input.idNumber?.trim() ?? '',
+        professionalTitle: input.professionalTitle?.trim() ?? '',
+        gender: input.gender?.trim() ?? '',
+        education: input.education?.trim() ?? '',
+        school: input.school?.trim() ?? '',
+        major: input.major?.trim() ?? '',
+        introduction: input.introduction?.trim() ?? '',
+        idValidityMode: input.idValidityMode?.trim() ?? '',
+        idValidFrom: input.idValidFrom?.trim() ?? '',
+        idValidTo: input.idValidTo?.trim() ?? '',
         notes: input.notes?.trim() ?? '',
         tags: input.tags ?? [],
       },
@@ -254,6 +315,16 @@ export function createPersonnelStore(prisma: PrismaClient) {
     if (patch.department !== undefined) data.department = patch.department.trim();
     if (patch.position !== undefined) data.position = patch.position.trim();
     if (patch.phone !== undefined) data.phone = patch.phone.trim();
+    if (patch.idNumber !== undefined) data.idNumber = patch.idNumber.trim();
+    if (patch.professionalTitle !== undefined) data.professionalTitle = patch.professionalTitle.trim();
+    if (patch.gender !== undefined) data.gender = patch.gender.trim();
+    if (patch.education !== undefined) data.education = patch.education.trim();
+    if (patch.school !== undefined) data.school = patch.school.trim();
+    if (patch.major !== undefined) data.major = patch.major.trim();
+    if (patch.introduction !== undefined) data.introduction = patch.introduction.trim();
+    if (patch.idValidityMode !== undefined) data.idValidityMode = patch.idValidityMode.trim();
+    if (patch.idValidFrom !== undefined) data.idValidFrom = patch.idValidFrom.trim();
+    if (patch.idValidTo !== undefined) data.idValidTo = patch.idValidTo.trim();
     if (patch.notes !== undefined) data.notes = patch.notes.trim();
     if (patch.tags !== undefined) data.tags = patch.tags;
     const row = await prisma.personnelProfile.update({
@@ -265,8 +336,17 @@ export function createPersonnelStore(prisma: PrismaClient) {
   }
 
   async function deleteProfile(id: string): Promise<void> {
+    // 资信库人员分类图片以 ownerType=employee / ownerId=profileId 存在 credential_images，
+    // 删除人员时一并清理索引与原图，避免留下孤儿图片。
+    const credentialImages = await prisma.credentialImage.findMany({
+      where: { ownerType: 'employee', ownerId: id },
+    });
+    await prisma.credentialImage.deleteMany({ where: { ownerType: 'employee', ownerId: id } });
     await prisma.personnelProfile.delete({ where: { id } });
     await fs.rm(getPersonnelProfileDir(undefined, id), { recursive: true, force: true }).catch(() => undefined);
+    for (const row of credentialImages) {
+      await fs.rm(getCredentialImageFile(undefined, row.fileId, row.ext), { force: true }).catch(() => undefined);
+    }
   }
 
   async function addCertificate(profileId: string, input: CertificateInput): Promise<PersonnelCertificate> {

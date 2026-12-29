@@ -81,6 +81,11 @@ export interface BaseContext {
   knowledgeItems: KnowledgeItem[];
   sectionHint: string;
   isExpansionWorkflow: boolean;
+  /**
+   * 资信库可引用事实（桌面 globalFactsTaskV2 把 资信库.json 放进任务文件）。
+   * 由 runner 生成并随所有阶段上下文注入；为空表示未选择引用或资信库无内容。
+   */
+  credentialFactsText?: string;
 }
 export interface GroupContext extends BaseContext {
   groups?: GlobalFactGroup[];
@@ -448,6 +453,9 @@ function buildGlobalFactsLightContextMessages(context: BaseContext): Array<{ rol
     { role: 'user', content: `已生成技术方案目录：\n${formatOutlineForPrompt(((context.outlineData as { outline?: unknown[] } | null)?.outline || []) as unknown[])}` },
     { role: 'user', content: (context.knowledgeItems || []).length ? `用户已选择 ${(context.knowledgeItems || []).length} 条知识库条目；知识库正文将在独立分段步骤中处理。` : '用户未选择参考知识库。' },
   );
+  if (context.credentialFactsText && context.credentialFactsText.trim()) {
+    messages.push({ role: 'user', content: context.credentialFactsText.trim() });
+  }
   return messages;
 }
 function buildGroupsJsonExample(): string {

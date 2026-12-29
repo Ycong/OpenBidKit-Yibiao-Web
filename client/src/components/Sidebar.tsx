@@ -25,6 +25,7 @@ const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>>
   'response-deviation-table': CompareIcon,
   'knowledge-base': ArchiveIcon,
   'document-knowledge-base': ArchiveIcon,
+  'credential-library': ShieldIcon,
   'tool-asset-library': ArchiveIcon,
   'company-qualification-library': ShieldIcon,
   'personnel-qualification-library': BriefcaseIcon,

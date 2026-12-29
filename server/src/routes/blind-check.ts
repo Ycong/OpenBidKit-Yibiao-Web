@@ -48,22 +48,42 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
   const agentService = (app as unknown as { agentService?: AgentService }).agentService;
   setCredentialWordsResolver(async (projectId) => {
     if (!prisma) return [];
-    const [project, personnel] = await Promise.all([
+    const [project, personnel, credentialProfile] = await Promise.all([
       prisma.project.findUnique({ where: { id: projectId }, select: { bidderName: true } }),
       prisma.personnelProfile.findMany({ select: { name: true, phone: true } }),
+      prisma.credentialProfile.findUnique({ where: { id: 1 } }),
     ]);
     const words: Array<{ label: string; value: string }> = [];
-    const company = String(project?.bidderName || '').trim();
+    const seen = new Set<string>();
+    const push = (label: string, raw: unknown) => {
+      const value = String(raw || '').trim();
+      if (value.length < 2 || seen.has(value)) return;
+      seen.add(value);
+      words.push({ label, value });
+    };
+    // 与桌面 blindCheckStore 一致：优先使用资信库企业档案字段；旧数据回退到项目投标方名称。
+    const company = String(credentialProfile?.companyName || project?.bidderName || '').trim();
     if (company.length >= 2) {
-      words.push({ label: '企业名称', value: company });
+      push('企业名称', company);
       const shortName = companyShortName(company);
-      if (shortName) words.push({ label: '企业简称', value: shortName });
+      if (shortName) push('企业简称', shortName);
+    }
+    if (credentialProfile) {
+      const profileFields: Array<[keyof typeof credentialProfile, string]> = [
+        ['unifiedSocialCreditCode', '统一社会信用代码'],
+        ['legalRepresentative', '法定代表人'],
+        ['phone', '联系电话'],
+        ['email', '电子邮箱'],
+        ['address', '注册地址'],
+        ['bankAccountName', '开户名称'],
+        ['bankAccountNumber', '银行账号'],
+      ];
+      for (const [field, label] of profileFields) push(label, credentialProfile[field]);
     }
     for (const person of personnel) {
-      const name = String(person.name || '').trim();
+      push('人员姓名', person.name);
       const phone = String(person.phone || '').trim();
-      if (name.length >= 2) words.push({ label: '人员姓名', value: name });
-      if (phone.length >= 5) words.push({ label: '联系电话', value: phone });
+      if (phone.length >= 5) push('联系电话', phone);
     }
     return words;
   });
