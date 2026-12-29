@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assembleWholeDocumentHtml, toWorkspaceAssetRef } from './openxmlExport';
+import { assembleWholeDocumentHtml, collectPageReferenceIds, toWorkspaceAssetRef } from './openxmlExport';
 
 test('toWorkspaceAssetRef: yibiao-asset 协议转为工作区相对路径', () => {
   assert.equal(
@@ -113,4 +113,60 @@ test('assembleWholeDocumentHtml: 封面 HTML 章节单独成节并带 data-yb-co
   assert.match(assembled.html, /<section data-yb-cover-page="true" data-yb-export-template="true" data-yb-export-page-template="true"><h1>封面<\/h1>/);
   assert.match(assembled.html, /<section data-yb-export-template="true" data-yb-export-page-template="true"><h1>目录<\/h1>/);
   assert.match(assembled.html, /<h1 data-yb-outline-number="1">正文<\/h1>/);
+});
+
+
+test('collectPageReferenceIds: 收集单个与起止范围页码引用', () => {
+  const ids = collectPageReferenceIds(
+    '见 {{YBPAGE:AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}} 与 {{YBPAGE:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb:CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC|text}}',
+  );
+  assert.deepEqual([...ids].sort(), [
+    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    'cccccccc-cccc-cccc-cccc-cccccccccccc',
+  ]);
+});
+
+test('assembleWholeDocumentHtml: 被引用小节输出起止锚点，商务章节写 section 属性', async () => {
+  const idB = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const idC = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+  const outline = [
+    { id: 'toc', title: '目录', contentMode: 'directory-generate' },
+    {
+      id: 'sec-a', title: 'A章', children: [
+        { id: 'a1', title: 'A1', contentMode: 'ai-generate', content: `见 {{YBPAGE:${idB}}} 与 {{YBPAGE:${idB}:${idC}|text}}` },
+      ],
+    },
+    { id: idB, title: 'B章', contentMode: 'ai-generate', content: 'B正文' },
+    { id: idC, title: 'C章', contentMode: 'ai-generate', content: 'C正文' },
+    { id: 'biz', title: '商务章', contentMode: 'template-fill' },
+  ];
+  const assembled = await assembleWholeDocumentHtml(outline, {
+    businessChapterIds: new Set(['biz']),
+    referencedNodeIds: ['sec-a', 'biz'],
+  });
+  const html = assembled.html;
+  const at = (text: string) => {
+    const position = html.indexOf(text);
+    assert.ok(position >= 0, `未找到：${text}`);
+    return position;
+  };
+  // 父节点引用：起点在父标题前，终点在子树最后一个条目之后、下一个同级标题之前。
+  assert.ok(at('<p>YIBIAOANCHOR:S:sec-a</p>\n<h1 data-yb-outline-number="1">A章</h1>') >= 0);
+  const a1 = at('<h2 data-yb-outline-number="1.1">A1</h2>');
+  const aEnd = at('<p>YIBIAOANCHOR:E:sec-a</p>');
+  const bStart = at('<h1 data-yb-outline-number="2">B章</h1>');
+  assert.ok(a1 < aEnd && aEnd < bStart);
+  // 正文里的引用自动识别：sec-b 起点在 B 标题前、终点在 B 正文后；范围引用里的 sec-c 同理。
+  assert.ok(at(`<p>YIBIAOANCHOR:S:${idB}</p>\n<h1 data-yb-outline-number="2">B章</h1>`) >= 0);
+  const bBody = at('<p>B正文</p>');
+  const bEnd = at(`<p>YIBIAOANCHOR:E:${idB}</p>`);
+  const cStart = at(`<p>YIBIAOANCHOR:S:${idC}</p>\n<h1 data-yb-outline-number="3">C章</h1>`);
+  assert.ok(bBody < bEnd && bEnd < cStart);
+  const cBody = at('<p>C正文</p>');
+  const cEnd = at(`<p>YIBIAOANCHOR:E:${idC}</p>`);
+  assert.ok(cBody < cEnd);
+  // 商务章节不写段落标记，改为 section 属性，由转换器直接加锚点书签。
+  assert.doesNotMatch(html, /YIBIAOANCHOR:[SE]:biz/);
+  assert.match(html, /<section data-yb-business-chapter="biz" data-yb-business-level="1" data-yb-business-title="商务章" data-yb-outline-number="4" data-yb-anchor-start="biz" data-yb-anchor-end="biz"/);
 });

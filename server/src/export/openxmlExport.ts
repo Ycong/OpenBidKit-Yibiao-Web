@@ -82,17 +82,42 @@ async function markdownToRestrictedHtml(markdown: string, warnings: string[], la
   return $.root().html() || '';
 }
 
+const PAGE_REFERENCE_PATTERN = /\{\{YBPAGE:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?::([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}))?(?:\|text)?\}\}/g;
+
+/** 从规则表/字段值/正文中收集 {{YBPAGE:节点ID}} 引用的目录节点 ID（含起止范围两端）。 */
+export function collectPageReferenceIds(text: string, ids: Set<string> = new Set()): Set<string> {
+  const pattern = new RegExp(PAGE_REFERENCE_PATTERN.source, 'g');
+  for (const match of String(text || '').matchAll(pattern)) {
+    ids.add(match[1].toLowerCase());
+    if (match[2]) ids.add(match[2].toLowerCase());
+  }
+  return ids;
+}
+
 interface AssembleOptions {
   businessChapterIds?: Set<string>;
+  /** 规则表/商务字段值中页码引用到的目录节点 ID（正文里的 {{YBPAGE:…}} 也会自动收集）。 */
+  referencedNodeIds?: Iterable<string>;
+}
+
+interface FlatOutlineEntry {
+  item: Record<string, unknown>;
+  level: number;
+  id: string;
+  number: string;
+  front: boolean;
+  coverPage: boolean;
+  children: Array<Record<string, unknown>>;
 }
 
 /**
  * 按大纲顺序组装整本导出的受限 HTML（纯组装，不调用 C#）。
- *  - 有 children 的节点只输出标题并递归；
- *  - 叶子若是商务模板章节 → 输出空的 business section 占位；
+ *  - 有 children 的节点只输出标题，子节点随后按扁平顺序输出；
+ *  - 叶子若是商务模板章节 → 输出空的 business section 占位（锚点写在 section 属性上）；
  *  - directory-generate 叶子 → 输出 <p>YIBIAOTOC</p>（仅第一个）；
  *  - 技术正文叶子（ai-generate / engineering-appendix）→ 标题 + Markdown 转 HTML；
- *  - 其余非商务叶子（未抽取模板时）→ 标题 + 待填写占位。
+ *  - 其余非商务叶子（未抽取模板时）→ 标题 + 待填写占位；
+ *  - 被 {{YBPAGE:节点ID}} 引用的小节在标题前/子树末输出 YIBIAOANCHOR 标记段落，由转换器换成页码书签。
  */
 export async function assembleWholeDocumentHtml(
   outline: Array<Record<string, unknown>>,
@@ -101,7 +126,17 @@ export async function assembleWholeDocumentHtml(
   const businessChapterIds = options.businessChapterIds || new Set<string>();
   const warnings: string[] = [];
   type HtmlRange = { kind: 'html'; html: string; coverPage: boolean };
-  type BusinessRange = { kind: 'business'; id: string; title: string; level: number; number: string; front: boolean; coverPage: boolean };
+  type BusinessRange = {
+    kind: 'business';
+    id: string;
+    title: string;
+    level: number;
+    number: string;
+    front: boolean;
+    coverPage: boolean;
+    anchorStart: string[];
+    anchorEnd: string[];
+  };
   const ranges: Array<HtmlRange | BusinessRange> = [];
   let tocId: string | null = null;
   let leafCount = 0;
@@ -141,6 +176,49 @@ export async function assembleWholeDocumentHtml(
   };
   assignNumbers(outlineItems, '', false, false, 0);
 
+  // 扁平化目录顺序，便于计算被引用小节（含其整棵子树）的起始与结束条目。
+  const flat: FlatOutlineEntry[] = [];
+  const flatten = (items: Array<Record<string, unknown>>, level: number): void => {
+    for (const item of items) {
+      const meta = nodeMeta.get(item) || { number: '', front: false, coverPage: false };
+      const children = childrenOf(item);
+      flat.push({
+        item,
+        level,
+        id: String(item.id || ''),
+        number: meta.number,
+        front: meta.front,
+        coverPage: meta.coverPage,
+        children,
+      });
+      if (children.length) flatten(children, level + 1);
+    }
+  };
+  flatten(outlineItems, 1);
+
+  const referenced = new Set<string>();
+  for (const id of options.referencedNodeIds || []) referenced.add(String(id).toLowerCase());
+  for (const entry of flat) collectPageReferenceIds(String(entry.item.content || ''), referenced);
+
+  const anchorStarts = new Map<number, string[]>();
+  const anchorEnds = new Map<number, string[]>();
+  const addAnchor = (map: Map<number, string[]>, index: number, id: string): void => {
+    const list = map.get(index) || [];
+    list.push(id);
+    map.set(index, list);
+  };
+  for (let index = 0; index < flat.length; index += 1) {
+    const entry = flat[index];
+    if (!entry.id || !referenced.has(entry.id.toLowerCase())) continue;
+    let end = index;
+    while (end + 1 < flat.length && flat[end + 1].level > entry.level) end += 1;
+    addAnchor(anchorStarts, index, entry.id);
+    addAnchor(anchorEnds, end, entry.id);
+  }
+  const anchorMarkers = (ids: string[] | undefined, kind: 'S' | 'E'): string => (
+    ids && ids.length ? `${ids.map((id) => `<p>YIBIAOANCHOR:${kind}:${id}</p>`).join('\n')}\n` : ''
+  );
+
   const pushHtml = (html: string, coverPage = false) => {
     const last = ranges[ranges.length - 1];
     if (last && last.kind === 'html' && last.coverPage === coverPage) {
@@ -150,60 +228,65 @@ export async function assembleWholeDocumentHtml(
     }
   };
 
-  const walk = async (items: Array<Record<string, unknown>>, level: number): Promise<void> => {
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index] || {};
-      if (level > 6) throw new Error('当前转换器最多支持六级章节标题');
-      const meta = nodeMeta.get(item) || { number: '', front: false, coverPage: false };
-      const title = String(item.title || '').trim() || '未命名章节';
-      const numberAttr = meta.number ? ` data-yb-outline-number="${escapeHtml(meta.number)}"` : '';
-      const heading = `<h${level}${numberAttr}>${escapeHtml(title)}</h${level}>`;
-      const children = childrenOf(item);
-      const id = String(item.id || '');
-      if (children.length) {
-        pushHtml(heading, meta.coverPage);
-        await walk(children, level + 1);
-        continue;
-      }
-      leafCount += 1;
-      if (id && businessChapterIds.has(id)) {
-        ranges.push({ kind: 'business', id, title, level, number: meta.number, front: meta.front, coverPage: meta.coverPage });
-        continue;
-      }
-      const contentMode = String(item.contentMode ?? item.content_mode ?? 'ai-generate');
-      if (contentMode === 'directory-generate') {
-        if (!tocId) {
-          tocId = id || meta.number;
-          pushHtml(`${heading}\n<p>YIBIAOTOC</p>`, meta.coverPage);
-        } else {
-          warnings.push(`目录中有多个“目录生成”小节，仅在第一个小节生成目录，其余保留待填写提示`);
-          pushHtml(`${heading}\n<p><em>【待填写】重复的目录生成小节</em></p>`, meta.coverPage);
-        }
-        continue;
-      }
-      let body = '';
-      const label = meta.number ? `${meta.number} ${title}` : title;
-      const content = String(item.content || '').trim();
-      if (content) {
-        body = await markdownToRestrictedHtml(content, warnings, label);
-      } else if (isHtmlBodyContentMode(contentMode)) {
-        warnings.push(`小节 ${label} 未生成正文，仅保留标题与占位`);
-        body = '<p><em>【待填写】本节正文尚未生成</em></p>';
-      } else {
-        body = '<p><em>【待填写】本节内容待补充</em></p>';
-      }
-      pushHtml(`${heading}\n${body}`, meta.coverPage);
+  for (let index = 0; index < flat.length; index += 1) {
+    const entry = flat[index];
+    const { item, level, id } = entry;
+    if (level > 6) throw new Error('当前转换器最多支持六级章节标题');
+    const title = String(item.title || '').trim() || '未命名章节';
+    const numberAttr = entry.number ? ` data-yb-outline-number="${escapeHtml(entry.number)}"` : '';
+    const heading = `<h${level}${numberAttr}>${escapeHtml(title)}</h${level}>`;
+    const startMarkers = anchorMarkers(anchorStarts.get(index), 'S');
+    const endMarkers = anchorMarkers(anchorEnds.get(index), 'E');
+    if (entry.children.length) {
+      pushHtml(`${startMarkers}${heading}`, entry.coverPage);
+      continue;
     }
-  };
-
-  await walk(outlineItems, 1);
+    leafCount += 1;
+    if (id && businessChapterIds.has(id)) {
+      ranges.push({
+        kind: 'business',
+        id,
+        title,
+        level,
+        number: entry.number,
+        front: entry.front,
+        coverPage: entry.coverPage,
+        anchorStart: anchorStarts.get(index) || [],
+        anchorEnd: anchorEnds.get(index) || [],
+      });
+      continue;
+    }
+    const contentMode = String(item.contentMode ?? item.content_mode ?? 'ai-generate');
+    if (contentMode === 'directory-generate') {
+      if (!tocId) {
+        tocId = id || entry.number;
+        pushHtml(`${startMarkers}${heading}\n<p>YIBIAOTOC</p>${endMarkers ? `\n${endMarkers.trimEnd()}` : ''}`, entry.coverPage);
+      } else {
+        warnings.push(`目录中有多个“目录生成”小节，仅在第一个小节生成目录，其余保留待填写提示`);
+        pushHtml(`${startMarkers}${heading}\n<p><em>【待填写】重复的目录生成小节</em></p>${endMarkers ? `\n${endMarkers.trimEnd()}` : ''}`, entry.coverPage);
+      }
+      continue;
+    }
+    let body = '';
+    const label = entry.number ? `${entry.number} ${title}` : title;
+    const content = String(item.content || '').trim();
+    if (content) {
+      body = await markdownToRestrictedHtml(content, warnings, label);
+    } else if (isHtmlBodyContentMode(contentMode)) {
+      warnings.push(`小节 ${label} 未生成正文，仅保留标题与占位`);
+      body = '<p><em>【待填写】本节正文尚未生成</em></p>';
+    } else {
+      body = '<p><em>【待填写】本节内容待补充</em></p>';
+    }
+    pushHtml(`${startMarkers}${heading}\n${body}${endMarkers ? `\n${endMarkers.trimEnd()}` : ''}`, entry.coverPage);
+  }
 
   const sections = ranges.map((range) => {
     if (range.kind === 'business') {
       const numberAttr = range.number ? ` data-yb-outline-number="${escapeHtml(range.number)}"` : '';
       const frontAttr = range.front ? ' data-yb-front-page="true"' : '';
       const coverAttr = range.coverPage ? ' data-yb-cover-page="true"' : '';
-      return `<section data-yb-business-chapter="${escapeHtml(range.id)}" data-yb-business-level="${range.level}" data-yb-business-title="${escapeHtml(range.title)}"${numberAttr} data-yb-anchor-start="" data-yb-anchor-end=""${frontAttr}${coverAttr} data-yb-export-template="true" data-yb-export-page-template="business"></section>`;
+      return `<section data-yb-business-chapter="${escapeHtml(range.id)}" data-yb-business-level="${range.level}" data-yb-business-title="${escapeHtml(range.title)}"${numberAttr} data-yb-anchor-start="${escapeHtml(range.anchorStart.join(' '))}" data-yb-anchor-end="${escapeHtml(range.anchorEnd.join(' '))}"${frontAttr}${coverAttr} data-yb-export-template="true" data-yb-export-page-template="business"></section>`;
     }
     htmlSectionCount += 1;
     const coverAttr = range.coverPage ? ' data-yb-cover-page="true"' : '';
@@ -260,18 +343,52 @@ export async function exportWordWithOpenXml(
   if (!workspaceDir) throw new Error('缺少工作区目录，无法使用 Open XML 导出。');
 
   const onProgress = options.onProgress;
+  // 整本转换要求 export_format.page 存在（C# FormatReader 的约定），缺省补空对象避免渲染直接失败。
+  const exportFormat: Record<string, unknown> = { ...(payload.export_format || {}) };
+  if (!exportFormat.page || typeof exportFormat.page !== 'object' || Array.isArray(exportFormat.page)) exportFormat.page = {};
   let template = options.businessTemplate || null;
-  if (!template && options.projectId && options.prisma) {
+  const referencedNodeIds = new Set<string>();
+  let templateStateWarning: string | null = null;
+  if (options.projectId && options.prisma) {
     const bidTemplate = createBidTemplateService({ prisma: options.prisma, openXml: service });
-    template = await bidTemplate.resolveBidTemplateForExport(options.projectId);
+    if (!template) template = await bidTemplate.resolveBidTemplateForExport(options.projectId);
+    try {
+      const state = await bidTemplate.readBidTemplateState(options.projectId);
+      for (const table of state.ruleTables || []) {
+        for (const column of table.columns || []) collectPageReferenceIds(String(column), referencedNodeIds);
+        for (const row of table.rows || []) {
+          if (row.group !== undefined) collectPageReferenceIds(String(row.group), referencedNodeIds);
+          for (const value of row.values || []) collectPageReferenceIds(String(value), referencedNodeIds);
+          for (const cell of row.cells || []) collectPageReferenceIds(String(cell.value ?? ''), referencedNodeIds);
+        }
+      }
+      for (const raw of Object.values(state.values || {})) {
+        if (typeof raw === 'string') {
+          collectPageReferenceIds(raw, referencedNodeIds);
+        } else if (raw && typeof raw === 'object') {
+          const record = raw as Record<string, unknown>;
+          for (const key of ['value', 'option', 'image']) {
+            if (typeof record[key] === 'string') collectPageReferenceIds(record[key] as string, referencedNodeIds);
+          }
+          if (Array.isArray(record.selected)) {
+            for (const item of record.selected) collectPageReferenceIds(String(item), referencedNodeIds);
+          }
+        }
+      }
+    } catch (error) {
+      templateStateWarning = `读取商务模板页码引用失败：${error instanceof Error ? error.message : String(error)}`;
+    }
   }
 
   onProgress?.({ phase: 'running', progress: 15, message: '正在组装整本导出的受限 HTML。', warnings: [] });
   const businessIds = new Set((template?.chapters || []).map((chapter) => chapter.id).filter(Boolean));
-  const assembled = await assembleWholeDocumentHtml(outline as unknown as Array<Record<string, unknown>>, { businessChapterIds: businessIds });
+  const assembled = await assembleWholeDocumentHtml(outline as unknown as Array<Record<string, unknown>>, {
+    businessChapterIds: businessIds,
+    referencedNodeIds,
+  });
 
   onProgress?.({ phase: 'running', progress: 45, message: '正在按模板转换整本 Word。', warnings: [] });
-  const result = await service.createRestrictedHtmlDocx(workspaceDir, assembled.html, payload.export_format || {}, {
+  const result = await service.createRestrictedHtmlDocx(workspaceDir, assembled.html, exportFormat, {
     copyAssets: true,
     assetRoot: workspaceDir,
     wholeDocument: true,
@@ -279,7 +396,7 @@ export async function exportWordWithOpenXml(
     ...(template && template.chapters.length ? { businessTemplate: { input: template.input, chapters: template.chapters as unknown as Array<Record<string, unknown>> } } : {}),
   });
 
-  const warnings = [...assembled.warnings, ...(result.businessWarnings || []).map((item) => String(item))];
+  const warnings = [...assembled.warnings, ...(templateStateWarning ? [templateStateWarning] : []), ...(result.businessWarnings || []).map((item) => String(item))];
   let outputBytes = result.bytes;
   const tocEntries = (result.toc as { entries?: ExportTocEntry[] } | null)?.entries || [];
   const pageAnchors = (result.pageRefs as { anchors?: ExportPageAnchor[] } | null)?.anchors || [];

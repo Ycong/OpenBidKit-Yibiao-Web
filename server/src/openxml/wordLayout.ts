@@ -1,10 +1,12 @@
 // Web 端 Word 布局测量（目录页码与页码引用）。
 // 桌面版用 Electron 隐藏窗口加载 @docx-editor.dev/core 的浏览器导出做分页测量；
-// Web 服务端用 playwright-core 启动 Chromium，在本地 HTTP 页面中加载同一布局包的 ESM dist，
-// 读取目录书签（_Toc…）与页码锚点（_YbP…）所在页。仅用于导出时的页码回填，不参与渲染输出。
+// Web 服务端用 playwright-core 启动 Chromium，在本地 HTTP 页面中加载同一布局包（预打包为
+// wordLayoutPage.bundle.js，见 scripts/build-word-layout-page.mjs），读取目录书签（_Toc…）
+// 与页码锚点（_YbP…）所在页。仅用于导出时的页码回填，不参与渲染输出。
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import { chromium, type Browser, type Page } from 'playwright-core';
@@ -12,6 +14,7 @@ import { resolveChromiumExecutable } from '../illustration/render';
 
 const require = createRequire(import.meta.url);
 const STARTUP_TIMEOUT_MS = 30000;
+const BUNDLE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'wordLayoutPage.bundle.js');
 
 export interface WordPageAnchors {
   pageCount: number;
@@ -43,36 +46,15 @@ function resolveCoreDistDir(): string {
 }
 
 const PAGE_HTML = `<!doctype html><html><head><meta charset="utf-8"></head><body>
-<script type="module">
-import { openDocumentForExport } from '/vendor/export.js';
-import { resolveDefaultSurfaceMeasurer } from '/vendor/layout.js';
-
-window.wordLayout = {
-  async readAnchors(url, prefix) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('无法读取 docx: ' + response.status);
-    const buffer = await response.arrayBuffer();
-    await document.fonts.ready;
-    const metrics = resolveDefaultSurfaceMeasurer(96 / 72, { context: document.createElement('canvas').getContext('2d') });
-    if (metrics.producer !== 'canvas-measurer') throw new Error('Word 布局未取得 Canvas 字体测量器');
-    const opened = openDocumentForExport(new Uint8Array(buffer), { measurer: metrics.measurer, producer: metrics.producer });
-    if (!opened.ok) throw new Error('Word 布局解析失败：' + JSON.stringify(opened));
-    try {
-      const layout = await opened.session.layout();
-      return {
-        pageCount: layout.pages.length,
-        pages: layout.pages.map(page => page.pageFieldSource?.pageNumber ?? page.index + 1),
-        destinations: (layout.destinations || [])
-          .filter(destination => destination.anchor?.name?.startsWith(prefix))
-          .map(destination => [destination.anchor.name, destination.pageIndex]),
-      };
-    } finally {
-      opened.session.dispose();
-    }
-  },
-};
-window.__layoutReady = true;
-</script></body></html>`;
+<script>
+window.__layoutErrors = [];
+window.addEventListener('error', function (event) { window.__layoutErrors.push(event.message || '资源加载失败'); });
+window.addEventListener('unhandledrejection', function (event) {
+  window.__layoutErrors.push(String((event.reason && event.reason.message) || event.reason || '未知错误'));
+});
+</script>
+<script type="module" src="/vendor/word-layout.bundle.js"></script>
+</body></html>`;
 
 function mimeForFile(file: string): string {
   switch (path.extname(file).toLowerCase()) {
@@ -102,6 +84,9 @@ export async function createWordLayoutMeasurer(options: { executablePath?: strin
   if (!distDir) {
     throw new Error('未安装 Word 布局包 @docx-editor.dev/core（请在 server 目录执行 pnpm install）。');
   }
+  if (!fs.existsSync(BUNDLE_FILE)) {
+    throw new Error('缺少 Word 布局浏览器 bundle：请在 server 目录执行 npm run build:word-layout。');
+  }
   const executablePath = options.executablePath || resolveChromiumExecutable();
   if (!executablePath) {
     throw new Error('未找到可用的 Chromium/Chrome，无法测量 Word 页码：请设置 YIBIAO_CHROMIUM_EXECUTABLE 或在服务端安装 Chromium。');
@@ -115,6 +100,11 @@ export async function createWordLayoutMeasurer(options: { executablePath?: strin
       if (url.pathname === '/') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(PAGE_HTML);
+        return;
+      }
+      if (url.pathname === '/vendor/word-layout.bundle.js') {
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+        fs.createReadStream(BUNDLE_FILE).pipe(res);
         return;
       }
       if (url.pathname.startsWith('/vendor/')) {
@@ -167,7 +157,17 @@ export async function createWordLayoutMeasurer(options: { executablePath?: strin
     });
     const page: Page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => (window as unknown as { __layoutReady?: boolean }).__layoutReady === true, undefined, { timeout: STARTUP_TIMEOUT_MS });
+    await page.waitForFunction(() => {
+      const w = window as unknown as { __layoutReady?: boolean; __layoutErrors?: string[] };
+      return w.__layoutReady === true || (Array.isArray(w.__layoutErrors) && w.__layoutErrors.length > 0);
+    }, undefined, { timeout: STARTUP_TIMEOUT_MS });
+    const startupErrors = await page.evaluate(() => {
+      const w = window as unknown as { __layoutErrors?: string[] };
+      return Array.isArray(w.__layoutErrors) ? w.__layoutErrors : [];
+    });
+    if (startupErrors.length) {
+      throw new Error(`Word 布局引擎加载失败：${startupErrors.join('; ')}`);
+    }
     let closed = false;
     const close = async () => {
       if (closed) return;
