@@ -12,6 +12,7 @@ import { aiRoutes } from './routes/ai';
 import { templateRoutes } from './routes/templates';
 import { technicalPlanRoutes } from './routes/technical-plan';
 import { knowledgeBaseRoutes } from './routes/knowledge-base';
+import { knowledgeImageRoutes } from './routes/knowledge-images';
 import { assetLibraryRoutes } from './routes/asset-library';
 import { personnelRoutes } from './routes/personnel';
 import { duplicateCheckRoutes } from './routes/duplicate-check';
@@ -178,6 +179,7 @@ await app.register(
     await protectedApp.register(async (kbApp) => {
       kbApp.addHook('onRequest', createRequireModule(prisma, 'knowledge-base'));
       await kbApp.register(knowledgeBaseRoutes, { prefix: '/api' });
+      await kbApp.register(knowledgeImageRoutes, { prefix: '/api' });
       await kbApp.register(assetLibraryRoutes, { prefix: '/api' });
       await kbApp.register(personnelRoutes, { prefix: '/api' });
     });

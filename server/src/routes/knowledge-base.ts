@@ -36,6 +36,10 @@ export async function knowledgeBaseRoutes(app: FastifyInstance, _opts: FastifyPl
   // GET /knowledge-base → { folders, documents }（内部先 recoverInterruptedDocuments）
   app.get('/knowledge-base', async () => store.list());
 
+  // POST /knowledge-base/search { keyword, page } → KnowledgeBaseSearchPage
+  // 跨文件夹检索已完成知识整理的文档条目（匹配 file_name/title/resume/content）。
+  app.post('/knowledge-base/search', async (req) => store.search((bodyOf(req) ?? {}) as { keyword?: unknown; page?: unknown }));
+
   // POST /knowledge-base/folders { name } → FolderDto
   app.post('/knowledge-base/folders', async (req) => store.createFolder(bodyOf(req)?.name));
 
@@ -110,8 +114,8 @@ export async function knowledgeBaseRoutes(app: FastifyInstance, _opts: FastifyPl
   app.post('/knowledge-base/folders/:folderId/documents/upload', async (req, reply) => {
     const { folderId } = (req as FastifyRequest & { params: { folderId: string } }).params;
     const folder = await prisma.knowledgeFolder.findUnique({ where: { folderId } });
-    if (!folder) {
-      return reply.code(404).send({ success: false, message: '请先选择知识库文件夹', documents: [] });
+    if (!folder || folder.type === 'image') {
+      return reply.code(404).send({ success: false, message: '请先选择文档知识库文件夹', documents: [] });
     }
 
     const user = userOf(req);

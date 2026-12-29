@@ -1,7 +1,7 @@
 import type { AiHttpErrorPayload, ChatCompletionRequest, JsonCompletionRequest } from './ai';
 import type { DuplicateCheckWorkspaceState, FileSelectionResult } from './bid';
 import type { ClientConfig, ConfigSaveResult, ImageModelTestResult, ModelListResult, UpdateChannel } from './config';
-import type { KnowledgeAnalysisSnapshot, KnowledgeBaseEvent, KnowledgeBaseIndex, KnowledgeBaseIndexMutationResult, KnowledgeBaseMigrationResult, KnowledgeBaseMigrationStatus, KnowledgeBaseMutationResult, KnowledgeBaseRetryDocumentResult, KnowledgeBaseStartMatchingResult, KnowledgeBaseUploadResult, KnowledgeDocument, KnowledgeFolder, KnowledgeItem } from '../../features/knowledge-base/types';
+import type { KnowledgeAnalysisSnapshot, KnowledgeBaseEvent, KnowledgeBaseIndex, KnowledgeBaseIndexMutationResult, KnowledgeBaseMigrationResult, KnowledgeBaseMigrationStatus, KnowledgeBaseMutationResult, KnowledgeBaseRetryDocumentResult, KnowledgeBaseSearchPage, KnowledgeBaseSearchRequest, KnowledgeBaseStartMatchingResult, KnowledgeBaseUploadResult, KnowledgeDocument, KnowledgeFolder, KnowledgeImage, KnowledgeImageMutationResult, KnowledgeImagePatch, KnowledgeImageUploadMeta, KnowledgeItem } from '../../features/knowledge-base/types';
 import type { RejectionCheckWorkspaceState, RejectionDocumentRole } from '../../features/rejection-check/types';
 import type { BidAnalysisMode, BidAnalysisTaskState, BidSectionMode, ContentGenerationOptions, ContentGenerationPlanState, ContentGenerationRuntimeState, ContentGenerationSectionState, DetectedBidSection, GlobalFactGroupState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanStep, TechnicalPlanWorkflowKind } from '../../features/technical-plan/types';
 import type { ExportFormatConfig, ExportTemplateRecord } from './exportFormat';
@@ -462,7 +462,22 @@ export interface YibiaoBridge {
     readMarkdown: (documentId: string) => Promise<string>;
     readItems: (documentId: string) => Promise<KnowledgeItem[]>;
     readAnalysis: (documentId: string) => Promise<KnowledgeAnalysisSnapshot>;
+    search: (request: KnowledgeBaseSearchRequest) => Promise<KnowledgeBaseSearchPage>;
     onEvent: (callback: (event: KnowledgeBaseEvent) => void) => () => void;
+  };
+  /** 图片知识库（全公司共享，与文档知识库同一 knowledge-base 模块门禁） */
+  knowledgeImage: {
+    listFolders: () => Promise<KnowledgeFolder[]>;
+    createFolder: (name: string) => Promise<KnowledgeFolder>;
+    renameFolder: (folderId: string, name: string) => Promise<KnowledgeFolder>;
+    deleteFolder: (folderId: string) => Promise<KnowledgeBaseMutationResult>;
+    list: (folderId: string) => Promise<KnowledgeImage[]>;
+    search: (keyword: string) => Promise<KnowledgeImage[]>;
+    create: (folderId: string, file: File, meta?: KnowledgeImageUploadMeta) => Promise<KnowledgeImage>;
+    update: (imageId: string, patch: KnowledgeImagePatch) => Promise<KnowledgeImage>;
+    remove: (imageId: string) => Promise<KnowledgeImageMutationResult>;
+    getDataUrl: (imageId: string) => Promise<string>;
+    getThumbnailUrl: (imageId: string) => Promise<string>;
   };
   technicalPlan: {
     loadState: () => Promise<TechnicalPlanState>;

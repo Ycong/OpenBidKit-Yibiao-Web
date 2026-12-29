@@ -16,6 +16,7 @@ import ExportFormatPage from '../features/export-format/pages/ExportFormatPage';
 import MyTemplatesPage from '../features/export-format/pages/MyTemplatesPage';
 import DuplicateCheckPage from '../features/duplicate-check/pages/DuplicateCheckPage';
 import KnowledgeBasePage from '../features/knowledge-base/pages/KnowledgeBasePage';
+import ImageKnowledgeBasePage from '../features/knowledge-base/pages/ImageKnowledgeBasePage';
 import AssetLibraryPage from '../features/asset-library/pages/AssetLibraryPage';
 import PersonnelLibraryPage from '../features/personnel/pages/PersonnelLibraryPage';
 import RejectionCheckPage from '../features/rejection-check/pages/RejectionCheckPage';
@@ -80,6 +81,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <ResponseDeviationWorkbenchPage />;
     case 'document-knowledge-base':
       return <KnowledgeBasePage />;
+    case 'image-knowledge-base':
+      return <ImageKnowledgeBasePage onBack={() => onSectionChange('knowledge-base')} />;
     case 'tool-asset-library':
       return <AssetLibraryPage library="tool" />;
     case 'company-qualification-library':

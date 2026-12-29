@@ -13,7 +13,7 @@ import { aiApi } from './ai';
 import { templatesApi } from './templates';
 import { technicalPlanApi } from './technical-plan';
 import type { ImportResult } from './technical-plan';
-import { knowledgeBaseApi } from './knowledge-base';
+import { knowledgeBaseApi, knowledgeImageApi } from './knowledge-base';
 import { duplicateCheckApi } from './duplicate-check';
 import { rejectionCheckApi } from './rejection-check';
 import { exportWord } from './export';
@@ -131,7 +131,28 @@ interface WebBridge {
     readMarkdown: (documentId: string) => Promise<string>;
     readItems: (documentId: string) => Promise<unknown[]>;
     readAnalysis: (documentId: string) => Promise<Record<string, unknown>>;
+    search: (request: { keyword: string; page: number }) => Promise<import('./knowledge-base').KnowledgeBaseSearchPage>;
     onEvent: (callback: (event: { document: KnowledgeDocumentDto }) => void) => () => void;
+  };
+  knowledgeImage: {
+    listFolders: () => Promise<import('./knowledge-base').KnowledgeFolderDto[]>;
+    createFolder: (name: string) => Promise<import('./knowledge-base').KnowledgeFolderDto>;
+    renameFolder: (folderId: string, name: string) => Promise<import('./knowledge-base').KnowledgeFolderDto>;
+    deleteFolder: (folderId: string) => Promise<KnowledgeBaseMutationResult>;
+    list: (folderId: string) => Promise<import('./knowledge-base').KnowledgeImageDto[]>;
+    search: (keyword: string) => Promise<import('./knowledge-base').KnowledgeImageDto[]>;
+    create: (
+      folderId: string,
+      file: File,
+      meta?: { name?: string; description?: string; tags?: string[] },
+    ) => Promise<import('./knowledge-base').KnowledgeImageDto>;
+    update: (
+      imageId: string,
+      patch: { name?: string; description?: string; tags?: string[]; sort_order?: number },
+    ) => Promise<import('./knowledge-base').KnowledgeImageDto>;
+    remove: (imageId: string) => Promise<import('./knowledge-base').KnowledgeImageMutationResult>;
+    getDataUrl: (imageId: string) => Promise<string>;
+    getThumbnailUrl: (imageId: string) => Promise<string>;
   };
   duplicateCheck: {
     loadState: () => Promise<DuplicateCheckWorkspaceState>;
@@ -401,8 +422,26 @@ export function installWebBridge(): void {
       readMarkdown: (documentId: string) => knowledgeBaseApi.readMarkdown(documentId),
       readItems: (documentId: string) => knowledgeBaseApi.readItems(documentId),
       readAnalysis: (documentId: string) => knowledgeBaseApi.readAnalysis(documentId),
+      search: (request: { keyword: string; page: number }) => knowledgeBaseApi.search(request),
       onEvent: (callback: (event: { document: KnowledgeDocumentDto }) => void) =>
         sseManager.subscribe('kb-document', (data) => callback(data as { document: KnowledgeDocumentDto })),
+    },
+
+    // knowledgeImage 命名空间：图片知识库（全公司共享，与文档知识库一致走 knowledge-base 模块门禁）。
+    knowledgeImage: {
+      listFolders: () => knowledgeImageApi.listFolders(),
+      createFolder: (name: string) => knowledgeImageApi.createFolder(name),
+      renameFolder: (folderId: string, name: string) => knowledgeImageApi.renameFolder(folderId, name),
+      deleteFolder: (folderId: string) => knowledgeImageApi.deleteFolder(folderId),
+      list: (folderId: string) => knowledgeImageApi.list(folderId),
+      search: (keyword: string) => knowledgeImageApi.search(keyword),
+      create: (folderId: string, file: File, meta?: { name?: string; description?: string; tags?: string[] }) =>
+        knowledgeImageApi.create(folderId, file, meta),
+      update: (imageId: string, patch: { name?: string; description?: string; tags?: string[]; sort_order?: number }) =>
+        knowledgeImageApi.update(imageId, patch),
+      remove: (imageId: string) => knowledgeImageApi.remove(imageId),
+      getDataUrl: (imageId: string) => knowledgeImageApi.getDataUrl(imageId),
+      getThumbnailUrl: (imageId: string) => knowledgeImageApi.getThumbnailUrl(imageId),
     },
 
     // duplicateCheck 命名空间：标书查重工作区状态读写（PG-backed，按用户隔离）。

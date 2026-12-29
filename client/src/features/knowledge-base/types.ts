@@ -7,6 +7,70 @@ export interface KnowledgeItem {
   source_file?: string;
 }
 
+export type KnowledgeSearchMatchField = 'file_name' | 'title' | 'resume' | 'content';
+
+export interface KnowledgeBaseSearchResult {
+  document_id: string;
+  folder_id: string;
+  folder_name: string;
+  file_name: string;
+  item_id: string;
+  title: string;
+  resume: string;
+  snippet: string;
+  match_field: KnowledgeSearchMatchField;
+}
+
+export interface KnowledgeBaseSearchRequest {
+  keyword: string;
+  page: number;
+}
+
+export interface KnowledgeBaseSearchPage {
+  items: KnowledgeBaseSearchResult[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** 知识库文件夹类型：document 为既有文档知识库，image 为图片知识库 */
+export type KnowledgeFolderType = 'document' | 'image';
+
+export interface KnowledgeImage {
+  id: string;
+  folder_id: string;
+  name: string;
+  description: string;
+  tags: string[];
+  file_name: string;
+  mime_type: string;
+  size: number;
+  sort_order?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Web 图片上传的附加元数据（文件字节走 multipart，不传 base64） */
+export interface KnowledgeImageUploadMeta {
+  name?: string;
+  description?: string;
+  tags?: string[];
+}
+
+/** 更新图片元数据的可修改字段 */
+export interface KnowledgeImagePatch {
+  name?: string;
+  description?: string;
+  tags?: string[];
+  sort_order?: number;
+}
+
+export interface KnowledgeImageMutationResult {
+  success: boolean;
+  message: string;
+  imageId?: string;
+}
+
 export interface KnowledgeCandidateItem {
   id: string;
   title: string;
@@ -98,6 +162,9 @@ export type KnowledgeDocumentStatus = 'pending' | 'copying' | 'converting' | 'ex
 export interface KnowledgeFolder {
   id: string;
   name: string;
+  /** 文件夹类型，缺省视为 document（既有文档知识库） */
+  type?: KnowledgeFolderType;
+  parent_id?: string | null;
   sort_order?: number;
   created_at: string;
   updated_at: string;
