@@ -47,11 +47,9 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# 拷贝依赖与源码（node_modules 内包含 .bin 符号链接与 Prisma 生成产物）
+# 拷贝依赖（node_modules 内包含 .bin 符号链接与 Prisma 生成产物）
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/src ./src
 
 # Chromium 系统运行库（libnss3 / libatk / libgbm 等），由 playwright 自动匹配安装
 RUN node ./node_modules/playwright-core/cli.js install-deps chromium
@@ -67,6 +65,10 @@ RUN apt-get update \
     && fc-cache -f \
     && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
+
+# 源码与 Prisma schema 放在浏览器层之后：日常改服务端代码不会触发 Chromium 重新下载
+COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/src ./src
 
 COPY server/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
