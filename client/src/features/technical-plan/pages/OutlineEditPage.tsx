@@ -369,6 +369,8 @@ function OutlineEditPage({
   const [dropTarget, setDropTarget] = useState<DropTargetState | null>(null);
   const [coverageDialogOpen, setCoverageDialogOpen] = useState(false);
   const [activeCoverageIndex, setActiveCoverageIndex] = useState<number | null>(null);
+  const [bidTemplateMeta, setBidTemplateMeta] = useState<{ chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string } | null>(null);
+  const [bidTemplateBusy, setBidTemplateBusy] = useState(false);
   const logListRef = useRef<HTMLDivElement | null>(null);
   const sortIdMapRef = useRef<Record<string, string>>({});
   const { showToast } = useToast();
@@ -514,6 +516,35 @@ function OutlineEditPage({
       setLoadingKnowledge(false);
     }
   };
+
+  const loadBidTemplateState = async () => {
+    try {
+      const state = await window.yibiao?.technicalPlan.getBidTemplate();
+      setBidTemplateMeta(state?.meta || null);
+    } catch {
+      setBidTemplateMeta(null);
+    }
+  };
+
+  const extractBidTemplate = async () => {
+    if (bidTemplateBusy || generating) return;
+    try {
+      setBidTemplateBusy(true);
+      const result = await window.yibiao?.technicalPlan.extractBidTemplate();
+      setBidTemplateMeta(result?.meta || null);
+      const chapterCount = result?.meta?.chapters?.length || 0;
+      const warningCount = result?.meta?.warnings?.length || 0;
+      showToast(`商务模板已抽取：${chapterCount} 个章节，扫描到 ${result?.fieldCount || 0} 个候选字段${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '商务模板抽取失败', 'error');
+    } finally {
+      setBidTemplateBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadBidTemplateState();
+  }, [outlineData]);
 
   const openGenerationDialog = () => {
     if (sorting) {
@@ -1195,6 +1226,17 @@ function OutlineEditPage({
           <p>{isExpansionWorkflow ? `当前成册模式：${outlineModeLabels[outlineMode]}；原方案目录使用方式：${outlineExpansionModeLabels[outlineExpansionMode]}；参考知识库：${referenceKnowledgeDocumentIds.length ? `已选择 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择'}。` : `当前成册模式：${outlineModeLabels[outlineMode]}；参考知识库：${referenceKnowledgeDocumentIds.length ? `已选择 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择'}。`}</p>
         </div>
         <div className="outline-command-actions">
+          {(outlineMode !== 'aligned' || bidTemplateMeta) && (
+            <button
+              type="button"
+              className="secondary-action"
+              onClick={() => void extractBidTemplate()}
+              disabled={bidTemplateBusy || generating || !outlineData?.outline?.length}
+              title="从招标原件 Word 抽取商务章节模板并扫描待填字段（整本导出时自动并入）"
+            >
+              {bidTemplateBusy ? '正在抽取商务模板' : bidTemplateMeta ? `重新抽取商务模板（${bidTemplateMeta.chapters?.length || 0} 章）` : '抽取商务模板'}
+            </button>
+          )}
           <button
             type="button"
             className="outline-config-action"

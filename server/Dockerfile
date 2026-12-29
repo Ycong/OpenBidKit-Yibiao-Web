@@ -4,6 +4,9 @@
 # ---------- 构建阶段：安装依赖、生成 Prisma Client ----------
 FROM node:22-bookworm-slim AS builder
 
+# 使用北大镜像源加速 apt（Debian bookworm；security 与主源同域）
+RUN sed -i 's|http://deb.debian.org|http://mirrors.pku.edu.cn|g; s|http://security.debian.org|http://mirrors.pku.edu.cn|g' /etc/apt/sources.list.d/debian.sources
+
 # better-sqlite3 等原生模块在缺少预编译包时需要编译工具链
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ openssl ca-certificates \
@@ -42,6 +45,9 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     HOST=0.0.0.0 \
     PORT=3000 \
     NODE_ENV=production
+
+# 使用北大镜像源加速 apt
+RUN sed -i 's|http://deb.debian.org|http://mirrors.pku.edu.cn|g; s|http://security.debian.org|http://mirrors.pku.edu.cn|g' /etc/apt/sources.list.d/debian.sources
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssl ca-certificates tini libstdc++6 \

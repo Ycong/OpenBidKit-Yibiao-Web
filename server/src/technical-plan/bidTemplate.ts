@@ -45,12 +45,14 @@ export interface BidTemplateOutlineLeaf {
   contentMode?: string;
 }
 
+// extract-chapters 请求字段：StartBlock/EndBlock/Source/SourceTitle 走默认 camelCase，
+// auto_fill/rule_page 由 C# 显式 [JsonPropertyName] 指定为蛇形。
 export interface LocatedBidTemplateChapter {
   id: string;
   title: string;
   source: string;
-  start_block: number;
-  end_block: number;
+  startBlock: number;
+  endBlock: number;
   auto_fill: boolean;
   rule_page?: boolean;
 }
@@ -215,8 +217,8 @@ export function locateChaptersInBlocks(
       id: leaf.id,
       title: leaf.title,
       source: source.path,
-      start_block: hit.blockIndex,
-      end_block: endBlock,
+      startBlock: hit.blockIndex,
+      endBlock,
       auto_fill: contentMode === 'template-fill',
       ...(contentMode === 'rule-page' ? { rule_page: true } : {}),
     });
@@ -343,8 +345,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         title: chapter.title,
         auto_fill: chapter.auto_fill,
         ...(chapter.rule_page ? { rule_page: true } : {}),
-        start_block: chapter.start_block,
-        end_block: chapter.end_block,
+        start_block: chapter.startBlock,
+        end_block: chapter.endBlock,
       }));
 
     // 扫描候选字段；扫描失败不阻断模板抽取（仍可整本导出原样商务章节）。

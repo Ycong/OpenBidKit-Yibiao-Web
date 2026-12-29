@@ -76,4 +76,27 @@ export const technicalPlanApi = {
     if (files[0]) fd.append('file', files[0], files[0].name);
     return http.post<ImportResult>('/technical-plan/import-original-plan-document', fd).then((r) => r.data);
   },
+  getBidTemplate(): Promise<BidTemplateState> {
+    return http.get<BidTemplateState>('/technical-plan/bid-template').then((r) => r.data);
+  },
+  extractBidTemplate(): Promise<BidTemplateExtractResult> {
+    return http.post<BidTemplateExtractResult>('/technical-plan/bid-template/extract', {}).then((r) => r.data);
+  },
+  saveBidTemplateFields(values: unknown[]): Promise<{ ok: boolean; filled: boolean; fieldCount: number }> {
+    return http.post<{ ok: boolean; filled: boolean; fieldCount: number }>('/technical-plan/bid-template/fields', { values }).then((r) => r.data);
+  },
 };
+
+export interface BidTemplateState {
+  ok: boolean;
+  meta: { chapters?: Array<{ id?: string; title?: string; auto_fill?: boolean; rule_page?: boolean; start_block?: number; end_block?: number }>; warnings?: string[]; extractedAt?: string } | null;
+  fields: Record<string, unknown> | null;
+  hasFilled: boolean;
+}
+
+export interface BidTemplateExtractResult {
+  ok: boolean;
+  meta: BidTemplateState['meta'];
+  fieldCount: number;
+  candidates: unknown[];
+}

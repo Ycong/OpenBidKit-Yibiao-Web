@@ -104,6 +104,9 @@ interface WebBridge {
     saveContentGenerationOptions: (options: unknown) => Promise<TechnicalPlanState>;
     saveChapterContent: (payload: { nodeId: string; content: string }) => Promise<TechnicalPlanState>;
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
+    getBidTemplate: () => Promise<import('./technical-plan').BidTemplateState>;
+    extractBidTemplate: () => Promise<import('./technical-plan').BidTemplateExtractResult>;
+    saveBidTemplateFields: (values: unknown[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number }>;
   };
   knowledgeBase: {
     getMigrationStatus: () => Promise<Record<string, unknown>>;
@@ -352,6 +355,9 @@ export function installWebBridge(): void {
       saveContentGenerationOptions: (options: unknown) => technicalPlanApi.saveContentGenerationOptions(options),
       saveChapterContent: (payload) => technicalPlanApi.saveChapterContent(payload),
       clear: () => technicalPlanApi.clear(),
+      getBidTemplate: () => technicalPlanApi.getBidTemplate(),
+      extractBidTemplate: () => technicalPlanApi.extractBidTemplate(),
+      saveBidTemplateFields: (values) => technicalPlanApi.saveBidTemplateFields(values),
     },
 
     // knowledgeBase 命名空间：公司共享知识库 CRUD + 读路径（PG-backed，不按用户隔离）。

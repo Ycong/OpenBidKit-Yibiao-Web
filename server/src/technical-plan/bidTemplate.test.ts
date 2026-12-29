@@ -43,20 +43,20 @@ test('locateChaptersInBlocks: 按标题匹配定位块区间并止于下一个�
     id: '1',
     title: '投标函',
     source: 'technical-plan/tender-originals/tender-01.docx',
-    start_block: 0,
-    end_block: 2,
+    startBlock: 0,
+    endBlock: 2,
     auto_fill: false,
   });
   assert.deepEqual(chapters[1], {
     id: '2',
     title: '资格证明文件',
     source: 'technical-plan/tender-originals/tender-01.docx',
-    start_block: 2,
-    end_block: 5,
+    startBlock: 2,
+    endBlock: 5,
     auto_fill: true,
   });
-  assert.equal(chapters[2].start_block, 8);
-  assert.equal(chapters[2].end_block, 10);
+  assert.equal(chapters[2].startBlock, 8);
+  assert.equal(chapters[2].endBlock, 10);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /不存在的章节/);
 });
@@ -98,10 +98,10 @@ test('locateChaptersInBlocks: 同级区间止于下一个已定位章节起点',
       paragraph(2, '实施计划', false),
     ],
   }]);
-  assert.equal(chapters[0].start_block, 0);
-  assert.equal(chapters[0].end_block, 1);
-  assert.equal(chapters[1].start_block, 1);
-  assert.equal(chapters[1].end_block, 3);
+  assert.equal(chapters[0].startBlock, 0);
+  assert.equal(chapters[0].endBlock, 1);
+  assert.equal(chapters[1].startBlock, 1);
+  assert.equal(chapters[1].endBlock, 3);
 });
 
 test('collectTemplateOutlineLeaves: 过滤目录生成与非抽取类叶子，仅保留商务模板叶子', () => {
