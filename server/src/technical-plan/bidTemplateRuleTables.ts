@@ -297,6 +297,87 @@ export function buildRuleTableGenerationMessages(input: { specs: RuleTableSpecs;
   ];
 }
 
+/** 回填 Word 被 C# 校验拒绝时，把错误和上一轮输出追加给 AI，要求修正后重出完整 JSON。 */
+export function buildRuleTableRepairMessages(input: {
+  specs: RuleTableSpecs;
+  context: RuleTableGenerationContext;
+  previousRaw: unknown;
+  error: string;
+}): Array<{ role: 'system' | 'assistant' | 'user'; content: string }> {
+  const base = buildRuleTableGenerationMessages({ specs: input.specs, context: input.context });
+  const previous = typeof input.previousRaw === 'string' ? input.previousRaw : JSON.stringify(input.previousRaw);
+  const errorText = String(input.error || '未知校验错误').slice(0, 4000);
+  return [
+    ...base,
+    { role: 'assistant', content: previous.slice(0, 60000) },
+    {
+      role: 'user',
+      content: [
+        '上一轮规则表 JSON 在回填 Word 时被 Open XML 校验拒绝，错误信息如下：',
+        errorText,
+        '',
+        '请针对错误修正后，重新输出完整、严格符合前述结构的 JSON 对象（tables / slots / unresolved），不要只输出差异片段或解释文字。',
+      ].join('\n'),
+    },
+  ];
+}
+
+export interface GenerateRuleTablesWithRepairInput {
+  specs: RuleTableSpecs;
+  context: RuleTableGenerationContext;
+  requestJson: (request: Record<string, unknown>) => Promise<unknown>;
+  /** 调用 fill-template-fields 回填 Word；失败抛错即触发 AI 修复。 */
+  fill: (ruleTables: BidTemplateRuleTableFill[]) => Promise<void>;
+  maxRepairRounds?: number;
+}
+
+export type GenerateRuleTablesWithRepairResult = NormalizedRuleTableGeneration & { repairRounds: number };
+
+/** 规则表生成 + C# 回填校验失败时最多 N 轮回传修复（对齐桌面规则表多轮校验修复）。 */
+export async function generateRuleTablesWithRepair(
+  input: GenerateRuleTablesWithRepairInput,
+): Promise<GenerateRuleTablesWithRepairResult> {
+  const maxRepairRounds = Math.max(0, Math.min(3, input.maxRepairRounds ?? 2));
+  let raw = await input.requestJson({
+    messages: buildRuleTableGenerationMessages({ specs: input.specs, context: input.context }),
+    temperature: 0.2,
+    logTitle: '商务模板规则表编制',
+  });
+  let normalized = normalizeRuleTableGeneration(raw, input.specs);
+  if (!normalized.ruleTables.length) {
+    const detail = normalized.warnings.length ? `：${normalized.warnings.slice(0, 3).join('；')}` : '';
+    throw new Error(`AI 未生成可用的规则表${detail}`);
+  }
+  let repairRounds = 0;
+  for (;;) {
+    try {
+      await input.fill(normalized.ruleTables);
+      return { ...normalized, repairRounds };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (repairRounds >= maxRepairRounds) {
+        throw new Error(`规则表回填 Word 校验失败（已尝试 AI 修复 ${repairRounds} 轮）：${message}`);
+      }
+      repairRounds += 1;
+      raw = await input.requestJson({
+        messages: buildRuleTableRepairMessages({
+          specs: input.specs,
+          context: input.context,
+          previousRaw: raw,
+          error: message,
+        }),
+        temperature: 0.2,
+        logTitle: `商务模板规则表编制-校验修复第${repairRounds}轮`,
+      });
+      normalized = normalizeRuleTableGeneration(raw, input.specs);
+      if (!normalized.ruleTables.length) {
+        const detail = normalized.warnings.length ? `：${normalized.warnings.slice(0, 3).join('；')}` : '';
+        throw new Error(`AI 修复后仍未生成可用规则表${detail}`);
+      }
+    }
+  }
+}
+
 function resolveAiObject(raw: unknown): Record<string, unknown> {
   let value = raw;
   if (typeof value === 'string') {

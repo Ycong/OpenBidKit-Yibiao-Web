@@ -252,6 +252,7 @@ export interface BidTemplateRuleTablesGenerateResult {
   rowCount: number;
   unresolved: Array<{ table_id?: string; slot?: string; row?: number; column?: string; reason: string }>;
   warnings: string[];
+  repairRounds?: number;
 }
 
 export interface BidTemplateExtractResult {

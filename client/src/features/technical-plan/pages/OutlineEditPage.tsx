@@ -627,7 +627,7 @@ function OutlineEditPage({
       const result = await window.yibiao?.technicalPlan.generateBidTemplateRuleTables();
       const warningCount = result?.warnings?.length || 0;
       const unresolvedCount = result?.unresolved?.length || 0;
-      showToast(`AI 已编制 ${result?.tableCount || 0} 张规则表（${result?.rowCount || 0} 行）并回填 Word${unresolvedCount ? `，${unresolvedCount} 项待补充` : ''}${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
+      showToast(`AI 已编制 ${result?.tableCount || 0} 张规则表（${result?.rowCount || 0} 行）并回填 Word${result?.repairRounds ? `，校验修复 ${result.repairRounds} 轮` : ''}${unresolvedCount ? `，${unresolvedCount} 项待补充` : ''}${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
       await loadBidTemplateState();
     } catch (error) {
       showToast(error instanceof Error ? error.message : '规则表自动编制失败', 'error');

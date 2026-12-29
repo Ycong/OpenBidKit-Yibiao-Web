@@ -45,9 +45,8 @@ import {
 } from './bidTemplateClassification';
 import type { BidTemplatePromptContext } from './bidTemplatePrompt';
 import {
-  buildRuleTableGenerationMessages,
   collectRuleTableSpecs,
-  normalizeRuleTableGeneration,
+  generateRuleTablesWithRepair,
 } from './bidTemplateRuleTables';
 
 export {
@@ -981,6 +980,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     rowCount: number;
     unresolved: Array<{ table_id?: string; slot?: string; row?: number; column?: string; reason: string }>;
     warnings: string[];
+    repairRounds: number;
   }> {
     assertHelperAvailable(service);
     if (!options.requestJson) throw new Error('AI 服务不可用，无法自动编制规则表。');
@@ -1007,7 +1007,14 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       : String((responseRequirements as { content?: unknown } | null | undefined)?.content || '');
     const outline = ((plan.outlineData as { outline?: unknown[] } | null)?.outline || []) as Array<Record<string, unknown>>;
     const tenderMarkdown = await store.readTenderMarkdown(projectId).catch(() => '');
-    const messages = buildRuleTableGenerationMessages({
+    // 保留已保存的普通字段值，避免 AI 回填规则表时把它们清掉。
+    const existingValues = readJsonFile<Record<string, unknown> | null>(files.valuesAbs, null) || {};
+    const knownIds = new Set(fields.map((field) => String(field.id || '')));
+    const existingPayload = Object.values(existingValues)
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .filter((item) => knownIds.has(String(item.id || '').trim()))
+      .map(toFillValue);
+    const generated = await generateRuleTablesWithRepair({
       specs,
       context: {
         projectOverview: String(plan.projectOverview || ''),
@@ -1017,43 +1024,31 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         outline,
         tenderMarkdown,
       },
-    });
-    const raw = await options.requestJson({
-      messages,
-      temperature: 0.2,
-      logTitle: '商务模板规则表编制',
-    });
-    const normalized = normalizeRuleTableGeneration(raw, specs);
-    if (!normalized.ruleTables.length) {
-      const detail = normalized.warnings.length ? `：${normalized.warnings.slice(0, 3).join('；')}` : '';
-      throw new Error(`AI 未生成可用的规则表${detail}`);
-    }
-    // 保留已保存的普通字段值，避免 AI 回填规则表时把它们清掉。
-    const existingValues = readJsonFile<Record<string, unknown> | null>(files.valuesAbs, null) || {};
-    const knownIds = new Set(fields.map((field) => String(field.id || '')));
-    const existingPayload = Object.values(existingValues)
-      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
-      .filter((item) => knownIds.has(String(item.id || '').trim()))
-      .map(toFillValue);
-    await service.fillTemplateFields(files.workspaceDir, {
-      input: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
-      output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
-      values: existingPayload,
-      rule_tables: normalized.ruleTables,
+      requestJson: options.requestJson,
+      fill: async (ruleTables) => {
+        await service.fillTemplateFields(files.workspaceDir, {
+          input: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
+          output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
+          values: existingPayload,
+          rule_tables: ruleTables,
+        });
+      },
     });
     await fs.writeFile(files.ruleTablesAbs, JSON.stringify({
-      ruleTables: normalized.ruleTables,
-      unresolved: normalized.unresolved,
-      warnings: normalized.warnings,
+      ruleTables: generated.ruleTables,
+      unresolved: generated.unresolved,
+      warnings: generated.warnings,
+      repairRounds: generated.repairRounds,
       generatedAt: new Date().toISOString(),
     }, null, 2), 'utf8');
     return {
       ok: true,
-      ruleTables: normalized.ruleTables,
-      tableCount: normalized.tableCount,
-      rowCount: normalized.rowCount,
-      unresolved: normalized.unresolved,
-      warnings: normalized.warnings,
+      ruleTables: generated.ruleTables,
+      tableCount: generated.tableCount,
+      rowCount: generated.rowCount,
+      unresolved: generated.unresolved,
+      warnings: generated.warnings,
+      repairRounds: generated.repairRounds,
     };
   }
 

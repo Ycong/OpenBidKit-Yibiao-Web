@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TemplateLayoutFile } from '../openxml/service';
 import { mergeRuleTableFills, type BidTemplateRuleTableFill } from './bidTemplate';
-import { collectRuleTableSpecs, normalizeRuleTableGeneration, type RuleTableLayoutField } from './bidTemplateRuleTables';
+import {
+  collectRuleTableSpecs,
+  generateRuleTablesWithRepair,
+  normalizeRuleTableGeneration,
+  type RuleTableLayoutField,
+} from './bidTemplateRuleTables';
 
 const fields: RuleTableLayoutField[] = [
   { id: 'f0001', name: '页码', fill_by: 'rule', kind: 'text', section: '评分因素页码检索表' },
@@ -148,4 +153,64 @@ test('mergeRuleTableFills: 修改原表行不重排 AI 追加在末尾的 like �
   const merged = mergeRuleTableFills(persisted, incoming);
   assert.deepEqual(merged[0].rows.map((row) => row.from ?? `like${row.like}`), [2, 3, 'like2']);
   assert.deepEqual(merged[0].rows[0].cells, [{ column: 2, value: '手工修改' }]);
+});
+
+test('generateRuleTablesWithRepair: 回填校验失败时把错误与上一轮输出回传 AI 并重试', async () => {
+  const specs = collectRuleTableSpecs(layout, fields);
+  const raw = {
+    tables: [{ table_id: 'T1', rows: [{ from: 2, values: { 2: '{{YBPAGE:node-1}}' } }] }],
+    slots: [{
+      slot: 'f0009',
+      columns: ['序号', '评审因素', '页码'],
+      rows: [{ values: ['1', '营业执照', '{{YBPAGE:node-1}}'] }],
+    }],
+    unresolved: [],
+  };
+  const requests: Array<Record<string, unknown>> = [];
+  let fillAttempts = 0;
+  const result = await generateRuleTablesWithRepair({
+    specs,
+    context: {},
+    requestJson: async (request) => {
+      requests.push(request);
+      return raw;
+    },
+    fill: async () => {
+      fillAttempts += 1;
+      if (fillAttempts === 1) throw new Error('规则表 T1 第 2 行第 3 列页码引用无效');
+    },
+  });
+  assert.equal(requests.length, 2);
+  assert.equal(fillAttempts, 2);
+  assert.equal(result.repairRounds, 1);
+  assert.equal(result.tableCount, 2);
+  const repairMessages = requests[1].messages as Array<{ role: string; content: string }>;
+  assert.equal(repairMessages.length, 4);
+  assert.equal(repairMessages[2].role, 'assistant');
+  assert.match(repairMessages[2].content, /T1/);
+  assert.match(repairMessages[3].content, /规则表 T1 第 2 行第 3 列页码引用无效/);
+});
+
+test('generateRuleTablesWithRepair: 超过最大修复轮数后抛出校验错误', async () => {
+  const specs = collectRuleTableSpecs(layout, fields);
+  const raw = {
+    tables: [{ table_id: 'T1', rows: [{ from: 2, values: { 2: '{{YBPAGE:node-1}}' } }] }],
+  };
+  let calls = 0;
+  await assert.rejects(
+    generateRuleTablesWithRepair({
+      specs,
+      context: {},
+      maxRepairRounds: 1,
+      requestJson: async () => {
+        calls += 1;
+        return raw;
+      },
+      fill: async () => {
+        throw new Error('仍不合格');
+      },
+    }),
+    /已尝试 AI 修复 1 轮.*仍不合格/,
+  );
+  assert.equal(calls, 2);
 });
