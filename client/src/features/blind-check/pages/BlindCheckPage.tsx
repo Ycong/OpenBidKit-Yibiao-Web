@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useProject } from '../../../app/ProjectContext';
 import { useToast } from '../../../shared/ui';
 import { blindCheckApi, type BlindCheckWebState } from '../../../shared/api/blind-check';
 import { formatFileSize } from '../format';
 import { fixGroups } from '../fixItems';
 import {
+  fieldSourceNote,
+  presetFieldLabel,
+  presetFieldValueText,
   presetSections,
   presetTabs,
+  presetTabPending,
+  presetTabSummary,
   readProfileValue,
   SIZE_CHOICES,
   writeProfileValue,
@@ -19,11 +24,13 @@ import type {
   BlindCheckFindingGroup,
   BlindCheckIssue,
   BlindCheckPreset,
+  BlindCheckPresetSource,
   BlindCheckPresetTab,
   BlindCheckProfile,
   BlindCheckResultTab,
   BlindCheckSeverity,
   BlindCheckStep,
+  BlindCheckTenderSources,
 } from '../types';
 
 const STEPS: Array<{ id: BlindCheckStep; label: string; hint: string }> = [
@@ -87,7 +94,7 @@ function formatDuration(milliseconds: number): string {
   return milliseconds >= 1000 ? `${(milliseconds / 1000).toFixed(2)}s` : `${Math.round(milliseconds)}ms`;
 }
 
-function blurOnEnter(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void {
+function blurOnEnter(event: ReactKeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void {
   if (event.key === 'Enter' && !event.shiftKey) event.currentTarget.blur();
 }
 
@@ -223,6 +230,99 @@ function FieldEditor({ field, profile, disabled, onCommit }: { field: PresetFiel
       <option value="true">{field.trueLabel || '是'}</option>
       <option value="false">{field.falseLabel || '否'}</option>
     </select>
+  );
+}
+
+/** 字段下方的 AI 出处：值未被用户改动时显示原文依据；招标文件未要求而设为不检查的，标出“招标文件未要求”。 */
+function FieldSource({ field, profile, source }: { field: PresetField; profile: BlindCheckProfile; source?: BlindCheckPresetSource }) {
+  const note = source ? fieldSourceNote(profile, source, field.path) : null;
+  if (!note) return null;
+  if (note.kind === 'evidence') {
+    const { extracted } = note;
+    const evidence = extracted.evidence ? `：「${extracted.evidence}」` : '';
+    return (
+      <small className={`blind-check-evidence${extracted.verified ? '' : ' is-unverified'}`}>
+        <em>AI</em>
+        {extracted.verified
+          ? `依据：「${extracted.evidence}」`
+          : extracted.issue
+            ? `${extracted.issue}，请重点核对${evidence}`
+            : `原文中未找到依据，请重点核对${evidence}`}
+      </small>
+    );
+  }
+  if (note.kind === 'related') {
+    return <small className="blind-check-evidence is-unverified">{`原文有相关要求但没有对应设置，请核对后设置：「${note.sentence}」`}</small>;
+  }
+  return <small className="blind-check-evidence is-unspecified">招标文件未要求，不检查</small>;
+}
+
+function formatExtractionTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { hour12: false });
+}
+
+/** AI 生成预设的提取说明，展示各页签字段下放不下的内容：来源概况、疑似漏提、人工核对条款、已忽略结果与补充说明。 */
+function ExtractionNotice({ source, profile }: { source: BlindCheckPresetSource; profile: BlindCheckProfile }) {
+  const time = formatExtractionTime(source.extractedAt);
+  const omissions = (source.omissions || []).filter((item) => !item.fields.some((path) => source.unspecified.includes(path)));
+  return (
+    <section className="blind-check-extraction-notice">
+      <div className="blind-check-preset-section-head">
+        <strong>AI 提取说明</strong>
+        <small>
+          {`来源：「${source.tenderName}」${time ? ` · ${time}` : ''}。AI 提取了 ${Object.keys(source.fields).length} 项格式要求，取值和原文依据显示在各页签对应设置下方；未通过核对或疑似漏提的项，所在页签标有“待核对”。`}
+          {source.unspecified.length > 0 && '招标文件没写的项已设为不检查，其中字体、字号、对齐等格式项由一致性检查按全文多数给出建议。'}
+        </small>
+      </div>
+      {omissions.length > 0 && (
+        <div>
+          <strong>原文还提到以下要求，但没有提取到对应设置（可能是 AI 漏提），请核对相关设置：</strong>
+          <ul>
+            {omissions.map((item) => (
+              <li key={item.topic}>
+                {`${item.topic}：「${item.sentence}」`}
+                <small className="blind-check-manual-related">
+                  {`相关设置：${item.fields.map((path) => `${presetFieldLabel(path)}（${presetFieldValueText(profile, path)}）`).join('、')}`}
+                </small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {source.manual.length > 0 && (
+        <div>
+          <strong>以下要求无法自动检查，请人工核对：</strong>
+          <ul>
+            {source.manual.map((item, index) => {
+              const related = source.manualFields?.[index] || [];
+              return (
+                <li key={item}>
+                  {item}
+                  {related.length > 0 && (
+                    <small className="blind-check-manual-related">
+                      {`相关设置：${related.map((path) => `${presetFieldLabel(path)}（${presetFieldValueText(profile, path)}）`).join('、')}`}
+                    </small>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {source.dropped.length > 0 && (
+        <p>
+          <strong>未能识别、已忽略的提取结果：</strong>
+          {source.dropped.join('；')}
+        </p>
+      )}
+      {source.notes && (
+        <p>
+          <strong>补充说明：</strong>
+          {source.notes}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -506,12 +606,16 @@ export default function BlindCheckPage() {
   const [state, setState] = useState<BlindCheckWebState>(EMPTY_STATE);
   const [presets, setPresets] = useState<BlindCheckPreset[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'upload' | 'check' | 'review' | 'fix' | 'download' | 'preset' | 'name' | null>(null);
+  const [busy, setBusy] = useState<'upload' | 'check' | 'review' | 'fix' | 'download' | 'preset' | 'name' | 'extract' | null>(null);
   const [presetTab, setPresetTab] = useState<BlindCheckPresetTab>('page');
   const [resultTab, setResultTab] = useState<BlindCheckResultTab>('all');
   const [step, setStep] = useState<BlindCheckStep>('upload');
   const [presetNameDraft, setPresetNameDraft] = useState('');
+  const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
+  const [tenderSources, setTenderSources] = useState<BlindCheckTenderSources | null>(null);
+  const [tenderSourcesLoading, setTenderSourcesLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const tenderFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activePreset = presets.find((preset) => preset.id === state.presetId) || presets[0];
   const editable = Boolean(activePreset && !activePreset.builtin);
@@ -553,6 +657,15 @@ export default function BlindCheckPage() {
   useEffect(() => {
     if (activePreset) setPresetNameDraft(activePreset.name);
   }, [activePreset?.id, activePreset?.name]);
+
+  useEffect(() => {
+    if (!sourceDialogOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && busy === null) setSourceDialogOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [sourceDialogOpen, busy]);
 
   const changeStep = (next: BlindCheckStep) => {
     setStep(next);
@@ -634,6 +747,64 @@ export default function BlindCheckPage() {
     } finally {
       setBusy(null);
     }
+  };
+
+  const openSourceDialog = async () => {
+    if (busy !== null) return;
+    setSourceDialogOpen(true);
+    setTenderSources(null);
+    setTenderSourcesLoading(true);
+    try {
+      setTenderSources(await blindCheckApi.tenderSources());
+    } catch (error) {
+      showToast(errorMessage(error, '读取技术方案招标文件失败'), 'error');
+      setTenderSources({ technicalPlan: { available: false, fileName: '' } });
+    } finally {
+      setTenderSourcesLoading(false);
+    }
+  };
+
+  const closeSourceDialog = () => {
+    if (busy === null) setSourceDialogOpen(false);
+  };
+
+  const extractPreset = async (source: 'technical-plan' | 'file', file?: File) => {
+    if (busy !== null) return;
+    if (source === 'file' && !file) return;
+    setSourceDialogOpen(false);
+    setBusy('extract');
+    try {
+      const result = source === 'file' && file
+        ? await blindCheckApi.extractPresetFile(file)
+        : await blindCheckApi.extractPreset();
+      setPresets((current) => {
+        const exists = current.some((preset) => preset.id === result.preset.id);
+        return exists ? current.map((preset) => (preset.id === result.preset.id ? result.preset : preset)) : [...current, result.preset];
+      });
+      applyState(result.state);
+      setPresetTab('source');
+      setPresetNameDraft(result.preset.name);
+      void blindCheckApi.saveUiState({ presetTab: 'source' }).catch(() => undefined);
+      const notes: string[] = [];
+      if (result.fewFields) notes.push(`仅提取到 ${result.fieldCount} 项，请检查是否漏提`);
+      if (result.unverified > 0) notes.push(`${result.unverified} 项依据待核对`);
+      if (result.omissions > 0) notes.push(`${result.omissions} 项疑似漏提`);
+      if (notes.length) {
+        showToast(`已生成预设「${result.preset.name}」：${notes.join('；')}。请在 AI 提取说明及各页签逐项核对。`, 'info');
+      } else {
+        showToast(`已从招标文件生成预设「${result.preset.name}」，共提取 ${result.fieldCount} 项格式要求。`, 'success');
+      }
+    } catch (error) {
+      showToast(errorMessage(error, '从招标文件提取格式要求失败'), 'error');
+    } finally {
+      setBusy(null);
+      if (tenderFileInputRef.current) tenderFileInputRef.current.value = '';
+    }
+  };
+
+  const handleTenderFileChosen = async (file: File | null) => {
+    if (!file) return;
+    await extractPreset('file', file);
   };
 
   const savePresetName = async () => {
@@ -817,6 +988,8 @@ export default function BlindCheckPage() {
   const fixRuleCount = state.fixRules.length;
   const checkReady = Boolean(state.file && result.status === 'success' && !state.resultStale);
   const fixEditable = checkReady && busy !== 'fix';
+  const visiblePresetTabs = presetTabs.filter((tab) => tab.id !== 'source' || activePreset?.source);
+  const shownPresetTab = presetTab === 'source' && !activePreset?.source ? 'page' : presetTab;
 
   if (!resolved) return <div className="blind-check-page"><div className="blind-check-empty">正在加载项目…</div></div>;
   if (activeProjectId == null) return <div className="blind-check-page"><div className="blind-check-empty">请先在仪表盘创建或选择项目。</div></div>;
@@ -879,7 +1052,7 @@ export default function BlindCheckPage() {
           <ul className="blind-check-guide">
             <li>格式预设决定检查项；内置预设只读，可复制为“我的预设”后修改。</li>
             <li>程序检查按 C# 暗标规则引擎逐段核对；检查结果会列出每组问题的样例/位置。</li>
-            <li>AI 复核、AI 预设提取与 AI 文字修复暂未接入 Web 版，本轮为空。</li>
+            <li>AI 复核、AI 预设提取与 AI 文字修复已接入 Web 版；使用前需在模型配置中启用可用的 AI 模型。</li>
           </ul>
           <div className="blind-check-panel-footer">
             <button type="button" className="primary-action" onClick={() => changeStep('preset')} disabled={!state.file || busy !== null}>下一步：格式要求</button>
@@ -891,7 +1064,7 @@ export default function BlindCheckPage() {
         <section className="blind-check-panel">
           <div className="blind-check-panel-head">
             <div><span className="section-kicker">STEP 02</span><h2>格式要求</h2></div>
-            <p>选择与招标文件要求一致的预设；没有现成预设时先复制“通用”，再逐项修改。</p>
+            <p>选择与招标文件要求一致的预设；没有现成预设时，可由 AI 从招标文件生成，或复制“通用”后逐项修改。</p>
           </div>
           <div className="blind-check-preset-toolbar">
             <label className="blind-check-preset-picker">
@@ -919,6 +1092,9 @@ export default function BlindCheckPage() {
             <div className="blind-check-preset-actions">
               <button type="button" className="blind-check-secondary" onClick={() => void copyPreset()} disabled={busy !== null}>复制为我的预设</button>
               {editable && <button type="button" className="blind-check-danger" onClick={() => void deletePreset()} disabled={busy !== null}>删除预设</button>}
+              <button type="button" className="primary-action" onClick={() => void openSourceDialog()} disabled={busy !== null}>
+                {busy === 'extract' ? '提取中…' : '从招标文件生成'}
+              </button>
             </div>
           </div>
           {activePreset && (
@@ -929,16 +1105,35 @@ export default function BlindCheckPage() {
               {editable && busy === 'preset' && <em>正在保存…</em>}
             </div>
           )}
+          {busy === 'extract' && (
+            <div className="blind-check-notice">
+              <strong>正在从招标文件提取格式要求</strong>
+              <p>AI 正在读取招标文件并提取格式要求，通常需要几十秒；请勿关闭或刷新页面。</p>
+            </div>
+          )}
           <nav className="blind-check-preset-tabs" aria-label="格式预设分类">
-            {presetTabs.filter((tab) => tab.id !== 'source').map((tab) => (
-              <button type="button" key={tab.id} className={presetTab === tab.id ? 'is-active' : ''} onClick={() => changePresetTab(tab.id)}>{tab.label}</button>
-            ))}
+            {visiblePresetTabs.map((tab) => {
+              const pending = activePreset ? presetTabPending(tab.id, activePreset.profile, activePreset.source) : 0;
+              const summary = activePreset ? presetTabSummary(tab.id, activePreset.profile, activePreset.source) : '';
+              return (
+                <button
+                  type="button"
+                  key={tab.id}
+                  className={`${shownPresetTab === tab.id ? 'is-active' : ''}${pending > 0 ? ' has-pending' : ''}`.trim()}
+                  title={summary}
+                  onClick={() => changePresetTab(tab.id)}
+                >
+                  {tab.label}
+                  {pending > 0 && <span className="blind-check-tab-warning">{`待核对 ${pending}`}</span>}
+                </button>
+              );
+            })}
           </nav>
-          {presetTab === 'source' ? (
-            <div className="blind-check-empty">AI 预设提取尚未接入 Web 版。</div>
+          {shownPresetTab === 'source' && activePreset?.source ? (
+            <ExtractionNotice source={activePreset.source} profile={activePreset.profile} />
           ) : (
             <div className="blind-check-preset-sections">
-              {(presetSections[presetTab] || []).map((section) => (
+              {(presetSections[shownPresetTab] || []).map((section) => (
                 <section className="blind-check-preset-section" key={section.title}>
                   <div className="blind-check-preset-section-head">
                     <strong>{section.title}</strong>
@@ -952,12 +1147,15 @@ export default function BlindCheckPage() {
                           {field.hint && <small>{field.hint}</small>}
                         </div>
                         {activePreset && (
-                          <FieldEditor
-                            field={field}
-                            profile={activePreset.profile}
-                            disabled={!editable || busy !== null}
-                            onCommit={(value) => void commitProfileField(field, value)}
-                          />
+                          <div className="blind-check-field-control">
+                            <FieldEditor
+                              field={field}
+                              profile={activePreset.profile}
+                              disabled={!editable || busy !== null}
+                              onCommit={(value) => void commitProfileField(field, value)}
+                            />
+                            <FieldSource field={field} profile={activePreset.profile} source={activePreset.source} />
+                          </div>
                         )}
                       </div>
                     ))}
@@ -1203,6 +1401,70 @@ export default function BlindCheckPage() {
             </>
           )}
         </section>
+      )}
+
+      <input
+        ref={tenderFileInputRef}
+        type="file"
+        accept=".pdf,.docx,.doc,.txt,.md,.markdown"
+        style={{ display: 'none' }}
+        aria-label="选择本地招标文件"
+        onChange={(event) => void handleTenderFileChosen(event.target.files?.[0] || null)}
+      />
+
+      {sourceDialogOpen && (
+        <div className="blind-check-source-backdrop" role="presentation" onMouseDown={closeSourceDialog}>
+          <div
+            className="blind-check-source-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="blind-check-source-title"
+            aria-describedby="blind-check-source-description"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div>
+              <span className="section-kicker">格式预设</span>
+              <h3 id="blind-check-source-title">从招标文件生成预设</h3>
+            </div>
+            <p id="blind-check-source-description">AI 读取招标文件里的排版要求，生成一份新的「我的预设」。请选择招标文件来源：</p>
+            <div className="blind-check-source-options">
+              <button
+                type="button"
+                className="blind-check-source-option"
+                disabled={tenderSourcesLoading || !tenderSources?.technicalPlan.available}
+                onClick={() => void extractPreset('technical-plan')}
+              >
+                <span className="blind-check-source-icon">技术</span>
+                <span className="blind-check-source-text">
+                  <strong>使用技术方案中的招标文件</strong>
+                  <small title={tenderSources?.technicalPlan.fileName || undefined}>
+                    {tenderSourcesLoading
+                      ? '正在读取技术方案…'
+                      : tenderSources?.technicalPlan.available
+                        ? tenderSources.technicalPlan.fileName
+                        : '技术方案中还没有上传招标文件'}
+                  </small>
+                </span>
+                <span className="blind-check-source-arrow" aria-hidden="true">›</span>
+              </button>
+              <button
+                type="button"
+                className="blind-check-source-option"
+                onClick={() => tenderFileInputRef.current?.click()}
+              >
+                <span className="blind-check-source-icon">本地</span>
+                <span className="blind-check-source-text">
+                  <strong>选择本地招标文件</strong>
+                  <small>支持 PDF、Word、TXT、Markdown</small>
+                </span>
+                <span className="blind-check-source-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+            <div className="blind-check-source-footer">
+              <button type="button" className="blind-check-secondary" onClick={closeSourceDialog}>取消</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

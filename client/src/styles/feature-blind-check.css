@@ -338,6 +338,25 @@
   border-bottom-color: var(--yb-primary);
 }
 
+.blind-check-preset-tabs button.has-pending {
+  color: #8a5a00;
+}
+
+.blind-check-preset-tabs button.has-pending.is-active {
+  color: var(--yb-primary);
+  border-bottom-color: var(--yb-primary);
+}
+
+.blind-check-tab-warning {
+  margin-left: 6px;
+  padding: 1px 6px;
+  color: #8a5a00;
+  font-size: 11px;
+  font-weight: 600;
+  background: #fff3d6;
+  border-radius: 999px;
+}
+
 .blind-check-result-tabs button span {
   margin-left: 5px;
   padding: 1px 6px;
@@ -389,6 +408,40 @@
 
 .blind-check-field-row:first-child {
   border-top: 0;
+}
+
+.blind-check-field-control {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.blind-check-evidence {
+  display: block;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.blind-check-evidence em {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  color: var(--yb-primary);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.6;
+  background: #eef4ff;
+  border-radius: 5px;
+}
+
+.blind-check-evidence.is-unverified {
+  color: #8a5a00;
+}
+
+.blind-check-evidence.is-unspecified {
+  color: #7d8594;
 }
 
 .blind-check-field-label {
@@ -477,6 +530,158 @@
 .blind-check-notice p,
 .blind-check-warning p {
   margin: 6px 0 0;
+}
+
+.blind-check-extraction-notice {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.65;
+  background: #fbfcff;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 16px;
+}
+
+.blind-check-extraction-notice > div {
+  display: grid;
+  gap: 6px;
+}
+
+.blind-check-extraction-notice > div > strong {
+  font-size: 13px;
+}
+
+.blind-check-extraction-notice ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.blind-check-extraction-notice li {
+  padding-left: 2px;
+}
+
+.blind-check-extraction-notice p {
+  margin: 0;
+}
+
+.blind-check-manual-related {
+  display: block;
+  margin-top: 2px;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.blind-check-source-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(2px);
+}
+
+.blind-check-source-dialog {
+  display: grid;
+  gap: 16px;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 48px);
+  padding: 22px 24px;
+  overflow: auto;
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.22);
+}
+
+.blind-check-source-dialog h3 {
+  margin: 5px 0 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.blind-check-source-dialog > p {
+  margin: 0;
+  color: var(--yb-text-soft);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.blind-check-source-options {
+  display: grid;
+  gap: 10px;
+}
+
+.blind-check-source-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  color: var(--yb-text);
+  font: inherit;
+  text-align: left;
+  background: #f8faff;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.blind-check-source-option:hover:not(:disabled) {
+  background: #f1f6ff;
+  border-color: var(--yb-primary);
+}
+
+.blind-check-source-option:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.blind-check-source-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  color: var(--yb-primary);
+  font-size: 11px;
+  font-weight: 800;
+  background: #eef4ff;
+  border-radius: 12px;
+}
+
+.blind-check-source-text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 3px;
+  min-width: 0;
+}
+
+.blind-check-source-text strong {
+  font-size: 14px;
+}
+
+.blind-check-source-text small {
+  overflow: hidden;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blind-check-source-arrow {
+  flex: 0 0 auto;
+  color: var(--yb-text-soft);
+  font-size: 18px;
+}
+
+.blind-check-source-footer {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .blind-check-empty {
@@ -1045,6 +1250,14 @@
 
   .blind-check-upload-box {
     grid-template-columns: 1fr;
+  }
+
+  .blind-check-source-backdrop {
+    padding: 16px;
+  }
+
+  .blind-check-source-dialog {
+    padding: 18px;
   }
 
   .blind-check-fix-summary {

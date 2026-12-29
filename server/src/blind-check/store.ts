@@ -18,6 +18,7 @@ import type {
   BlindCheckFile,
   BlindCheckFixResultState,
   BlindCheckPreset,
+  BlindCheckPresetSource,
   BlindCheckProfile,
   BlindCheckResultState,
   BlindCheckReviewState,
@@ -96,6 +97,14 @@ function sourceDir(projectId: number): string {
 
 function fixedDir(projectId: number): string {
   return path.join(blindCheckDir(projectId), 'fixed');
+}
+
+function tenderDir(projectId: number): string {
+  return path.join(blindCheckDir(projectId), 'tenders');
+}
+
+function tenderPath(projectId: number, presetId: string): string {
+  return path.join(tenderDir(projectId), `${String(presetId).replace(/[^a-zA-Z0-9_-]/g, '_')}.md`);
 }
 
 async function readJson<T>(filePath: string, fallback: T): Promise<T> {
@@ -177,6 +186,7 @@ async function readCustomPresets(projectId: number): Promise<BlindCheckPreset[]>
       description: String(preset.description || ''),
       builtin: false,
       profile: normalizeProfile(preset.profile),
+      ...(preset.source && typeof preset.source === 'object' ? { source: preset.source as BlindCheckPresetSource } : {}),
     }));
 }
 
@@ -420,6 +430,64 @@ export async function createPreset(
   return { preset, state: await loadState(projectId) };
 }
 
+/** AI 提取生成预设：新建“我的预设”、保存来源与招标正文并选中；已有预设不覆盖。 */
+export async function createExtractedPreset(
+  projectId: number,
+  input: {
+    tenderName: string;
+    tenderContent: string;
+    profile: BlindCheckProfile;
+    source: BlindCheckPresetSource;
+  },
+): Promise<{ preset: BlindCheckPreset; state: BlindCheckWebState }> {
+  const builtins = listBuiltinPresets();
+  const custom = await readCustomPresets(projectId);
+  const all = [...builtins, ...custom];
+  const tenderName = String(input.tenderName || '招标文件');
+  const fieldCount = Object.keys(input.source?.fields || {}).length;
+  const preset: BlindCheckPreset = {
+    id: `preset-${crypto.randomUUID()}`,
+    name: uniquePresetName(all, `${path.parse(tenderName).name}（AI 提取）`),
+    description: `由 AI 从「${tenderName}」提取 ${fieldCount} 项格式要求，请逐项核对`,
+    builtin: false,
+    profile: normalizeProfile(input.profile),
+    source: input.source,
+  };
+  custom.push(preset);
+  await writeCustomPresets(projectId, custom);
+  if (input.tenderContent) {
+    await fs.mkdir(tenderDir(projectId), { recursive: true });
+    await fs.writeFile(tenderPath(projectId, preset.id), String(input.tenderContent), 'utf8');
+  }
+  const state = await readState(projectId);
+  state.presetId = preset.id;
+  state.step = 'preset';
+  await writeState(projectId, state);
+  return { preset, state: await loadState(projectId) };
+}
+
+/** 预设对应的招标正文（AI 提取时保存），供复核逐条对照原文；旧预设或手工预设返回 null。 */
+export async function readPresetTender(projectId: number, presetId: string): Promise<{ fileName: string; content: string } | null> {
+  try {
+    const content = await fs.readFile(tenderPath(projectId, presetId), 'utf8');
+    if (!content.trim()) return null;
+    const preset = await resolvePreset(projectId, presetId);
+    return { fileName: preset.source?.tenderName || '招标文件', content };
+  } catch {
+    return null;
+  }
+}
+
+/** 技术方案中已保存的招标文件正文；没有时返回空内容。 */
+export async function readTechnicalPlanTender(projectId: number): Promise<{ fileName: string; content: string; available: boolean }> {
+  try {
+    const content = await fs.readFile(createWorkspacePaths(projectId).resolve('technical-plan/tender.md'), 'utf8');
+    return { fileName: '技术方案招标文件', content, available: Boolean(content.trim()) };
+  } catch {
+    return { fileName: '技术方案招标文件', content: '', available: false };
+  }
+}
+
 export async function updatePreset(
   projectId: number,
   presetId: string,
@@ -446,6 +514,7 @@ export async function deletePreset(projectId: number, presetId: string): Promise
   const next = custom.filter((preset) => preset.id !== presetId);
   if (next.length === custom.length) throw new Error('预设不存在，请刷新后重试');
   await writeCustomPresets(projectId, next);
+  await fs.rm(tenderPath(projectId, presetId), { force: true }).catch(() => undefined);
   const state = await readState(projectId);
   if (state.presetId === presetId) state.presetId = DEFAULT_PRESET_ID;
   await writeState(projectId, state);

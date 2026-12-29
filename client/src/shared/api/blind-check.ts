@@ -3,6 +3,7 @@ import { http } from './http';
 import type {
   BlindCheckPreset,
   BlindCheckProfile,
+  BlindCheckTenderSources,
   BlindCheckWorkspaceState,
 } from '../../features/blind-check/types';
 
@@ -16,6 +17,15 @@ export interface BlindCheckWebState extends BlindCheckWorkspaceState {
 export interface BlindCheckCreatePresetResult {
   preset: BlindCheckPreset;
   state: BlindCheckWebState;
+}
+
+export interface BlindCheckPresetExtractionResult {
+  preset: BlindCheckPreset;
+  state: BlindCheckWebState;
+  fieldCount: number;
+  unverified: number;
+  omissions: number;
+  fewFields: boolean;
 }
 
 const LONG_TIMEOUT = 15 * 60 * 1000;
@@ -46,6 +56,17 @@ export const blindCheckApi = {
   },
   createPreset(payload: { name?: string; basePresetId?: string }): Promise<BlindCheckCreatePresetResult> {
     return http.post<BlindCheckCreatePresetResult>('/blind-check/presets', payload).then((res) => res.data);
+  },
+  tenderSources(): Promise<BlindCheckTenderSources> {
+    return http.get<BlindCheckTenderSources>('/blind-check/tender-sources').then((res) => res.data);
+  },
+  extractPreset(): Promise<BlindCheckPresetExtractionResult> {
+    return http.post<BlindCheckPresetExtractionResult>('/blind-check/extract-preset', {}, { timeout: LONG_TIMEOUT }).then((res) => res.data);
+  },
+  extractPresetFile(file: File): Promise<BlindCheckPresetExtractionResult> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return http.post<BlindCheckPresetExtractionResult>('/blind-check/extract-preset-file', form, { timeout: LONG_TIMEOUT }).then((res) => res.data);
   },
   updatePreset(presetId: string, patch: { name?: string; description?: string; profile?: BlindCheckProfile }): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>(`/blind-check/presets/${encodeURIComponent(presetId)}`, patch).then((res) => res.data);

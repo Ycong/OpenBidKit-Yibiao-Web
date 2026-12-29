@@ -1,11 +1,13 @@
 // 暗标合规检查命名空间路由（受保护，按项目隔离，叠加 bid-check 模块门禁）。
 // 程序检查与程序修复走 OpenXmlHelper 的 blind-check-inspect / blind-check-fix；
-// AI 复核与 AI 修复走 Agent（blind-check-dump 导出正文），AI 预设提取后续增量接入。
+// AI 复核与 AI 修复走 Agent（blind-check-dump 导出正文），AI 预设提取走项目 AI JSON 请求。
 import type { FastifyInstance, FastifyPluginOptions, FastifyReply, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import type { AgentService } from '../agent/types';
 import { getProjectId } from '../auth/middleware';
-import { collectRawUploads } from '../document/multipart';
+import { collectParsedImports, collectRawUploads } from '../document/multipart';
+import { buildMerged } from '../config/store';
+import { getAiService } from '../ai/service';
 import {
   clearBlindCheck,
   createPreset,
@@ -13,12 +15,14 @@ import {
   importFile,
   listPresets,
   loadState,
+  readTechnicalPlanTender,
   removeFile,
   saveUiState,
   selectPreset,
   updatePreset,
 } from '../blind-check/store';
 import { readFixedDocument, runBlindCheckAiReview, runBlindCheckFix, runBlindCheckInspection } from '../blind-check/service';
+import { runBlindCheckPresetExtraction } from '../blind-check/presetExtractionService';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -34,6 +38,14 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
   const bodyOf = (req: FastifyRequest): Record<string, unknown> => {
     const body = (req as FastifyRequest & { body: unknown }).body;
     return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  };
+  const projectAiRequestJson = async (projectId: number): Promise<(request: Record<string, unknown>) => Promise<unknown>> => {
+    if (!prisma) throw new Error('AI 配置不可用，无法提取格式要求');
+    const project = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
+    if (!project) throw new Error('项目不存在');
+    const config = await buildMerged(prisma, project.ownerId);
+    const ai = getAiService();
+    return (request) => ai.requestJson({ ...config, __sseProjectId: projectId }, request);
   };
 
   app.get('/blind-check/state', async (req) => loadState(getProjectId(req)));
@@ -108,6 +120,41 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
       return await runBlindCheckInspection(getProjectId(req));
     } catch (error) {
       return bad(reply, error, '暗标合规检查失败');
+    }
+  });
+
+  app.get('/blind-check/tender-sources', async (req) => {
+    const tender = await readTechnicalPlanTender(getProjectId(req));
+    return { technicalPlan: { available: tender.available, fileName: tender.fileName } };
+  });
+
+  app.post('/blind-check/extract-preset', async (req, reply) => {
+    const projectId = getProjectId(req);
+    try {
+      const requestJson = await projectAiRequestJson(projectId);
+      return await runBlindCheckPresetExtraction(projectId, { source: 'technical-plan', requestJson });
+    } catch (error) {
+      return bad(reply, error, '从招标文件提取格式要求失败');
+    }
+  });
+
+  app.post('/blind-check/extract-preset-file', async (req, reply) => {
+    const projectId = getProjectId(req);
+    try {
+      const { docs, errors, officeMissing } = await collectParsedImports(req);
+      const doc = docs[0];
+      if (!doc) {
+        return bad(reply, errors[0] || '未上传招标文件', '未上传招标文件', officeMissing ? 415 : 422);
+      }
+      const requestJson = await projectAiRequestJson(projectId);
+      return await runBlindCheckPresetExtraction(projectId, {
+        source: 'file',
+        fileName: doc.fileName,
+        content: doc.markdown,
+        requestJson,
+      });
+    } catch (error) {
+      return bad(reply, error, '从招标文件提取格式要求失败');
     }
   });
 

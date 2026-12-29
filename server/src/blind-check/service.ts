@@ -22,6 +22,7 @@ import {
   fixedOutputRelativePath,
   loadState,
   prepareInput,
+  readPresetTender,
   resolveWorkspacePath,
   saveFixResult,
   saveReview,
@@ -141,7 +142,7 @@ export async function runBlindCheckAiReview(
   assertHelper(service);
   const agentService = options.deps?.agentService;
   if (!agentService?.runTask) throw new Error('AI Agent 服务未初始化，无法运行复核');
-  const tenderNameFallback = input.preset.source?.tenderName || input.fileName;
+  let tenderNameFallback = input.preset.source?.tenderName || input.fileName;
   let tenderText = '';
   try {
     const { report: dumpReport } = await service.blindCheckDump(input.workspaceDir, {
@@ -152,7 +153,9 @@ export async function runBlindCheckAiReview(
       heading_fallback: true,
     });
     const dump = (dumpReport || {}) as unknown as { text?: string; images?: BlindCheckDumpImage[] };
-    tenderText = await readTenderText(input.workspaceDir);
+    const tender = await tenderForReview(projectId, input);
+    tenderText = tender.content;
+    tenderNameFallback = tender.fileName;
     const pageCount = await readDocumentPageCount(input.sourcePath);
     const result = await runBlindCheckReviewAgent({
       groups: state.result.groups,
@@ -194,6 +197,19 @@ async function readTenderText(workspaceDir: string): Promise<string> {
   } catch {
     return '';
   }
+}
+
+/** 优先使用 AI 提取预设时保存的招标正文，旧预设/手工预设回退到技术方案中的招标文件。 */
+async function tenderForReview(
+  projectId: number,
+  input: { preset: { id: string; source?: { tenderName?: string } }; fileName: string; workspaceDir: string },
+): Promise<{ content: string; fileName: string }> {
+  const presetTender = await readPresetTender(projectId, input.preset.id);
+  if (presetTender) return { content: presetTender.content, fileName: presetTender.fileName };
+  return {
+    content: await readTenderText(input.workspaceDir),
+    fileName: input.preset.source?.tenderName || input.fileName,
+  };
 }
 
 /** 自动修复：程序修复后可继续 AI 文字级修复；输出副本到工作区，原文件不改动。 */
@@ -348,7 +364,7 @@ export async function runBlindCheckFix(
             fixableRules,
             fixedDump,
             reviewImages,
-            tenderText: await readTenderText(input.workspaceDir),
+            tenderText: (await tenderForReview(projectId, input)).content,
             openXml: service,
             agentService,
           });
