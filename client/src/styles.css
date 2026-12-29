@@ -25,6 +25,7 @@
 @import './styles/feature-developer.css';
 @import './styles/feature-dashboard.css';
 @import './styles/feature-response-deviation.css';
+@import './styles/feature-dual-layer-pdf.css';
 @import './styles/feature-user-management.css';
 @import './styles/feature-prompt-management.css';
 @import './styles/feature-login.css';

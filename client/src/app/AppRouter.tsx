@@ -29,6 +29,7 @@ import TechnicalPlanHome from '../features/technical-plan/pages/TechnicalPlanHom
 import FeasibilityReportHome from '../features/feasibility-report/pages/FeasibilityReportHome';
 import SecondaryMenuPage from '../shared/ui/SecondaryMenuPage';
 import ResponseDeviationWorkbenchPage from '../features/response-deviation/pages/ResponseDeviationWorkbenchPage';
+import DualLayerPdfPage from '../features/dual-layer-pdf/pages/DualLayerPdfPage';
 
 interface AppRouterProps {
   activeSection: SectionId;
@@ -83,6 +84,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <BusinessBidPage />;
     case 'response-deviation-table':
       return <ResponseDeviationWorkbenchPage />;
+    case 'dual-layer-pdf':
+      return <DualLayerPdfPage />;
     case 'document-knowledge-base':
       return <KnowledgeBasePage />;
     case 'image-knowledge-base':

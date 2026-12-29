@@ -16,6 +16,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "tsx src/index.ts",
     "build:word-layout": "node scripts/build-word-layout-page.mjs",
+    "build:ocr-page": "node scripts/build-ocr-page.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev --name init",
     "db:seed": "tsx src/db/seed.ts"

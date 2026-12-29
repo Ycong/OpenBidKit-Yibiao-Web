@@ -24,6 +24,7 @@ const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>>
   'existing-plan-expansion': DocumentIcon,
   'business-bid': BriefcaseIcon,
   'response-deviation-table': CompareIcon,
+  'dual-layer-pdf': DocumentIcon,
   'knowledge-base': ArchiveIcon,
   'document-knowledge-base': ArchiveIcon,
   'image-knowledge-base': DocumentIcon,
