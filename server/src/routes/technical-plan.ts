@@ -10,6 +10,12 @@ import { buildMerged } from '../config/store';
 import { createTechnicalPlanStore } from '../technical-plan/store';
 import { createBidTemplateService } from '../technical-plan/bidTemplate';
 import {
+  calculateOriginalPlanRestoration,
+  collectOutlineLeafIds,
+  type OriginalPlanRestorationPlanLike,
+} from '../technical-plan/originalPlanRestoration';
+import { splitOriginalPlanSegments } from '../tasks/utils/contentGenerationHelpers';
+import {
   collectBusinessTableLeaves,
   generateBusinessTableContent,
   type BusinessTableContext,
@@ -300,5 +306,31 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     store.readTenderSourceMarkdown(getProjectId(req), (req.params as { sourceId: string }).sourceId),
   );
   app.get('/technical-plan/original-plan-markdown', async (req) => store.readOriginalPlanMarkdown(getProjectId(req)));
+
+  // 原方案还原统计：按当前目录与已落库的还原计划计算，不额外落库，刷新后仍可展示。
+  app.get('/technical-plan/original-plan-restoration', async (req, reply) => {
+    const projectId = getProjectId(req);
+    try {
+      const state = (await store.loadTechnicalPlan(projectId)) as unknown as Record<string, unknown>;
+      const originalMarkdown = await store.readOriginalPlanMarkdown(projectId);
+      const outlineData = state.outlineData as { outline?: Array<{ id?: unknown; children?: unknown }> } | null | undefined;
+      const leaves = collectOutlineLeafIds(outlineData?.outline || []);
+      const plans = (state.contentGenerationPlans || {}) as Record<string, OriginalPlanRestorationPlanLike>;
+      const originalPlanFile = state.originalPlanFile as { contentHash?: string } | null | undefined;
+      const stats = calculateOriginalPlanRestoration({
+        originalMarkdown,
+        sourceHash: String(originalPlanFile?.contentHash || ''),
+        segments: splitOriginalPlanSegments(originalMarkdown),
+        plans,
+        nodeIds: leaves,
+      });
+      return { ok: true, available: Boolean(originalPlanFile), ...stats };
+    } catch (error) {
+      const message = (error as Error).message || '读取原方案还原统计失败';
+      req.log.warn({ err: error, projectId }, 'original-plan restoration failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
   app.get('/technical-plan/bid-sections', async (req) => store.checkBidSections(getProjectId(req)));
 }

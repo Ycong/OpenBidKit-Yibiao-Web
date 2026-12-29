@@ -103,6 +103,17 @@ export interface BackgroundTaskState {
       illustration_generation_html_total?: number;
       illustration_generation_html_completed?: number;
       illustration_generation_step_label?: string;
+      /** 原方案还原统计（已有方案扩写工作流，口径与桌面一致）。 */
+      original_restoration?: {
+        source_hash?: string;
+        total_words?: number;
+        restored_words?: number;
+        rate?: number | null;
+        total_images?: number;
+        restored_images?: number;
+        total_segments?: number;
+        restored_segments?: number;
+      };
     };
   };
 }

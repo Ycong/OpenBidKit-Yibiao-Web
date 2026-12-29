@@ -6,7 +6,7 @@ import type { RejectionCheckWorkspaceState, RejectionDocumentRole } from '../../
 import type { BidAnalysisMode, BidAnalysisTaskState, BidSectionMode, ContentGenerationOptions, ContentGenerationPlanState, ContentGenerationRuntimeState, ContentGenerationSectionState, DetectedBidSection, GlobalFactGroupState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanStep, TechnicalPlanWorkflowKind } from '../../features/technical-plan/types';
 import type { ExportFormatConfig, ExportTemplateRecord } from './exportFormat';
 import type { OutlineData, OutlineExpansionMode, OutlineMode } from './outline';
-import type { BidTemplateAssetImage, BidTemplateAttachment, BidTemplateLayout, BidTemplateRuleTableFill, BidTemplateRuleTablesGenerateResult } from '../api/technical-plan';
+import type { BidTemplateAssetImage, BidTemplateAttachment, BidTemplateLayout, BidTemplateRuleTableFill, BidTemplateRuleTablesGenerateResult, OriginalPlanRestorationResult } from '../api/technical-plan';
 
 export interface TaskEvent<TState = unknown, TRejectionCheckState = unknown, TDuplicateCheckState = unknown> {
   task: unknown;
@@ -485,6 +485,7 @@ export interface YibiaoBridge {
     readTenderMarkdown: () => Promise<string>;
     readTenderSourceMarkdown: (sourceId: string) => Promise<string>;
     readOriginalPlanMarkdown: () => Promise<string>;
+    getOriginalPlanRestoration: () => Promise<OriginalPlanRestorationResult>;
     updateStep: (step: TechnicalPlanStep) => Promise<TechnicalPlanState>;
     setWorkflowKind: (workflowKind: TechnicalPlanWorkflowKind) => Promise<TechnicalPlanState>;
     switchWorkflowKind: (workflowKind: TechnicalPlanWorkflowKind) => Promise<TechnicalPlanState>;

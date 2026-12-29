@@ -94,6 +94,7 @@ interface WebBridge {
     readTenderMarkdown: () => Promise<string>;
     readTenderSourceMarkdown: (sourceId: string) => Promise<string>;
     readOriginalPlanMarkdown: () => Promise<string>;
+    getOriginalPlanRestoration: () => Promise<import('./technical-plan').OriginalPlanRestorationResult>;
     updateStep: (step: string) => Promise<TechnicalPlanState>;
     setWorkflowKind: (workflowKind: string) => Promise<TechnicalPlanState>;
     switchWorkflowKind: (workflowKind: string) => Promise<TechnicalPlanState>;
@@ -352,6 +353,7 @@ export function installWebBridge(): void {
       readTenderMarkdown: () => technicalPlanApi.readTenderMarkdown(),
       readTenderSourceMarkdown: (sourceId: string) => technicalPlanApi.readTenderSourceMarkdown(sourceId),
       readOriginalPlanMarkdown: () => technicalPlanApi.readOriginalPlanMarkdown(),
+      getOriginalPlanRestoration: () => technicalPlanApi.getOriginalPlanRestoration(),
       updateStep: (step: string) => technicalPlanApi.updateStep(step),
       setWorkflowKind: (workflowKind: string) => technicalPlanApi.setWorkflowKind(workflowKind),
       switchWorkflowKind: (workflowKind: string) => technicalPlanApi.switchWorkflowKind(workflowKind),
