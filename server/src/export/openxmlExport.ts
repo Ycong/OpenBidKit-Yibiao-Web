@@ -7,13 +7,14 @@
 //      · 商务模板章节以 <section data-yb-business-chapter> 占位，由 C# 按模版原样并入；
 //      · 技术方案叶子由 Markdown 渲染为受限 HTML（图片转 data-yb-asset-ref）；
 //      · 目录生成叶子输出 <p>YIBIAOTOC</p>，由 C# 生成 Word 目录域。
-//  - Web 端没有桌面 Electron 隐藏窗口测页码，目录页码留空并在 warnings 提示在 Word 中更新域。
+//  - 目录与页码引用：用 Playwright + @docx-editor.dev/core 测量 Word 布局页码并回填（见 pageNumbers.ts）。
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import * as cheerio from 'cheerio';
 import { renderMarkdownHtml } from './markdown';
 import { sanitizeFilename, formatExportTimestampMinute, type ExportWordPayload } from './format';
 import { getOpenXmlHelperService, type OpenXmlHelperService } from '../openxml/service';
+import { fillExportPageNumbers, type ExportPageAnchor, type ExportTocEntry } from './pageNumbers';
 import { isHtmlBodyContentMode } from '../technical-plan/outlineModes';
 import {
   createBidTemplateService,
@@ -274,12 +275,27 @@ export async function exportWordWithOpenXml(
     copyAssets: true,
     assetRoot: workspaceDir,
     wholeDocument: true,
+    tocMeasure: true,
     ...(template && template.chapters.length ? { businessTemplate: { input: template.input, chapters: template.chapters as unknown as Array<Record<string, unknown>> } } : {}),
   });
 
   const warnings = [...assembled.warnings, ...(result.businessWarnings || []).map((item) => String(item))];
-  if (result.toc && Array.isArray((result.toc as { entries?: unknown[] }).entries) && (result.toc as { entries: unknown[] }).entries.length) {
-    warnings.push('目录页码未自动测量：请在 Word 中右键目录 → 更新域，刷新页码');
+  let outputBytes = result.bytes;
+  const tocEntries = (result.toc as { entries?: ExportTocEntry[] } | null)?.entries || [];
+  const pageAnchors = (result.pageRefs as { anchors?: ExportPageAnchor[] } | null)?.anchors || [];
+  if (tocEntries.length || pageAnchors.length) {
+    onProgress?.({ phase: 'running', progress: 80, message: '正在测量并回填目录与页码引用。', warnings: [] });
+    const filled = await fillExportPageNumbers({
+      bytes: result.bytes,
+      toc: result.toc as { entries?: ExportTocEntry[] } | null,
+      pageRefs: result.pageRefs as { anchors?: ExportPageAnchor[] } | null,
+      tocOnlyBytes: result.tocOnlyBytes,
+      workspaceDir,
+      service,
+      onProgress: (message) => onProgress?.({ phase: 'running', progress: 90, message, warnings: [] }),
+    });
+    outputBytes = filled.bytes;
+    warnings.push(...filled.warnings);
   }
   if (result.pendingMarkCount) {
     warnings.push(`共 ${result.pendingMarkCount} 处“待填写”：在 Word 中搜索“待填写”逐项补充`);
@@ -287,7 +303,7 @@ export async function exportWordWithOpenXml(
   onProgress?.({ phase: 'completed', progress: 100, message: 'Word 文件已生成。', warnings });
 
   return {
-    buffer: Buffer.from(result.bytes),
+    buffer: Buffer.from(outputBytes),
     filename: buildOpenXmlExportFilename(payload),
     warnings,
     stats: { leafCount: assembled.leafCount, businessChapterCount: assembled.businessChapterIds.length },
