@@ -484,3 +484,37 @@
   font-size: inherit;
   line-height: inherit;
 }
+
+/* 汇总页正文配图：图片按卡片宽度自适应（配图导出为 1920px 级大图，不约束会把整页撑宽出横向滚动） */
+.project-summary-block,
+.project-summary-field,
+.project-summary-outline,
+.project-summary-outline-node,
+.project-summary-outline-content {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.project-summary-outline-content img,
+.project-summary-field img,
+.project-summary-biditem img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 12px auto;
+  border-radius: 10px;
+}
+
+.project-summary-outline-content p:has(> img:only-child),
+.project-summary-field p:has(> img:only-child),
+.project-summary-biditem p:has(> img:only-child) {
+  text-align: center;
+}
+
+.project-summary-outline-content .markdown-figure-caption,
+.project-summary-field .markdown-figure-caption,
+.project-summary-biditem .markdown-figure-caption {
+  text-align: center;
+  color: var(--yb-text-muted);
+  font-size: 12.5px;
+}

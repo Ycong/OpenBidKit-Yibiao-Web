@@ -17,6 +17,12 @@
   margin-bottom: 0;
 }
 
+/* 正文图片（含 yibiao-asset 配图）默认不超过容器宽度，避免 1920px 级大图撑破版面 */
+.markdown-viewer img {
+  max-width: 100%;
+  height: auto;
+}
+
 .markdown-viewer h1,
 .markdown-viewer h2,
 .markdown-viewer h3,
