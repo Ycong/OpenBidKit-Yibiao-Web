@@ -3020,6 +3020,20 @@ export function updateOutlineItemContent(items: OutlineItem[] | null | undefined
   });
 }
 
+// 读取当前可用的正文内容：优先使用运行期内存 sections（full regenerate 时持久化快照可能仍是
+// Rule 0 落库的 idle 占位，直接读快照会把已生成的小节误判为「没有可配图/可清理的正文」），
+// 内存里没有成功内容时再回退到持久化快照。
+export function resolveSuccessfulSectionContent(
+  localSections: Record<string, any> | null | undefined,
+  persistedSections: Record<string, any> | null | undefined,
+  itemId: string,
+): string {
+  const local = (localSections || {})[itemId];
+  if (local?.status === 'success' && String(local.content || '').trim()) return String(local.content || '');
+  const persisted = (persistedSections || {})[itemId];
+  return persisted?.status === 'success' ? String(persisted.content || '') : '';
+}
+
 export function clearOutlineContent(items: OutlineItem[] | null | undefined): OutlineItem[] {
   return (items || []).map((item) => {
     const { content, children, ...rest } = item;

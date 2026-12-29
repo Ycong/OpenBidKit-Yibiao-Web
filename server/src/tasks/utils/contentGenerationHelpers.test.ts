@@ -4,6 +4,7 @@ import {
   buildChapterContentMessages,
   computeGenerationWordTarget,
   normalizeOutlineWordControlSnapshot,
+  resolveSuccessfulSectionContent,
   stripRepeatedChapterTitle,
 } from './contentGenerationHelpers';
 
@@ -59,4 +60,34 @@ test('adds STEP03 section word requirement to chapter prompt', () => {
   assert.match(joined, /本小节目标字数约/);
   assert.match(joined, /硬性上限 2400 字/);
   assert.match(joined, /绝对不得超过上限/);
+});
+
+test('prefers in-memory successful section content over stale persisted snapshot', () => {
+  // full regenerate：Rule 0 把 idle 占位写进持久化快照，正文生成成功后内容只在内存 sections 里
+  const content = resolveSuccessfulSectionContent(
+    { s1: { status: 'success', content: '新生成的正文。' } },
+    { s1: { status: 'idle', content: '' } },
+    's1',
+  );
+  assert.equal(content, '新生成的正文。');
+});
+
+test('falls back to persisted snapshot when in-memory section has no successful content', () => {
+  assert.equal(
+    resolveSuccessfulSectionContent(
+      { s1: { status: 'error', content: '失败残留' } },
+      { s1: { status: 'success', content: '旧的正文。' } },
+      's1',
+    ),
+    '旧的正文。',
+  );
+  assert.equal(
+    resolveSuccessfulSectionContent(
+      {},
+      { s1: { status: 'success', content: '仅持久化有正文。' } },
+      's1',
+    ),
+    '仅持久化有正文。',
+  );
+  assert.equal(resolveSuccessfulSectionContent(undefined, undefined, 's1'), '');
 });

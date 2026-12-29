@@ -53,6 +53,7 @@ import {
   maxTablesForRequirement,
   pruneContentGenerationPlans,
   clearOutlineContent,
+  resolveSuccessfulSectionContent,
   countRetainedTablePlans,
   normalizeReferenceDocumentIds,
   createContentDeveloperLogger,
@@ -3640,9 +3641,7 @@ workspace 文件说明：
   }
 
   function getCurrentSuccessfulContent(item: any): string {
-    const currentSections = (technicalPlan.contentGenerationSections || sections) as ContentSectionMap;
-    const section = currentSections[item.id] || {};
-    return section.status === 'success' ? String(section.content || '') : '';
+    return resolveSuccessfulSectionContent(sections, technicalPlan.contentGenerationSections as ContentSectionMap, item.id);
   }
 
   function buildTableCleanupTargets(cleanupTargetItemId = ''): any[] {
@@ -3868,7 +3867,11 @@ workspace 文件说明：
       .filter(({ item }: any) => !scopedTargetId || item.id === scopedTargetId)
       .map(({ item }: any) => ({ item, id: item.id, title: item.title || '未命名章节', content: getCurrentSuccessfulContent(item) }))
       .filter((section: any) => String(section.content || '').trim());
-    if (!targetSections.length) return { ran: false, generated: 0, failed: 0 };
+    if (!targetSections.length) {
+      logs = [...logs, '正文配图跳过：没有可配图的小节。'];
+      await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
+      return { ran: false, generated: 0, failed: 0 };
+    }
 
     const itemById = new Map<string, any>(targetSections.map((section: any) => [section.id, section.item]));
     contentStats.phase = 'illustration-planning';
