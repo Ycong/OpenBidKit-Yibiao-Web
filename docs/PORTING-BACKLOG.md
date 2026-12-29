@@ -26,7 +26,7 @@
 - 剩余真实助手 job 接入（`7fc3080`）：`service.ts` 新增 `appendGeneratedChapters`、`insertBodyHtml`、`blindCheckInspect/Fix/Edit/Dump`，测试机真实助手验证通过；核实 `render-business-template` 等 6 个名字是桌面 Electron 编排分支而非 C# job，Web 已由 `rule_tables` + `fill-template-fields` 覆盖。
 - AI 分类两轮校验修复（`7fc3080`）：`apply-template-fields` 失败时把校验错误与上一轮分类回传 AI，最多 2 轮，仍失败才回退本地分类；`meta.aiRepairRounds` 与抽取提示展示修复轮数。
 - 目录与页码引用自动测量（`fe2b35c`/`57928d3`）：Playwright Chromium + `@docx-editor.dev/core@2.15.0` 预打包浏览器 bundle 测量 Word 布局；整本与 toc-only 最多 3 轮修正后经 `fill-toc-page-numbers` 回填目录和 `{{YBPAGE}}` 页码引用；整本组装修复被引用小节 `YIBIAOANCHOR` 锚点标记与默认 `export_format.page`；测试机真实 Chromium + 真实助手全链路验证通过（目录页码、正文引用均正确，无占位）。
-- 暗标检查程序检查与自动修复核心（`0f0077f`）：Web 新增「暗标检查」页面与 `/api/blind-check/*`（项目工作区存储、内置 4 套预设与我的预设编辑、上传/检查/修复/下载）；调用真实助手 `blind-check-inspect/fix`，Chromium Canvas 完成彩色图片抽样与转灰度；真实助手 fixture 检查 19 处（3 高/12 中/4 低）默认修复后 0 处并结构校验通过；彩色图片检查/转灰度验证通过；HTTP 与浏览器全流程通过。剩余：AI 复核、AI 预设提取、AI 文字修复/对账、资信库敏感词、明暗标识别、进度 SSE。
+- 暗标检查程序检查、自动修复、AI 复核与 AI 修复（`0f0077f`/`f620f8a`/`e2c2b38`）：Web 新增「暗标检查」页面与 `/api/blind-check/*`（项目工作区存储、内置 4 套预设与我的预设编辑、上传/检查/修复/下载）；真实助手 `blind-check-inspect/fix/dump/edit` + Chromium Canvas 彩色图片抽样与转灰度；AI 复核校验/合并最终问题清单，AI 修复通过 Pi 动态工具 `apply-edits`/`recheck` 做文字级修改、复查并逐条对账；纯逻辑与假助手测试 18 项、真实复核与修复/下载/浏览器验证通过。剩余：AI 预设提取、图片画面 `inspect-image`、资信库敏感词、明暗标识别、进度 SSE。
 
 ## 1. 商务标 / 完整投标文件闭环（P0 剩余最大块）
 
@@ -43,7 +43,7 @@
 
 | # | 工作 | 桌面参考 | Web 现状 |
 | --- | --- | --- | --- |
-| 3.1 | 暗标检查与修复（明暗标识别、合规检查、原格式一键修复） | `blindCheck*.cjs`、`blind-check` feature、OpenXmlHelper `blind-check-inspect/fix/edit/dump` | **程序检查 + 自动修复核心与 AI 复核已完成（`0f0077f`/`f620f8a`）**：Web `features/blind-check` 四步页面 + `server/src/blind-check/`；AI 复核（`review.ts`/`reviewAgent.ts`/`runBlindCheckAiReview`/`POST /blind-check/run-review`）把标书 dump、程序检查结果、格式预设和 `technical-plan/tender.md` 交给 Pi Agent，经 Ajv 校验后合并候选判定、AI 补充问题和条款要求，页面展示复核结论、条款对照与最终问题列表；`review.test.ts` 8 项 + `blindCheck.test.ts` 5 项通过，真实 Pi Agent 与测试机页面验证通过（临时项目 14 已删除；详情见 `docs/HANDOFF-2026-12-29.md` §2.1）。**剩余**：AI 预设提取（`blindCheckPresetExtraction`）、AI 文字级修复与逐条对账（`blind-check-dump/edit` + 处理结果/应用修改）、AI 修复与 `apply-edits`/`recheck`、图片画面查看（Web 无 `inspect-image`，相关条款由 Agent 判 unknown，需人工核对）、资信库敏感词（当前仅预设 keywords）、明暗标识别（`bidDarkModeDetection`）、检查/修复/复核进度 SSE 与任务日志。 |
+| 3.1 | 暗标检查与修复（明暗标识别、合规检查、原格式一键修复） | `blindCheck*.cjs`、`blind-check` feature、OpenXmlHelper `blind-check-inspect/fix/edit/dump` | **程序检查 + 自动修复、AI 复核与 AI 文字级修复/逐条对账已完成（`0f0077f`/`f620f8a`/`e2c2b38`）**：Web `features/blind-check` 四步页面 + `server/src/blind-check/`；AI 复核（`review.ts`/`reviewAgent.ts`/`runBlindCheckAiReview`）把 dump、程序结果、预设与 `technical-plan/tender.md` 交给 Pi Agent，经 Ajv 校验后合并候选判定、AI 问题和条款要求；AI 修复（`fixAgent.ts` + Pi 可选 `create_tools`）提供 `apply-edits`（替换文字/删段/清除图片 alt）与 `recheck`，校验 `处理结果.json`，按复查结果输出 `fixResult.items`（固定/待人工、原因、位置、修改内容）与待人工汇总；支持未勾选程序修复项时仅 AI 修复，AI 失败保留程序修复和已发生的文字修改。测试 `review.test.ts` 13 项 + `blindCheck.test.ts` 5 项通过；真实链路 fixture 范围 22 处 → 待人工 1 处（AI 2 条修改），AI-only 3 处 → 1 处；详情见 `docs/HANDOFF-2026-12-29.md` §2.1。**剩余**：AI 预设提取（`blindCheckPresetExtraction`）、图片画面查看（Web 无 `inspect-image`，图片画面问题留给人工）、资信库敏感词（当前仅预设 keywords）、明暗标识别（`bidDarkModeDetection`）、检查/修复/复核进度 SSE 与任务日志；完整处理结果 JSON 未单独落盘、修复后的条款状态未回写检查结果页。 |
 | 3.2 | 可行性研究报告 | `feasibility-report` feature、`feasibility*.cjs` | 全缺 |
 | 3.3 | 双层 PDF / 离线 OCR | `dual-layer-pdf` feature、`dualLayerPdf/`、`playwright-pdf-worker.cjs`、`ocr-v1` | 全缺（`mutool` 已随镜像打包，OCR 未移植） |
 | 3.4 | 知识库全局检索、图片知识库 | `knowledge-base` feature（2026-09-03 / 2026-08-25） | 仅文档知识库（文件夹/文档/解析/匹配） |
