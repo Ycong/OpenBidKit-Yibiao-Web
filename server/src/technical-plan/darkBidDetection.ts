@@ -1,6 +1,12 @@
 // 自动识别当前投标范围招标原文是否包含暗标编制/评审要求。
-// 对应桌面 bidDarkModeDetection.cjs：按上下文切分文本，调用文本模型输出 is_dark_bid；任一为 true 即暗标。
+// 对应桌面 bidDarkModeDetection.cjs：配置 Jev 时先按 20 万字符分段调用 Jev Noul，
+// 失败/非法段交给普通文本模型按上下文切分识别 is_dark_bid；任一为 true 即暗标。
 import { splitUserTextByContextLimit } from '../document/userTextSplitter';
+import {
+  normalizeJevProbability,
+  resolveJevConfig,
+  splitJevSegments,
+} from './bidSectionModeDetection';
 
 const darkBidQuestion = {
   instructions: '本次招标文件对投标文件（技术标或整本响应文件）是否明确提出了“暗标”编制或暗标评审要求？',
@@ -12,6 +18,7 @@ const darkBidQuestion = {
 
 export interface DarkBidAiService {
   getConfig: () => Record<string, unknown>;
+  requestJevNoul?: (request: Record<string, unknown>) => Promise<unknown>;
   requestJson: (request: Record<string, unknown>) => Promise<unknown>;
 }
 
@@ -21,7 +28,39 @@ export async function detectBidDarkMode(
   signal?: AbortSignal,
 ): Promise<'dark' | 'bright'> {
   const config = typeof aiService.getConfig === 'function' ? aiService.getConfig() : {};
-  const textInputs = splitUserTextByContextLimit(String(markdown || ''), config);
+  const text = String(markdown || '');
+  const jev = resolveJevConfig(config);
+  let inputs = [text];
+  if (jev.apiKey && typeof aiService.requestJevNoul === 'function') {
+    const segments = splitJevSegments(text);
+    const results = await Promise.allSettled(
+      segments.map((state) => aiService.requestJevNoul!({
+        baseUrl: jev.baseUrl,
+        modelName: jev.modelName,
+        apiKey: jev.apiKey,
+        state,
+        question: darkBidQuestion,
+        signal,
+      })),
+    );
+    signal?.throwIfAborted();
+    let dark = false;
+    const failedSegments: string[] = [];
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        const probability = normalizeJevProbability(result.value);
+        if (probability === null) failedSegments.push(segments[index]);
+        else if (probability >= 0.5) dark = true;
+      } else {
+        failedSegments.push(segments[index]);
+      }
+    });
+    if (dark) return 'dark';
+    inputs = failedSegments;
+    if (!inputs.length) return 'bright';
+  }
+
+  const textInputs = inputs.flatMap((input) => splitUserTextByContextLimit(input, config));
   const results = await Promise.allSettled(textInputs.map((text) => aiService.requestJson({
     messages: [
       {
