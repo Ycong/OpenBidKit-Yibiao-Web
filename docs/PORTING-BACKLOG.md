@@ -2,7 +2,7 @@
 
 > 记录时间：2026-12-29
 > 桌面版基线：`OpenBidKit_Yibiao` `4ddb5895`（2026-12-29 12:39）
-> Web 版基线：`OpenBidKit-Yibiao-Web` `7fc3080`（2026-12-29，接手后追加见 `docs/HANDOFF-2026-12-29.md` §2.1）
+> Web 版基线：`OpenBidKit-Yibiao-Web` `57928d3`（2026-12-29，接手后追加见 `docs/HANDOFF-2026-12-29.md` §2.1）
 > 说明：本清单只列“桌面已有、Web 尚未移植或仅部分移植”的工作；已完成项见文末。桌面仓库持续更新，移植前先 `git fetch` 对照最新提交。
 > 接手开发请看 `docs/HANDOFF-2026-12-29.md`（当前状态、未完成事项做法、环境与踩坑）。
 
@@ -25,16 +25,17 @@
 - 规则表 AI 自动编制（`77f43fc`/`4761712`）：`POST /technical-plan/bid-template/rule-tables/generate`，单轮 AI 输出 `tables`（`from` 原地填写 / `like` 补行）、`slots`（新建整表）、`unresolved`；结果落 `rule-tables.json` 并回填 `template-filled.docx`，保留普通字段值；对话框有“AI 自动编制规则表”按钮与已保存摘要，手工 `from` 微调会保留 AI `like`/`slot` 结果。
 - 剩余真实助手 job 接入（`7fc3080`）：`service.ts` 新增 `appendGeneratedChapters`、`insertBodyHtml`、`blindCheckInspect/Fix/Edit/Dump`，测试机真实助手验证通过；核实 `render-business-template` 等 6 个名字是桌面 Electron 编排分支而非 C# job，Web 已由 `rule_tables` + `fill-template-fields` 覆盖。
 - AI 分类两轮校验修复（`7fc3080`）：`apply-template-fields` 失败时把校验错误与上一轮分类回传 AI，最多 2 轮，仍失败才回退本地分类；`meta.aiRepairRounds` 与抽取提示展示修复轮数。
+- 目录与页码引用自动测量（`fe2b35c`/`57928d3`）：Playwright Chromium + `@docx-editor.dev/core@2.15.0` 预打包浏览器 bundle 测量 Word 布局；整本与 toc-only 最多 3 轮修正后经 `fill-toc-page-numbers` 回填目录和 `{{YBPAGE}}` 页码引用；整本组装修复被引用小节 `YIBIAOANCHOR` 锚点标记与默认 `export_format.page`；测试机真实 Chromium + 真实助手全链路验证通过（目录页码、正文引用均正确，无占位）。
 
 ## 1. 商务标 / 完整投标文件闭环（P0 剩余最大块）
 
 | # | 工作 | 桌面参考 | Web 现状 |
 | --- | --- | --- | --- |
-| 2.1 | 商务表格叶子自动生成：`rule-page`（点对点应答/页码检索表）、`priced-boq`（已标价工程量清单）、`bid-opening-summary`（开标一览表/分项一览表）、节能环保清单、投标总价大小写联动、标段包号透传与十进制精确计价 | `contentRules/builtinCategories/rulePageRule.cjs`、`rulePageTables.cjs`、`openxmlhelper/.../RuleTableWriter.cs`、`TemplateTableExpander.cs`、`contentRules/fixedFlows/businessRenderRule.cjs` | **部分完成**：已实现 `rule-page` / `bid-opening-summary` / `priced-boq` 三类叶子 AI 生成 Markdown 表格（`server/src/technical-plan/businessTables.ts` + `POST /technical-plan/business-tables/generate` + 目录页“生成商务表格”按钮 + 整本导出渲染为 Word 表格，缺失数据写【待填写】）。未完成：节能环保清单等其余商务表类型、投标总价大小写联动、标段包号透传、十进制精确计价、页码引用与资信库图片 |
+| 2.1 | 商务表格叶子自动生成：`rule-page`（点对点应答/页码检索表）、`priced-boq`（已标价工程量清单）、`bid-opening-summary`（开标一览表/分项一览表）、节能环保清单、投标总价大小写联动、标段包号透传与十进制精确计价 | `contentRules/builtinCategories/rulePageRule.cjs`、`rulePageTables.cjs`、`openxmlhelper/.../RuleTableWriter.cs`、`TemplateTableExpander.cs`、`contentRules/fixedFlows/businessRenderRule.cjs` | **部分完成**：已实现 `rule-page` / `bid-opening-summary` / `priced-boq` 三类叶子 AI 生成 Markdown 表格（`server/src/technical-plan/businessTables.ts` + `POST /technical-plan/business-tables/generate` + 目录页“生成商务表格”按钮 + 整本导出渲染为 Word 表格，缺失数据写【待填写】）。未完成：节能环保清单等其余商务表类型、投标总价大小写联动、标段包号透传、十进制精确计价、资信库图片（页码引用已随 2.5 完成） |
 | 2.2 | 商务模板完整提取流程（挖槽拆分、专项指南、agent 语义理解，已移除旧正则扫描器） | `templateExtractionTask.cjs`、`bidTemplateExtractionTask.cjs`、`materialCatalog.cjs`、`openxmlBusinessTemplateTool.cjs`、`businessAndRuleValidatorTool.cjs` | **基本完成**：`list-blocks` + 本地标题相似度定位 + `extract-chapters` + `scan-template-fields` + AI 语义槽位分类（`bidTemplatePrompt.ts` 移植统一挖槽指南/命名规则并按章节拆组，`bidTemplateClassification.ts` 规范化修复并展开 `positions`（span/insert/choose/attachment/table）、`removals`（含 heading-number）、`headings`、`repeats`、`table_expansions`、附件 `parts` 拆分；AI 失败/不可用回退本地确定性分类）+ `apply-template-fields` 生成带内容控件的最终模板与字段清单；落盘 `template-text.txt`/`template-preview.txt`/`classification.json`。`7fc3080` 起支持 AI 分类两轮校验修复（`apply-template-fields` 错误回传 AI）。未完成：桌面按内容模式的专项指南 wasm（rule-page 等专项规则提示词）、多份 Word 原件与定位 Agent、桌面多阶段 Agent 校验自检 |
 | 2.3 | 商务填表审阅 UI 与字段回填闭环（字段值编辑、回填预览、保存） | `BusinessFillDocument.tsx`、`BusinessFillReviewDialog.tsx`、`ApplyTemplateFieldsAction.cs` | **基本完成（2026-12-29 接手后）**：目录页「填写/修改商务模板字段（N）」对话框可按章节编辑文字/勾选/择一/附件；`BusinessTemplateLayoutPreview` 用 `read-template-layout` 还原原段落/表格/字段位置只读版式并实时显示草稿值；附件支持本地图片上传或从资信库（公司/人员资质）选图并落工作区 `attachments/`；规则表按原表行列填写并通过 `rule_tables` 回填；新增“AI 自动编制规则表”（单轮输出 `from`/`like`/`slots`/`unresolved`，回填并持久化 `rule-tables.json`）；保存调 `fill-template-fields` 生成 `template-filled.docx` 并持久化填写值，整本导出优先使用。**剩余**：规则表多轮校验修复与桌面专用校验器/资信库证据绑定、`kind="table"` 手工编辑、附件图片尺寸/多图 |
 | 2.4 | OpenXmlHelper 其余动作接入 | `render-business-template`、`check-empty-rule-page-shortcut`、`commit-rule-page-stage`、`check-scoped-empty-fill-shortcut`、`commit-scoped-fill`、`remove-section-tables`、`append-generated-chapters`、`slice-template-chapter`（已接）等 | **基本完成（`7fc3080`）**：`server/src/openxml/service.ts` 已接全部 `4ddb5895` 真实 job：`ping`、`list-blocks`、`scan-template-fields`、`read-template-layout`、`fill-template-fields`（含 `rule_tables`）、`apply-template-fields`、`render-restricted-html-docx`、`fill-toc-page-numbers`、`slice-template-chapter`、`append-generated-chapters`、`insert-body-html`、`blind-check-inspect/fix/edit/dump`；`extract-chapters` 经抽取流程通用 `runJob` 调用。说明：`render-business-template`、`check-empty-rule-page-shortcut`、`commit-rule-page-stage`、`check-scoped-empty-fill-shortcut`、`commit-scoped-fill`、`remove-section-tables`、`prepare-business-review`、`apply-user-review` 是桌面 Electron 编排分支，不是 C# job，Web 由字段/规则表回填与整本导出流程覆盖 |
-| 2.5 | 目录页码自动测量 | Electron 隐藏窗口测页码，`fillTocPageNumbers` 最多 3 轮 | 无测量，导出 warning 提示“在 Word 中右键目录 → 更新域” |
+| 2.5 | 目录页码自动测量 | Electron 隐藏窗口测页码，`fillTocPageNumbers` 最多 3 轮 | **已完成（`fe2b35c`/`57928d3`）**：`wordLayout.ts`（Playwright Chromium + `@docx-editor.dev/core@2.15.0` 预打包浏览器 bundle，读 `_Toc`/`_YbP`）+ `pageNumbers.ts`（整本/目录小文档最多 3 轮测页差，`fill-toc-page-numbers` 回填目录与页码引用，失败留空告警不阻断）+ `openxmlExport.ts`（`tocMeasure`、规则表/字段/正文引用收集与 `YIBIAOANCHOR` 锚点、默认 `export_format.page`）。真实 Chromium 与真实助手验证目录缓存页码 2/7、正文引用 7-12 / 第7页至第12页，无 `待填写`/`YBPAGE`/`0000`；`openxmlExport.test.ts` 9 项、`pageNumbers.test.ts` 3 项通过。剩余：商务模板章节锚点属性路径补一次真助手冒烟。 |
 | 2.6 | 商务标 / 投标计算器页面 | 桌面技术方案内商务填写与计算能力 | `BusinessBidPage.tsx`、菜单“投标计算器”仍为“正在开发中”占位 |
 
 ## 2. 独立功能模块（P1，整块缺失）
