@@ -42,6 +42,7 @@ const SECTION_TO_MODULE: Partial<Record<SectionId, SectionId>> = {
   // 标书检查
   'duplicate-check': 'bid-check',
   'rejection-check': 'bid-check',
+  'blind-check': 'bid-check',
   // 使用文档（faq 顶层 id 经 ASSIGNABLE_MODULES 回退解析，无需在此映射）
   'docs-usage': 'docs',
   'docs-config': 'docs',

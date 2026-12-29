@@ -1,0 +1,901 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useProject } from '../../../app/ProjectContext';
+import { useToast } from '../../../shared/ui';
+import { blindCheckApi, type BlindCheckWebState } from '../../../shared/api/blind-check';
+import { formatFileSize } from '../format';
+import { fixGroups } from '../fixItems';
+import {
+  presetSections,
+  presetTabs,
+  readProfileValue,
+  SIZE_CHOICES,
+  writeProfileValue,
+  type PresetField,
+} from '../presetFields';
+import type {
+  BlindCheckCategory,
+  BlindCheckFindingGroup,
+  BlindCheckPreset,
+  BlindCheckPresetTab,
+  BlindCheckProfile,
+  BlindCheckResultTab,
+  BlindCheckSeverity,
+  BlindCheckStep,
+} from '../types';
+
+const STEPS: Array<{ id: BlindCheckStep; label: string; hint: string }> = [
+  { id: 'upload', label: '选择标书', hint: '上传待检查的 .docx 副本' },
+  { id: 'preset', label: '格式要求', hint: '选择或编辑检查预设' },
+  { id: 'results', label: '检查结果', hint: '查看风险与问题位置' },
+  { id: 'fix', label: '自动修复', hint: '勾选修复项并下载副本' },
+];
+
+const CATEGORY_LABELS: Record<BlindCheckCategory, string> = {
+  privacy: '隐私与匿名',
+  structure: '结构',
+  page: '页面',
+  paragraph: '段落',
+  font: '字体',
+  text: '标点空格',
+  table: '表格',
+  consistency: '一致性',
+  image: '图片',
+  other: '其他',
+};
+
+const SEVERITY_LABELS: Record<BlindCheckSeverity, string> = {
+  high: '高风险',
+  medium: '中风险',
+  low: '低风险',
+};
+
+const RESULT_TABS: Array<{ id: BlindCheckResultTab; label: string }> = [
+  { id: 'all', label: '全部' },
+  ...Object.entries(CATEGORY_LABELS).map(([id, label]) => ({ id: id as BlindCheckCategory, label })),
+];
+
+const EMPTY_STATE: BlindCheckWebState = {
+  step: 'upload',
+  presetId: 'builtin-general',
+  presetTab: 'page',
+  resultTab: 'all',
+  useCredentialWords: false,
+  aiReviewEnabled: false,
+  fixAiEnabled: false,
+  file: null,
+  result: { status: 'idle', groups: [] },
+  review: { status: 'idle' },
+  issues: [],
+  fixRules: [],
+  fixResult: { status: 'idle', groups: [] },
+  currentSignature: null,
+  resultStale: false,
+  fixStale: false,
+  fixedDocumentAvailable: false,
+};
+
+function errorMessage(error: unknown, fallback: string): string {
+  const data = (error as { response?: { data?: { error?: unknown } } } | null)?.response?.data;
+  return String(data?.error || (error instanceof Error ? error.message : '')) || fallback;
+}
+
+function formatDuration(milliseconds: number): string {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '-';
+  return milliseconds >= 1000 ? `${(milliseconds / 1000).toFixed(2)}s` : `${Math.round(milliseconds)}ms`;
+}
+
+function blurOnEnter(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void {
+  if (event.key === 'Enter' && !event.shiftKey) event.currentTarget.blur();
+}
+
+function NumberEditor({ field, value, disabled, onCommit }: { field: PresetField; value: number | null; disabled: boolean; onCommit: (value: number | null) => void }) {
+  const [draft, setDraft] = useState(value === null || value === undefined ? '' : String(value));
+  useEffect(() => {
+    setDraft(value === null || value === undefined ? '' : String(value));
+  }, [value]);
+  const commit = () => {
+    const text = draft.trim();
+    if (!text) {
+      if (value !== null) onCommit(null);
+      return;
+    }
+    const next = Number(text);
+    if (!Number.isFinite(next) || (field.min !== undefined && next < field.min) || (field.max !== undefined && next > field.max)) {
+      setDraft(value === null || value === undefined ? '' : String(value));
+      return;
+    }
+    if (next !== value) onCommit(next);
+  };
+  return (
+    <div className="blind-check-number-control">
+      <input
+        type="number"
+        inputMode="decimal"
+        step="any"
+        value={draft}
+        placeholder={field.nullLabel || '不检查'}
+        disabled={disabled}
+        aria-label={field.label}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={blurOnEnter}
+        onBlur={commit}
+      />
+      {field.unit && <em>{field.unit}</em>}
+    </div>
+  );
+}
+
+function TextEditor({ field, value, disabled, onCommit }: { field: PresetField; value: string | null; disabled: boolean; onCommit: (value: string | null) => void }) {
+  const [draft, setDraft] = useState(value || '');
+  useEffect(() => {
+    setDraft(value || '');
+  }, [value]);
+  const commit = () => {
+    const next = draft.trim() || null;
+    if (next !== (value || null)) onCommit(next);
+  };
+  return (
+    <input
+      type="text"
+      className="blind-check-text-input"
+      value={draft}
+      list={field.kind === 'font' ? 'blind-check-font-list' : undefined}
+      placeholder={field.nullLabel || (field.kind === 'font' ? '填写字体名称' : '')}
+      disabled={disabled}
+      aria-label={field.label}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={blurOnEnter}
+      onBlur={commit}
+    />
+  );
+}
+
+function WordsEditor({ field, value, disabled, onCommit }: { field: PresetField; value: string[]; disabled: boolean; onCommit: (value: string[]) => void }) {
+  const [draft, setDraft] = useState(value.join('\n'));
+  useEffect(() => {
+    setDraft(value.join('\n'));
+  }, [value]);
+  const commit = () => {
+    const next = Array.from(new Set(draft.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)));
+    if (next.join('\n') !== value.join('\n')) onCommit(next);
+  };
+  return (
+    <textarea
+      className="blind-check-words-input"
+      rows={5}
+      value={draft}
+      placeholder="每行一个"
+      disabled={disabled}
+      aria-label={field.label}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+    />
+  );
+}
+
+function FieldEditor({ field, profile, disabled, onCommit }: { field: PresetField; profile: BlindCheckProfile; disabled: boolean; onCommit: (value: unknown) => void }) {
+  const value = readProfileValue(profile, field.path);
+  if (field.kind === 'switch') {
+    return (
+      <label className="blind-check-switch">
+        <input type="checkbox" checked={value === true} disabled={disabled} onChange={(event) => onCommit(event.target.checked)} aria-label={field.label} />
+        <span>{value === true ? '开启' : '关闭'}</span>
+      </label>
+    );
+  }
+  if (field.kind === 'number') {
+    return <NumberEditor field={field} value={(value as number | null) ?? null} disabled={disabled} onCommit={onCommit} />;
+  }
+  if (field.kind === 'words') {
+    return <WordsEditor field={field} value={Array.isArray(value) ? value.map(String) : []} disabled={disabled} onCommit={onCommit} />;
+  }
+  if (field.kind === 'font') {
+    return <TextEditor field={field} value={typeof value === 'string' ? value : null} disabled={disabled} onCommit={onCommit} />;
+  }
+  if (field.kind === 'size') {
+    return (
+      <select className="blind-check-select" value={value === null || value === undefined ? '' : String(value)} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : Number(event.target.value))} aria-label={field.label}>
+        <option value="">{field.nullLabel || '不检查'}</option>
+        {SIZE_CHOICES.map((choice) => (
+          <option key={choice.label} value={choice.value}>{choice.label}</option>
+        ))}
+      </select>
+    );
+  }
+  if (field.kind === 'select') {
+    return (
+      <select className="blind-check-select" value={value === null || value === undefined ? '' : String(value)} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : event.target.value)} aria-label={field.label}>
+        {field.nullLabel && <option value="">{field.nullLabel}</option>}
+        {(field.options || []).map((option) => (
+          <option key={option.value} value={option.value}>{option.label}</option>
+        ))}
+      </select>
+    );
+  }
+  // tristate / bold：null 用空串表示
+  const selected = value === null || value === undefined ? '' : value ? 'true' : 'false';
+  return (
+    <select className="blind-check-select" value={selected} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : event.target.value === 'true')} aria-label={field.label}>
+      <option value="">{field.nullLabel || '不检查'}</option>
+      <option value="true">{field.trueLabel || '是'}</option>
+      <option value="false">{field.falseLabel || '否'}</option>
+    </select>
+  );
+}
+
+function SummaryCards({ summary }: { summary?: { high: number; medium: number; low: number; total: number } | null }) {
+  if (!summary) return null;
+  return (
+    <div className="blind-check-summary-cards">
+      {(['high', 'medium', 'low'] as const).map((severity) => (
+        <article className={`is-${severity}`} key={severity}>
+          <span>{SEVERITY_LABELS[severity]}</span>
+          <strong>{summary[severity]}<small>处</small></strong>
+        </article>
+      ))}
+      <article className="is-total">
+        <span>合计</span>
+        <strong>{summary.total}<small>处</small></strong>
+      </article>
+    </div>
+  );
+}
+
+function FindingGroupList({ groups, emptyText }: { groups: BlindCheckFindingGroup[]; emptyText: string }) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  if (!groups.length) {
+    return <div className="blind-check-empty">{emptyText}</div>;
+  }
+  const toggle = (key: string) => setExpanded((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  return (
+    <div className="blind-check-group-list">
+      {groups.map((group, index) => {
+        const key = group.id || `${group.ruleId}-${index}`;
+        const open = expanded.has(key);
+        return (
+          <article className={`blind-check-group is-${group.severity}${open ? ' is-expanded' : ''}`} key={key}>
+            <button type="button" className="blind-check-group-row" onClick={() => toggle(key)} aria-expanded={open}>
+              <span className="blind-check-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+              <em className={`blind-check-severity is-${group.severity}`}>{SEVERITY_LABELS[group.severity] || group.severity}</em>
+              <strong title={group.message}>{group.message}</strong>
+              <span className="blind-check-category-tag">{CATEGORY_LABELS[group.category] || group.category}</span>
+              {group.candidate && <em className="blind-check-group-tag">候选</em>}
+              <span className="blind-check-group-count">{group.count} 处</span>
+            </button>
+            {open && (
+              <div className="blind-check-group-detail">
+                {group.ruleTitle && <p className="blind-check-rule-title">{group.ruleTitle} <code>{group.ruleId}</code></p>}
+                {group.items && group.items.length > 0 && (
+                  <div className="blind-check-locations">
+                    <h4>出现位置（{group.items.length}）</h4>
+                    {group.items.slice(0, 50).map((item, itemIndex) => (
+                      <div className="blind-check-location" key={`${item.where}-${itemIndex}`}>
+                        <strong>{item.where}</strong>
+                        <blockquote>{item.text || '（空）'}</blockquote>
+                        {item.detail && <p>{item.detail}</p>}
+                        {item.locator && <code>{item.locator}</code>}
+                      </div>
+                    ))}
+                    {group.items.length > 50 && <p className="blind-check-more">另有 {group.items.length - 50} 处未展示，完整列表可查看结果文件或修复后重新检查。</p>}
+                  </div>
+                )}
+                {group.samples && group.samples.length > 0 && (
+                  <div className="blind-check-locations">
+                    <h4>样例（{group.samples.length}）</h4>
+                    {group.samples.map((sample, sampleIndex) => (
+                      <div className="blind-check-location" key={`${sample.where}-${sampleIndex}`}>
+                        <strong>{sample.where}</strong>
+                        <blockquote>{sample.text || '（空）'}</blockquote>
+                        {sample.detail && <p>{sample.detail}</p>}
+                        {sample.origin && <p className="blind-check-origin">来源：{sample.origin}</p>}
+                        {sample.hint && <p className="blind-check-hint">修改建议：{sample.hint}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function BlindCheckPage() {
+  const { showToast } = useToast();
+  const { activeProjectId, resolved } = useProject();
+  const [state, setState] = useState<BlindCheckWebState>(EMPTY_STATE);
+  const [presets, setPresets] = useState<BlindCheckPreset[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<'upload' | 'check' | 'fix' | 'download' | 'preset' | 'name' | null>(null);
+  const [presetTab, setPresetTab] = useState<BlindCheckPresetTab>('page');
+  const [resultTab, setResultTab] = useState<BlindCheckResultTab>('all');
+  const [step, setStep] = useState<BlindCheckStep>('upload');
+  const [presetNameDraft, setPresetNameDraft] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activePreset = presets.find((preset) => preset.id === state.presetId) || presets[0];
+  const editable = Boolean(activePreset && !activePreset.builtin);
+
+  const applyState = useCallback((next: BlindCheckWebState) => {
+    setState(next);
+    setStep(next.step);
+    setPresetTab(next.presetTab);
+    setResultTab(next.resultTab);
+  }, []);
+
+  const reload = useCallback(async () => {
+    if (activeProjectId == null) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [nextState, list] = await Promise.all([blindCheckApi.loadState(), blindCheckApi.listPresets()]);
+      applyState(nextState);
+      setPresets(list);
+      const preset = list.find((item) => item.id === nextState.presetId) || list[0];
+      setPresetNameDraft(preset?.name || '');
+    } catch (error) {
+      showToast(errorMessage(error, '读取暗标检查状态失败'), 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [activeProjectId, applyState, showToast]);
+
+  useEffect(() => {
+    if (!resolved) return;
+    void reload();
+  }, [reload, resolved]);
+
+  useEffect(() => {
+    if (activePreset) setPresetNameDraft(activePreset.name);
+  }, [activePreset?.id, activePreset?.name]);
+
+  const changeStep = (next: BlindCheckStep) => {
+    setStep(next);
+    void blindCheckApi.saveUiState({ step: next }).then(setState).catch(() => undefined);
+  };
+
+  const changePresetTab = (next: BlindCheckPresetTab) => {
+    setPresetTab(next);
+    void blindCheckApi.saveUiState({ presetTab: next }).catch(() => undefined);
+  };
+
+  const changeResultTab = (next: BlindCheckResultTab) => {
+    setResultTab(next);
+    void blindCheckApi.saveUiState({ resultTab: next }).catch(() => undefined);
+  };
+
+  const handleFileChosen = async (file: File | null) => {
+    if (!file) return;
+    setBusy('upload');
+    try {
+      const next = await blindCheckApi.importFile(file);
+      applyState(next);
+      showToast('已选择待检文档', 'success');
+    } catch (error) {
+      showToast(errorMessage(error, '选择待检文档失败'), 'error');
+    } finally {
+      setBusy(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const removeFile = async () => {
+    setBusy('upload');
+    try {
+      applyState(await blindCheckApi.removeFile());
+      showToast('已移除待检文档', 'success');
+    } catch (error) {
+      showToast(errorMessage(error, '移除待检文档失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const resetAll = async () => {
+    setBusy('upload');
+    try {
+      applyState(await blindCheckApi.clear());
+      showToast('已重置暗标检查', 'success');
+    } catch (error) {
+      showToast(errorMessage(error, '重置暗标检查失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const selectPreset = async (presetId: string) => {
+    setBusy('preset');
+    try {
+      applyState(await blindCheckApi.selectPreset(presetId));
+    } catch (error) {
+      showToast(errorMessage(error, '选择预设失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const copyPreset = async () => {
+    if (!activePreset) return;
+    setBusy('preset');
+    try {
+      const { preset, state: next } = await blindCheckApi.createPreset({ basePresetId: activePreset.id });
+      const list = await blindCheckApi.listPresets();
+      setPresets(list);
+      applyState(next);
+      setPresetNameDraft(preset.name);
+      showToast(`已创建我的预设「${preset.name}」`, 'success');
+    } catch (error) {
+      showToast(errorMessage(error, '创建预设失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const savePresetName = async () => {
+    if (!editable || !activePreset) return;
+    const name = presetNameDraft.trim();
+    if (!name || name === activePreset.name) return;
+    setBusy('name');
+    try {
+      const next = await blindCheckApi.updatePreset(activePreset.id, { name });
+      setPresets(await blindCheckApi.listPresets());
+      setState(next);
+    } catch (error) {
+      showToast(errorMessage(error, '保存预设名称失败'), 'error');
+      setPresetNameDraft(activePreset.name);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const deletePreset = async () => {
+    if (!editable || !activePreset) return;
+    if (!window.confirm(`删除预设「${activePreset.name}」？`)) return;
+    setBusy('preset');
+    try {
+      const next = await blindCheckApi.deletePreset(activePreset.id);
+      setPresets(await blindCheckApi.listPresets());
+      applyState(next);
+      showToast('已删除预设', 'success');
+    } catch (error) {
+      showToast(errorMessage(error, '删除预设失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const commitProfileField = async (field: PresetField, value: unknown) => {
+    if (!editable || !activePreset) return;
+    const profile = writeProfileValue(activePreset.profile, field.path, value);
+    setPresets((current) => current.map((preset) => (preset.id === activePreset.id ? { ...preset, profile } : preset)));
+    setBusy('preset');
+    try {
+      const next = await blindCheckApi.updatePreset(activePreset.id, { profile });
+      setState(next);
+    } catch (error) {
+      showToast(errorMessage(error, '保存预设失败'), 'error');
+      await reload();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runCheck = async () => {
+    if (!state.file) return;
+    setBusy('check');
+    try {
+      const next = await blindCheckApi.runCheck();
+      applyState(next);
+      setStep('results');
+      void blindCheckApi.saveUiState({ step: 'results' }).catch(() => undefined);
+      if (next.result.status === 'error') {
+        showToast(next.result.error || '暗标检查失败', 'error');
+      } else {
+        const summary = next.result.summary;
+        showToast(summary && summary.total ? `检查完成：高风险 ${summary.high} 处、中风险 ${summary.medium} 处、低风险 ${summary.low} 处。` : '检查完成，未发现问题。', summary?.high ? 'info' : 'success');
+      }
+    } catch (error) {
+      showToast(errorMessage(error, '启动暗标检查失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleFixRule = (ruleId: string, enabled: boolean) => {
+    const nextRules = enabled ? [...state.fixRules, ruleId] : state.fixRules.filter((item) => item !== ruleId);
+    const unique = Array.from(new Set(nextRules));
+    setState((current) => ({ ...current, fixRules: unique }));
+    void blindCheckApi.saveUiState({ fixRules: unique }).then((next) => setState((current) => ({ ...current, fixRules: next.fixRules }))).catch((error) => {
+      showToast(errorMessage(error, '保存修复项失败'), 'error');
+      void reload();
+    });
+  };
+
+  const runFix = async () => {
+    if (!state.file || state.fixRules.length === 0) return;
+    setBusy('fix');
+    try {
+      const next = await blindCheckApi.runFix({ fixRules: state.fixRules });
+      applyState(next);
+      setStep('fix');
+      void blindCheckApi.saveUiState({ step: 'fix' }).catch(() => undefined);
+      if (next.fixResult.status === 'error') showToast(next.fixResult.error || '暗标自动修复失败', 'error');
+      else showToast('自动修复完成，已生成修复副本', 'success');
+    } catch (error) {
+      showToast(errorMessage(error, '启动暗标自动修复失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const downloadFixed = async () => {
+    setBusy('download');
+    try {
+      const { blob, fileName } = await blindCheckApi.downloadFixedDocument();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      showToast('修复副本已开始下载', 'success');
+    } catch (error) {
+      showToast(errorMessage(error, '下载修复副本失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const result = state.result;
+  const fixResult = state.fixResult;
+  const groups = result.groups || [];
+  const fixGroupsRemaining = fixResult.groups || [];
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const group of groups) counts[group.category] = (counts[group.category] || 0) + group.count;
+    return counts;
+  }, [groups]);
+  const filteredGroups = resultTab === 'all' ? groups : groups.filter((group) => group.category === resultTab);
+
+  const ruleCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const group of groups) counts[group.ruleId] = (counts[group.ruleId] || 0) + group.count;
+    return counts;
+  }, [groups]);
+
+  const fixRuleCount = state.fixRules.length;
+  const checkReady = Boolean(state.file && result.status === 'success' && !state.resultStale);
+  const fixEditable = checkReady && busy !== 'fix';
+
+  if (!resolved) return <div className="blind-check-page"><div className="blind-check-empty">正在加载项目…</div></div>;
+  if (activeProjectId == null) return <div className="blind-check-page"><div className="blind-check-empty">请先在仪表盘创建或选择项目。</div></div>;
+
+  return (
+    <div className="blind-check-page">
+      <datalist id="blind-check-font-list">
+        {['宋体', '黑体', '楷体', '仿宋', '仿宋_GB2312', '微软雅黑', '方正小标宋简体', 'Times New Roman', 'Arial', 'Calibri', '仿宋简体'].map((font) => <option value={font} key={font} />)}
+      </datalist>
+      <header className="blind-check-header">
+        <div>
+          <span className="section-kicker">标书检查 · 暗标合规</span>
+          <h1>暗标检查</h1>
+          <p>按格式预设检查版式、页面、字体、标点与身份信息；检查与修复都在副本上进行，不修改原文件。</p>
+        </div>
+        <div className="blind-check-header-actions">
+          <button type="button" className="blind-check-secondary" onClick={() => void resetAll()} disabled={busy !== null}>重置检查</button>
+        </div>
+      </header>
+
+      <nav className="blind-check-steps" aria-label="暗标检查步骤">
+        {STEPS.map((item, index) => (
+          <button type="button" key={item.id} className={`blind-check-step${step === item.id ? ' is-active' : ''}`} onClick={() => changeStep(item.id)} disabled={!state.file && item.id !== 'upload' && item.id !== 'preset'}>
+            <em>{String(index + 1).padStart(2, '0')}</em>
+            <span><strong>{item.label}</strong><small>{item.hint}</small></span>
+          </button>
+        ))}
+      </nav>
+
+      {loading ? <div className="blind-check-empty">正在读取暗标检查状态…</div> : null}
+
+      {step === 'upload' && !loading && (
+        <section className="blind-check-panel">
+          <div className="blind-check-panel-head">
+            <div><span className="section-kicker">STEP 01</span><h2>选择待检查的标书</h2></div>
+            <p>仅支持 .docx；.doc / .wps 请先另存为 .docx。检查与修复都在工作区副本上进行。</p>
+          </div>
+          <div className="blind-check-upload-box">
+            <div className="blind-check-upload-icon">DOCX</div>
+            <div>
+              <strong>{state.file ? state.file.fileName : '尚未选择文件'}</strong>
+              <p>{state.file ? `${formatFileSize(state.file.size)} · 导入时间 ${new Date(state.file.importedAt).toLocaleString('zh-CN', { hour12: false })}` : '选择一份需要检查的投标文件（.docx）'}</p>
+            </div>
+            <div className="blind-check-upload-actions">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                style={{ display: 'none' }}
+                onChange={(event) => void handleFileChosen(event.target.files?.[0] || null)}
+              />
+              <button type="button" className="primary-action" onClick={() => fileInputRef.current?.click()} disabled={busy !== null}>
+                {busy === 'upload' ? '上传中…' : state.file ? '更换文件' : '选择文件'}
+              </button>
+              {state.file && (
+                <button type="button" className="blind-check-secondary" onClick={() => void removeFile()} disabled={busy !== null}>移除文件</button>
+              )}
+            </div>
+          </div>
+          <ul className="blind-check-guide">
+            <li>格式预设决定检查项；内置预设只读，可复制为“我的预设”后修改。</li>
+            <li>程序检查按 C# 暗标规则引擎逐段核对；检查结果会列出每组问题的样例/位置。</li>
+            <li>AI 复核、AI 预设提取与 AI 文字修复暂未接入 Web 版，本轮为空。</li>
+          </ul>
+          <div className="blind-check-panel-footer">
+            <button type="button" className="primary-action" onClick={() => changeStep('preset')} disabled={!state.file || busy !== null}>下一步：格式要求</button>
+          </div>
+        </section>
+      )}
+
+      {step === 'preset' && !loading && (
+        <section className="blind-check-panel">
+          <div className="blind-check-panel-head">
+            <div><span className="section-kicker">STEP 02</span><h2>格式要求</h2></div>
+            <p>选择与招标文件要求一致的预设；没有现成预设时先复制“通用”，再逐项修改。</p>
+          </div>
+          <div className="blind-check-preset-toolbar">
+            <label className="blind-check-preset-picker">
+              <span>当前预设</span>
+              <select className="blind-check-select" value={state.presetId} onChange={(event) => void selectPreset(event.target.value)} disabled={busy !== null}>
+                {presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>{preset.name}{preset.builtin ? '（内置）' : '（我的）'}</option>
+                ))}
+              </select>
+            </label>
+            {editable && (
+              <label className="blind-check-preset-picker">
+                <span>预设名称</span>
+                <input
+                  className="blind-check-text-input"
+                  value={presetNameDraft}
+                  maxLength={30}
+                  disabled={busy !== null}
+                  onChange={(event) => setPresetNameDraft(event.target.value)}
+                  onBlur={() => void savePresetName()}
+                  onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                />
+              </label>
+            )}
+            <div className="blind-check-preset-actions">
+              <button type="button" className="blind-check-secondary" onClick={() => void copyPreset()} disabled={busy !== null}>复制为我的预设</button>
+              {editable && <button type="button" className="blind-check-danger" onClick={() => void deletePreset()} disabled={busy !== null}>删除预设</button>}
+            </div>
+          </div>
+          {activePreset && (
+            <div className="blind-check-preset-meta">
+              <strong>{activePreset.name}</strong>
+              <span>{activePreset.description}</span>
+              {!editable && <em>内置预设只读；复制后可编辑</em>}
+              {editable && busy === 'preset' && <em>正在保存…</em>}
+            </div>
+          )}
+          <nav className="blind-check-preset-tabs" aria-label="格式预设分类">
+            {presetTabs.filter((tab) => tab.id !== 'source').map((tab) => (
+              <button type="button" key={tab.id} className={presetTab === tab.id ? 'is-active' : ''} onClick={() => changePresetTab(tab.id)}>{tab.label}</button>
+            ))}
+          </nav>
+          {presetTab === 'source' ? (
+            <div className="blind-check-empty">AI 预设提取尚未接入 Web 版。</div>
+          ) : (
+            <div className="blind-check-preset-sections">
+              {(presetSections[presetTab] || []).map((section) => (
+                <section className="blind-check-preset-section" key={section.title}>
+                  <div className="blind-check-preset-section-head">
+                    <strong>{section.title}</strong>
+                    {section.description && <small>{section.description}</small>}
+                  </div>
+                  <div className="blind-check-field-list">
+                    {(section.fields || []).filter((field) => !field.visible || (activePreset ? field.visible(activePreset.profile) : false)).map((field) => (
+                      <div className="blind-check-field-row" key={field.path.join('.')}>
+                        <div className="blind-check-field-label">
+                          <strong>{field.label}</strong>
+                          {field.hint && <small>{field.hint}</small>}
+                        </div>
+                        {activePreset && (
+                          <FieldEditor
+                            field={field}
+                            profile={activePreset.profile}
+                            disabled={!editable || busy !== null}
+                            onCommit={(value) => void commitProfileField(field, value)}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+          <div className="blind-check-panel-footer">
+            <button type="button" className="blind-check-secondary" onClick={() => changeStep('upload')} disabled={busy !== null}>上一步</button>
+            <button type="button" className="primary-action" onClick={() => void runCheck()} disabled={!state.file || busy !== null}>
+              {busy === 'check' ? '正在检查，请稍候…' : '开始检查'}
+            </button>
+          </div>
+          {busy === 'check' && <div className="blind-check-notice">程序检查在服务器端运行，较大文档可能需要几十秒到数分钟；请勿关闭或刷新页面。</div>}
+        </section>
+      )}
+
+      {step === 'results' && !loading && (
+        <section className="blind-check-panel">
+          <div className="blind-check-panel-head">
+            <div><span className="section-kicker">STEP 03</span><h2>检查结果</h2></div>
+            <div className="blind-check-panel-actions">
+              <button type="button" className="blind-check-secondary" onClick={() => void runCheck()} disabled={!state.file || busy !== null}>
+                {busy === 'check' ? '检查中…' : '重新检查'}
+              </button>
+              <button type="button" className="primary-action" onClick={() => changeStep('fix')} disabled={!checkReady || busy !== null}>下一步：自动修复</button>
+            </div>
+          </div>
+          {!state.file && <div className="blind-check-empty">请先选择要检查的投标文件。</div>}
+          {state.file && result.status === 'idle' && !state.resultStale && (
+            <div className="blind-check-empty">
+              <strong>还没有检查结果</strong>
+              <p>当前预设：{activePreset?.name || '-'}。点击「重新检查」运行程序检查。</p>
+            </div>
+          )}
+          {state.resultStale && (
+            <div className="blind-check-warning">文件、格式预设或敏感词已变化，之前的检查结果已失效，请重新检查。</div>
+          )}
+          {result.status === 'error' && !state.resultStale && (
+            <div className="blind-check-error">
+              <strong>检查失败</strong>
+              <pre>{result.error || '暗标合规检查失败'}</pre>
+            </div>
+          )}
+          {result.status === 'success' && !state.resultStale && (
+            <>
+              <div className="blind-check-result-meta">
+                <span>预设：{result.presetName || activePreset?.name || '-'}</span>
+                {result.stats && <span>段落 {result.stats.paragraphs} · 表格 {result.stats.tables} · 图片 {result.stats.images} · 检查项 {result.stats.rulesChecked} · 耗时 {formatDuration(result.stats.durationMs)}</span>}
+              </div>
+              <SummaryCards summary={result.summary} />
+              {result.ruleErrors && result.ruleErrors.length > 0 && (
+                <div className="blind-check-warning">
+                  <strong>部分规则执行失败</strong>
+                  <ul>{result.ruleErrors.map((message, index) => <li key={index}>{message}</li>)}</ul>
+                </div>
+              )}
+              <nav className="blind-check-result-tabs" aria-label="问题分类">
+                {RESULT_TABS.map((tab) => {
+                  const count = tab.id === 'all' ? groups.reduce((sum, group) => sum + group.count, 0) : categoryCounts[tab.id] || 0;
+                  if (tab.id !== 'all' && count === 0) return null;
+                  return (
+                    <button type="button" key={tab.id} className={resultTab === tab.id ? 'is-active' : ''} onClick={() => changeResultTab(tab.id)}>
+                      {tab.label}<span>{count}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+              <FindingGroupList groups={filteredGroups} emptyText={result.summary?.total ? '该分类没有问题。' : '未发现问题。'} />
+            </>
+          )}
+        </section>
+      )}
+
+      {step === 'fix' && !loading && (
+        <section className="blind-check-panel">
+          <div className="blind-check-panel-head">
+            <div><span className="section-kicker">STEP 04</span><h2>自动修复</h2></div>
+            <p>修复在副本上进行，原文件不改动；未勾选的规则不会修改。</p>
+          </div>
+          {!state.file && <div className="blind-check-empty">请先选择文件并完成检查。</div>}
+          {state.file && !checkReady && (
+            <div className="blind-check-warning">请先在「检查结果」完成当前文件与预设的检查；检查条件变化后需重新检查才能修复。</div>
+          )}
+          {state.file && (
+            <>
+              <section className="blind-check-preset-section">
+                <div className="blind-check-preset-section-head">
+                  <strong>修复项</strong>
+                  <small>已开启 {fixRuleCount} 项；显示当前检查结果中对应规则的处数。</small>
+                </div>
+                <div className="blind-check-fix-groups">
+                  {fixGroups.map((group) => (
+                    <div className="blind-check-fix-group" key={group.id}>
+                      <div className="blind-check-fix-group-head">
+                        <strong>{group.title}</strong>
+                        <small>{group.description}</small>
+                      </div>
+                      {group.items.map((item) => {
+                        const count = ruleCounts[item.ruleId] || 0;
+                        const checked = state.fixRules.includes(item.ruleId);
+                        return (
+                          <label className="blind-check-fix-row" key={item.ruleId}>
+                            <input type="checkbox" checked={checked} onChange={(event) => toggleFixRule(item.ruleId, event.target.checked)} disabled={!fixEditable || busy !== null} />
+                            <span>
+                              <strong>{item.label}</strong>
+                              <small>{item.hint}</small>
+                            </span>
+                            <em className={count ? 'has-issues' : ''}>{count ? `当前 ${count} 处` : '未发现'}</em>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <div className="blind-check-panel-footer blind-check-fix-footer">
+                <button type="button" className="primary-action" onClick={() => void runFix()} disabled={!checkReady || busy !== null || state.fixRules.length === 0}>
+                  {busy === 'fix' ? '正在修复，请稍候…' : fixResult.status === 'success' && !state.fixStale ? '重新修复' : '开始修复'}
+                </button>
+                {state.fixedDocumentAvailable && !state.fixStale && (
+                  <button type="button" className="blind-check-secondary" onClick={() => void downloadFixed()} disabled={busy !== null}>
+                    {busy === 'download' ? '下载中…' : '下载修复副本'}
+                  </button>
+                )}
+              </div>
+              {busy === 'fix' && <div className="blind-check-notice">自动修复与修复后复查在服务器端运行，较大文档可能需要数十秒；请勿关闭页面。</div>}
+              {fixResult.status === 'error' && !state.fixStale && (
+                <div className="blind-check-error">
+                  <strong>修复失败（原文件未改动）</strong>
+                  <pre>{fixResult.error || '暗标自动修复失败'}</pre>
+                </div>
+              )}
+              {state.fixStale && fixResult.status === 'success' && (
+                <div className="blind-check-warning">文件、格式预设或敏感词已变化，之前的修复结果已失效，请重新检查后再修复。</div>
+              )}
+              {fixResult.status === 'success' && !state.fixStale && (
+                <section className="blind-check-fix-result">
+                  <div className="blind-check-result-meta">
+                    <strong>修复结果</strong>
+                    <span>修复前（勾选范围内）→ 修复后剩余问题</span>
+                  </div>
+                  <div className="blind-check-fix-summary">
+                    <SummaryCards summary={fixResult.beforeSummary || null} />
+                    <div className="blind-check-arrow">→</div>
+                    <SummaryCards summary={fixResult.afterSummary || null} />
+                  </div>
+                  {fixResult.fixes && Object.keys(fixResult.fixes).length > 0 && (
+                    <div className="blind-check-fix-counts">
+                      {Object.entries(fixResult.fixes).filter(([, count]) => count > 0).map(([ruleId, count]) => (
+                        <span key={ruleId}>{fixRuleName(ruleId)}<strong>{count} 处</strong></span>
+                      ))}
+                    </div>
+                  )}
+                  {fixResult.validation?.checked && (
+                    <p className="blind-check-validation">修复副本已通过 Word 结构校验（原错误 {fixResult.validation.originalErrors} → 修复后 {fixResult.validation.fixedErrors}）。</p>
+                  )}
+                  {fixResult.notes && fixResult.notes.length > 0 && (
+                    <ul className="blind-check-notes">{fixResult.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+                  )}
+                  <h3>修复后仍需人工处理的问题</h3>
+                  <FindingGroupList groups={fixGroupsRemaining} emptyText="修复后未发现剩余问题。" />
+                </section>
+              )}
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function fixRuleName(ruleId: string): string {
+  for (const group of fixGroups) {
+    const item = group.items.find((entry) => entry.ruleId === ruleId);
+    if (item) return item.label;
+  }
+  return ruleId;
+}

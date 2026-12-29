@@ -106,6 +106,12 @@ export const appMenuItems: AppMenuItem[] = [
         description: '硬性条款与响应完整性',
         icon: 'shield',
       },
+      {
+        id: 'blind-check',
+        label: '暗标检查',
+        description: '格式预设检查、身份信息与版式风险修复',
+        icon: 'shield',
+      },
     ],
   },
   {

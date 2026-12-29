@@ -14,6 +14,7 @@ export type SectionId =
   | 'bid-check'
   | 'duplicate-check'
   | 'rejection-check'
+  | 'blind-check'
   | 'template-settings'
   | 'my-templates'
   | 'new-template'

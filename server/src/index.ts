@@ -16,6 +16,7 @@ import { assetLibraryRoutes } from './routes/asset-library';
 import { personnelRoutes } from './routes/personnel';
 import { duplicateCheckRoutes } from './routes/duplicate-check';
 import { rejectionCheckRoutes } from './routes/rejection-check';
+import { blindCheckRoutes } from './routes/blind-check';
 import { documentRoutes } from './routes/documents';
 import { exportRoutes } from './routes/export';
 import { illustrationRoutes } from './routes/illustrations';
@@ -206,6 +207,7 @@ await app.register(
         bidCheckApp.addHook('onRequest', requireBidCheck);
         await bidCheckApp.register(duplicateCheckRoutes, { prefix: '/api' });
         await bidCheckApp.register(rejectionCheckRoutes, { prefix: '/api' });
+        await bidCheckApp.register(blindCheckRoutes, { prefix: '/api' });
       });
     });
   },

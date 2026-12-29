@@ -19,6 +19,7 @@ import KnowledgeBasePage from '../features/knowledge-base/pages/KnowledgeBasePag
 import AssetLibraryPage from '../features/asset-library/pages/AssetLibraryPage';
 import PersonnelLibraryPage from '../features/personnel/pages/PersonnelLibraryPage';
 import RejectionCheckPage from '../features/rejection-check/pages/RejectionCheckPage';
+import BlindCheckPage from '../features/blind-check/pages/BlindCheckPage';
 import SettingsPage from '../features/settings/pages/SettingsPage';
 import DocsPage from '../features/docs/pages/DocsPage';
 import FaqPage from '../features/feedback/pages/FaqPage';
@@ -89,6 +90,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <DuplicateCheckPage />;
     case 'rejection-check':
       return <RejectionCheckPage />;
+    case 'blind-check':
+      return <BlindCheckPage />;
     case 'my-templates':
       return editingTemplateId
         ? <ExportFormatPage mode="edit" templateId={editingTemplateId} onBack={() => setEditingTemplateId(null)} />
