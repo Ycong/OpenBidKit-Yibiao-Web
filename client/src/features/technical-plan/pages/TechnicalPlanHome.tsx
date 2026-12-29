@@ -170,7 +170,7 @@ function workflowLabel(kind: TechnicalPlanWorkflowKind) {
 }
 
 function hasRunningTechnicalPlanTask(state: TechnicalPlanState) {
-  return [state.bidSectionExtractionTask, state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask]
+  return [state.bidSectionExtractionTask, state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask, state.bidDocumentAdjustmentTask]
     .some((task) => task?.status === 'running' || task?.status === 'pausing');
 }
 
@@ -745,6 +745,32 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
           };
         }
 
+        if (taskType === 'bid-document-adjustment') {
+          return {
+            ...prev,
+            bidDocumentAdjustmentTask: latestTask || trimTaskLogs(technicalPlan.bidDocumentAdjustmentTask),
+            documentAdjustmentEnabled: hasOwnField(technicalPlan, 'documentAdjustmentEnabled')
+              ? Boolean(technicalPlan.documentAdjustmentEnabled)
+              : prev.documentAdjustmentEnabled,
+            outlineData: hasOwnField(technicalPlan, 'outlineData') ? (technicalPlan.outlineData || null) : prev.outlineData,
+            contentGenerationSections: hasOwnField(technicalPlan, 'contentGenerationSections')
+              ? (technicalPlan.contentGenerationSections || {})
+              : prev.contentGenerationSections,
+            contentGenerationPlans: hasOwnField(technicalPlan, 'contentGenerationPlans')
+              ? (technicalPlan.contentGenerationPlans || {})
+              : prev.contentGenerationPlans,
+            contentIllustrationPlan: hasOwnField(technicalPlan, 'contentIllustrationPlan')
+              ? technicalPlan.contentIllustrationPlan
+              : prev.contentIllustrationPlan,
+            contentGenerationRuntime: hasOwnField(technicalPlan, 'contentGenerationRuntime')
+              ? technicalPlan.contentGenerationRuntime
+              : prev.contentGenerationRuntime,
+            contentGenerationTask: hasOwnField(technicalPlan, 'contentGenerationTask')
+              ? trimTaskLogs(technicalPlan.contentGenerationTask)
+              : prev.contentGenerationTask,
+          };
+        }
+
         return prev;
       });
     });
@@ -970,6 +996,18 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
     if (saved) setState((prev) => ({ ...prev, ...saved }));
   };
 
+  // 重置正文阶段：停止/清空正文与调整任务并恢复手动修改模式（目录、全局事实、配置保留）。
+  const resetContentStage = async () => {
+    const result = await window.yibiao?.tasks.resetContentGeneration?.() as { success?: boolean; message?: string; state?: Partial<TechnicalPlanState> } | undefined;
+    if (result && typeof result === 'object' && result.state) {
+      setState((prev) => ({ ...prev, ...result.state }));
+    } else {
+      const next = await window.yibiao?.technicalPlan.loadState();
+      if (next) setState((prev) => ({ ...prev, ...next }));
+    }
+    showToast(result?.message || '正文阶段已重置', 'success');
+  };
+
   const resetTechnicalPlan = async () => {
     if (!window.confirm('会清空整个技术方案编写进度，是否确认？')) {
       return;
@@ -1168,11 +1206,15 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
           workflowKind={workflowKind}
           outlineData={state.outlineData}
           task={state.contentGenerationTask}
+          adjustmentTask={state.bidDocumentAdjustmentTask}
+          documentAdjustmentEnabled={state.documentAdjustmentEnabled}
           contentGenerationOptions={state.contentGenerationOptions}
           contentIllustrationPlan={state.contentIllustrationPlan}
           sections={state.contentGenerationSections}
           onContentGenerationOptionsChange={saveContentGenerationOptions}
           onContentSaved={saveChapterContent}
+          onContentGenerationReset={resetContentStage}
+          onAdjustmentStateChange={(next) => setState((prev) => ({ ...prev, ...next }))}
         />
       )}
       {state.step === 'expand' && (

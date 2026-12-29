@@ -106,6 +106,9 @@ interface WebBridge {
     saveGlobalFacts: (globalFacts: unknown) => Promise<TechnicalPlanState>;
     saveContentGenerationOptions: (options: unknown) => Promise<TechnicalPlanState>;
     saveChapterContent: (payload: { nodeId: string; content: string }) => Promise<TechnicalPlanState>;
+    enableDocumentAdjustment: () => Promise<TechnicalPlanState>;
+    disableDocumentAdjustment: () => Promise<TechnicalPlanState>;
+    getLatestExportFailure: () => Promise<{ ok: boolean; failure: import('./technical-plan').ExportFailureRecord | null }>;
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     getBidTemplate: () => Promise<import('./technical-plan').BidTemplateState>;
     extractBidTemplate: () => Promise<import('./technical-plan').BidTemplateExtractResult>;
@@ -192,8 +195,10 @@ interface WebBridge {
     cancelPendingBidAnalysis: () => Promise<{ success: boolean }>;
     startOutlineGeneration: (payload?: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload?: unknown) => Promise<unknown>;
-    startContentGeneration: (payload?: unknown) => Promise<unknown>;
-    pauseContentGeneration: () => Promise<unknown>;
+      startContentGeneration: (payload?: unknown) => Promise<unknown>;
+      startBidDocumentAdjustment: (payload?: unknown) => Promise<unknown>;
+      resetContentGeneration: () => Promise<unknown>;
+      pauseContentGeneration: () => Promise<unknown>;
     startRejectionItemsExtraction: (payload?: unknown) => Promise<unknown>;
     startRejectionCheck: (payload?: unknown) => Promise<unknown>;
     startDuplicateAnalysis: (payload?: unknown) => Promise<unknown>;
@@ -350,6 +355,8 @@ export function installWebBridge(): void {
       startOutlineGeneration: (payload?: unknown) => tasksApi.startOutlineGeneration(payload as Record<string, unknown> | undefined),
       startGlobalFactsGeneration: (payload?: unknown) => tasksApi.startGlobalFactsGeneration(payload as Record<string, unknown> | undefined),
       startContentGeneration: (payload?: unknown) => tasksApi.startContentGeneration(payload as Record<string, unknown> | undefined),
+      startBidDocumentAdjustment: (payload?: unknown) => tasksApi.startBidDocumentAdjustment(payload as Record<string, unknown> | undefined),
+      resetContentGeneration: () => tasksApi.resetContentGeneration(),
       pauseContentGeneration: () => tasksApi.pauseContentGeneration(),
       startRejectionItemsExtraction: (payload?: unknown) => tasksApi.startRejectionItemsExtraction(payload as Record<string, unknown> | undefined),
       startRejectionCheck: (payload?: unknown) => tasksApi.startRejectionCheck(payload as Record<string, unknown> | undefined),
@@ -392,6 +399,9 @@ export function installWebBridge(): void {
       saveGlobalFacts: (globalFacts: unknown) => technicalPlanApi.saveGlobalFacts(globalFacts),
       saveContentGenerationOptions: (options: unknown) => technicalPlanApi.saveContentGenerationOptions(options),
       saveChapterContent: (payload) => technicalPlanApi.saveChapterContent(payload),
+      enableDocumentAdjustment: () => technicalPlanApi.enableDocumentAdjustment(),
+      disableDocumentAdjustment: () => technicalPlanApi.disableDocumentAdjustment(),
+      getLatestExportFailure: () => technicalPlanApi.getLatestExportFailure(),
       clear: () => technicalPlanApi.clear(),
       getBidTemplate: () => technicalPlanApi.getBidTemplate(),
       extractBidTemplate: () => technicalPlanApi.extractBidTemplate(),

@@ -95,6 +95,15 @@ export const technicalPlanApi = {
     if (files[0]) fd.append('file', files[0], files[0].name);
     return http.post<ImportResult>('/technical-plan/import-original-plan-document', fd).then((r) => r.data);
   },
+  enableDocumentAdjustment(): Promise<TechnicalPlanState> {
+    return http.post<TechnicalPlanState>('/technical-plan/document-adjustment/enable', {}).then((r) => r.data);
+  },
+  disableDocumentAdjustment(): Promise<TechnicalPlanState> {
+    return http.post<TechnicalPlanState>('/technical-plan/document-adjustment/disable', {}).then((r) => r.data);
+  },
+  getLatestExportFailure(): Promise<{ ok: boolean; failure: ExportFailureRecord | null }> {
+    return http.get<{ ok: boolean; failure: ExportFailureRecord | null }>('/technical-plan/export-failure/latest').then((r) => r.data);
+  },
   getBidTemplate(): Promise<BidTemplateState> {
     return http.get<BidTemplateState>('/technical-plan/bid-template').then((r) => r.data);
   },
@@ -320,4 +329,29 @@ export interface BidTemplateLayoutCheckReport {
     pageRefCount: number;
   };
   issues: BidTemplateLayoutIssue[];
+}
+
+/** 导出失败现场（服务端 technical-plan/export-failures/<id>/failure.json 摘要）。 */
+export interface ExportFailureRecord {
+  id: string;
+  at: string;
+  errors: Array<{ message: string; code?: string; stack?: string }>;
+  snapshot: { project_name?: string; export_format?: unknown; workspaceDir?: string };
+  details: { phase?: string; issues?: Array<{ section?: string; file?: string; problems?: string[] }> };
+  dir?: string;
+}
+
+/** 正文 AI 调整任务统计（stats.adjustment）。 */
+export interface DocumentAdjustmentStats {
+  origin?: 'adjust' | 'export';
+  requirement?: string;
+  section_ids?: string[];
+  failure_id?: string;
+  phase?: 'preparing' | 'adjusting' | 'refreshing' | 'verifying' | 'completed' | 'error' | 'paused';
+  summary?: string;
+  changed_node_ids?: string[];
+  content_revision?: string;
+  rule_page_recompile?: boolean;
+  export_verified?: boolean;
+  warnings?: string[];
 }

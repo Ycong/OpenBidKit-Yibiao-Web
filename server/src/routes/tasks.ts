@@ -32,6 +32,7 @@ export async function taskRoutes(app: FastifyInstance, _opts: FastifyPluginOptio
   app.post('/tasks/start-outline-generation', startHandler((u, p) => taskService.startOutlineGeneration(u, p)));
   app.post('/tasks/start-global-facts-generation', startHandler((u, p) => taskService.startGlobalFactsGeneration(u, p)));
   app.post('/tasks/start-content-generation', startHandler((u, p) => taskService.startContentGeneration(u, p)));
+  app.post('/tasks/start-bid-document-adjustment', startHandler((u, p) => taskService.startBidDocumentAdjustment(u, p)));
   app.post('/tasks/start-rejection-items-extraction', startHandler((u, p) => taskService.startRejectionItemsExtraction(u, p)));
   app.post('/tasks/start-rejection-check', startHandler((u, p) => taskService.startRejectionCheck(u, p)));
   app.post('/tasks/start-duplicate-analysis', startHandler((u, p) => taskService.startDuplicateAnalysis(u, p)));
@@ -47,4 +48,13 @@ export async function taskRoutes(app: FastifyInstance, _opts: FastifyPluginOptio
   });
 
   app.get('/tasks/active', async (req) => taskService.getActiveTasks(getProjectId(req)));
+
+  app.post('/tasks/reset-content-generation', async (req, reply) => {
+    try {
+      return await taskService.resetContentGeneration(getProjectId(req));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return reply.code(409).send({ error: message });
+    }
+  });
 }

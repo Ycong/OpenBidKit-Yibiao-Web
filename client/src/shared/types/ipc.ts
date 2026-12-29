@@ -515,6 +515,9 @@ export interface YibiaoBridge {
     saveGlobalFacts: (globalFacts: GlobalFactGroupState[]) => Promise<TechnicalPlanState>;
     saveContentGenerationOptions: (options: ContentGenerationOptions) => Promise<TechnicalPlanState>;
     saveChapterContent: (payload: { nodeId: string; content: string }) => Promise<TechnicalPlanState>;
+    enableDocumentAdjustment: () => Promise<TechnicalPlanState>;
+    disableDocumentAdjustment: () => Promise<TechnicalPlanState>;
+    getLatestExportFailure: () => Promise<{ ok: boolean; failure: { id: string; at: string; errors: Array<{ message: string; code?: string; stack?: string }>; snapshot: Record<string, unknown>; details: Record<string, unknown>; dir?: string } | null }>;
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     getBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; aiGroupCount?: number; aiRepairRounds?: number; positionCount?: number; removalCount?: number; repeatCount?: number; tableExpansionCount?: number } | null; fields: { version?: number; chapters?: Array<Record<string, unknown>>; fields?: Array<{ id: string; name: string; subject?: string; section?: string; fill_by?: string; signature?: boolean; instruction?: string; kind?: string; options?: string[]; table_id?: string; row?: number; entry?: boolean; context?: string }> } | null; candidates?: unknown[]; values?: Record<string, unknown> | null; ruleTables?: BidTemplateRuleTableFill[] | null; hasFilled: boolean }>;
     extractBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; aiGroupCount?: number; aiRepairRounds?: number; positionCount?: number; removalCount?: number; repeatCount?: number; tableExpansionCount?: number } | null; fieldCount: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; candidates: unknown[] }>;
@@ -562,6 +565,8 @@ export interface YibiaoBridge {
     startOutlineGeneration: (payload: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload: unknown) => Promise<unknown>;
     startContentGeneration: (payload: unknown) => Promise<unknown>;
+    startBidDocumentAdjustment: (payload?: unknown) => Promise<unknown>;
+    resetContentGeneration: () => Promise<unknown>;
     pauseContentGeneration: () => Promise<unknown>;
     startRejectionItemsExtraction: (payload: unknown) => Promise<unknown>;
     startRejectionCheck: (payload: unknown) => Promise<unknown>;

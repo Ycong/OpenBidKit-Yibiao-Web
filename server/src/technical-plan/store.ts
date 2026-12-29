@@ -140,6 +140,9 @@ export interface TechnicalPlanState {
   contentGenerationPlans: Record<string, ContentGenerationPlanState>;
   contentIllustrationPlan?: unknown;
   contentGenerationRuntime?: unknown;
+  /** 正文 AI 调整启用标记（持久化于工作区 technical-plan/document-adjustment.json）。 */
+  documentAdjustmentEnabled?: boolean;
+  bidDocumentAdjustmentTask?: BackgroundTaskState;
   outlineData: OutlineData | null;
   darkBidMode?: 'bright' | 'dark' | null;
   darkBidSourceHash?: string | null;
@@ -170,12 +173,14 @@ const INITIAL_STATE = {
   globalFacts: [],
   contentGenerationSections: {},
   contentGenerationPlans: {},
+  documentAdjustmentEnabled: false,
   outlineData: null,
   darkBidMode: null,
   darkBidSourceHash: null,
 };
 
 const DARK_BID_FILE = 'technical-plan/dark-bid.json';
+const DOCUMENT_ADJUSTMENT_FILE = 'technical-plan/document-adjustment.json';
 
 async function readDarkBidDetection(projectId: number, tenderHash: string | null): Promise<{ darkBidMode: 'bright' | 'dark' | null; darkBidSourceHash: string | null }> {
   try {
@@ -197,6 +202,30 @@ async function saveDarkBidDetection(projectId: number, darkBidMode: unknown, dar
   const filePath = createWorkspacePaths(projectId).resolve(DARK_BID_FILE);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, JSON.stringify({ mode, sourceHash }, null, 2), 'utf8');
+}
+
+// 正文 AI 调整启用标记：启用后目录/正文的修改由调整任务承担（Web 无本地 SQLite 会话，
+// 状态与任务仍在 PG/任务表；仅把启用标记与导出失败现场落在项目工作区，等价于桌面 meta 标记）。
+async function readDocumentAdjustmentEnabled(projectId: number): Promise<boolean> {
+  try {
+    const raw = JSON.parse(await fs.readFile(createWorkspacePaths(projectId).resolve(DOCUMENT_ADJUSTMENT_FILE), 'utf8')) as { enabled?: unknown };
+    return raw.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+async function writeDocumentAdjustmentEnabled(projectId: number, enabled: boolean): Promise<void> {
+  const filePath = createWorkspacePaths(projectId).resolve(DOCUMENT_ADJUSTMENT_FILE);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, JSON.stringify({ enabled: Boolean(enabled), updatedAt: new Date().toISOString() }, null, 2), 'utf8');
+}
+
+// 正文/目录重置时同步清理调整启用标记与导出失败现场（对应桌面 clearDocumentAdjustment）。
+async function clearDocumentAdjustmentArtifacts(projectId: number): Promise<void> {
+  const paths = createWorkspacePaths(projectId);
+  await fs.rm(paths.resolve(DOCUMENT_ADJUSTMENT_FILE), { force: true }).catch(() => {});
+  await fs.rm(paths.resolve('technical-plan/export-failures'), { recursive: true, force: true }).catch(() => {});
 }
 
 // 招标解析任务规范集（移植自 bidAnalysisTask.cjs 的 tasks 数组，仅取 id/label/required）。
@@ -239,6 +268,7 @@ const TASK_FIELD_TYPES: Record<string, string> = {
   outlineGenerationTask: 'outline-generation',
   globalFactsTask: 'global-facts-generation',
   contentGenerationTask: 'content-generation',
+  bidDocumentAdjustmentTask: 'bid-document-adjustment',
 };
 const TASK_TYPE_FIELDS: Record<string, string> = Object.fromEntries(
   Object.entries(TASK_FIELD_TYPES).map(([field, type]) => [type, field]),
@@ -898,6 +928,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       contentIllustrationPlan: readJson(meta.contentIllustrationPlanJson, undefined),
       contentGenerationSections: await loadContentSections(projectId, outlineData),
       contentGenerationPlans: await loadContentPlans(projectId),
+      documentAdjustmentEnabled: await readDocumentAdjustmentEnabled(projectId),
       outlineData,
       darkBidMode: darkBid.darkBidMode,
       darkBidSourceHash: darkBid.darkBidSourceHash,
@@ -915,19 +946,30 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
 
   async function assertContentEditingAllowed(projectId: number, client: Db): Promise<void> {
     const row = await client.technicalPlanTask.findFirst({
-      where: { projectId, type: 'content-generation', status: { in: ['running', 'pausing', 'paused'] } },
+      where: {
+        projectId,
+        type: { in: ['content-generation', 'bid-document-adjustment'] },
+        status: { in: ['running', 'pausing', 'paused'] },
+      },
       select: { status: true },
     });
-    if (row) throw new Error('当前正文生成任务正在运行或已暂停，请先完成任务再编辑正文');
+    if (row) throw new Error('当前正文生成或 AI 调整任务正在运行或已暂停，请先完成任务再编辑正文');
+    if (await readDocumentAdjustmentEnabled(projectId)) {
+      throw new Error('已启用 AI 调整，正文修改请通过 AI 调整完成；如需手动修改，请先重置正文阶段');
+    }
   }
 
-  async function assertOutlineMutationAllowed(projectId: number, client: Db): Promise<void> {
+  async function assertOutlineMutationAllowed(projectId: number, client: Db, reason?: string): Promise<void> {
     const task = await client.technicalPlanTask.findFirst({
-      where: { projectId, type: 'content-generation' },
-      select: { status: true },
+      where: { projectId, type: { in: ['content-generation', 'bid-document-adjustment'] } },
+      select: { status: true, type: true },
     });
     if (task && ['running', 'pausing', 'paused'].includes(task.status)) {
-      throw new Error('正文生成任务正在运行或暂停中，请结束后再调整目录');
+      throw new Error('正文生成或 AI 调整任务正在运行或暂停中，请结束后再调整目录');
+    }
+    // 启用 AI 调整后只允许排序；整目录替换（生成目录）会清空正文并恢复手动模式。
+    if (reason && !['sort', 'replace'].includes(reason) && await readDocumentAdjustmentEnabled(projectId)) {
+      throw new Error('已启用 AI 调整，目录修改请通过 AI 调整完成；如需手动调整，请先重置正文阶段');
     }
   }
 
@@ -1230,8 +1272,10 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     await client.technicalPlanOutlineNode.updateMany({ where: { projectId }, data: { content: '', updatedAt: ts } });
     await client.technicalPlanContentSection.deleteMany({ where: { projectId } });
     await client.technicalPlanContentPlan.deleteMany({ where: { projectId } });
-    await client.technicalPlanTask.deleteMany({ where: { projectId, type: 'content-generation' } });
+    await client.technicalPlanTask.deleteMany({ where: { projectId, type: { in: ['content-generation', 'bid-document-adjustment'] } } });
     await updateMeta(projectId, { contentGenerationRuntimeJson: null, contentIllustrationPlanJson: null }, client);
+    // 重置正文阶段恢复手动模式（对应桌面 clearContentGenerationState → clearDocumentAdjustment）。
+    await clearDocumentAdjustmentArtifacts(projectId);
   }
 
   async function clearDownstreamFromTender(projectId: number, client: Db): Promise<void> {
@@ -1271,6 +1315,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       },
       client,
     );
+    await clearDocumentAdjustmentArtifacts(projectId);
   }
 
   async function clearDownstreamFromBidSectionChange(projectId: number, client: Db): Promise<void> {
@@ -1293,6 +1338,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       },
       client,
     );
+    await clearDocumentAdjustmentArtifacts(projectId);
   }
 
   async function clearDownstreamFromOriginalPlan(projectId: number, client: Db): Promise<void> {
@@ -1314,6 +1360,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       },
       client,
     );
+    await clearDocumentAdjustmentArtifacts(projectId);
   }
 
   async function clearWorkflowSpecificState(projectId: number, workflowKind: string, client: Db): Promise<void> {
@@ -1345,6 +1392,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       },
       client,
     );
+    await clearDocumentAdjustmentArtifacts(projectId);
   }
 
   // ---- 通用 partial 应用器（technicalPlanStore.cjs:1339-1384） ----
@@ -1370,6 +1418,9 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     if (hasOwn(partial, 'contentGenerationOptions')) metaUpdates.contentGenerationOptionsJson = jsonOrNull(partial.contentGenerationOptions);
     if (hasOwn(partial, 'contentGenerationRuntime')) metaUpdates.contentGenerationRuntimeJson = jsonOrNull(partial.contentGenerationRuntime);
     if (hasOwn(partial, 'contentIllustrationPlan')) metaUpdates.contentIllustrationPlanJson = jsonOrNull(partial.contentIllustrationPlan);
+    if (hasOwn(partial, 'documentAdjustmentEnabled')) {
+      await writeDocumentAdjustmentEnabled(projectId, partial.documentAdjustmentEnabled === true);
+    }
 
     if (Object.keys(metaUpdates).length) await updateMeta(projectId, metaUpdates, client);
 
@@ -1525,15 +1576,17 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     projectId: number,
     payload: unknown,
   ): Promise<TechnicalPlanState> {
+    let clearedAdjustment = false;
     await prisma.$transaction(async (tx) => {
-      await assertOutlineMutationAllowed(projectId, tx);
       const request = (payload as { outlineData?: OutlineData })?.outlineData ? (payload as { outlineData?: OutlineData; reason?: string; idMap?: Record<string, string>; affectedNodeIds?: string[] }) : { outlineData: payload as OutlineData, reason: 'replace' as const };
       const outlineData = request?.outlineData;
       const reason = normalizeOutlineSaveReason(request?.reason);
+      await assertOutlineMutationAllowed(projectId, tx, reason);
       const idMap = normalizeStringMap(request?.idMap);
       const reverseMap = reverseIdMap(idMap);
       const affectedIds = normalizeStringSet(request?.affectedNodeIds);
       const clearAll = reason === 'replace';
+      clearedAdjustment = clearAll;
       const invalidatesContentTask = reason !== 'sort';
       const snapshot = await loadOutlinePersistenceSnapshot(projectId, tx);
       const outlineToSave = buildOutlineWithPersistedContent(outlineData, { snapshot, reverseMap, affectedIds, clearAll });
@@ -1542,11 +1595,13 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       const nextIds = new Set(rows.map((r) => r.node_id as string));
       await restoreMappedContentRows(projectId, { snapshot, idMap, affectedIds, nextIds, clearAll }, tx);
       if (invalidatesContentTask) {
-        await tx.technicalPlanTask.deleteMany({ where: { projectId, type: 'content-generation' } });
+        await tx.technicalPlanTask.deleteMany({ where: { projectId, type: { in: ['content-generation', 'bid-document-adjustment'] } } });
         await updateMeta(projectId, { contentGenerationRuntimeJson: null }, tx);
       }
       await updateMeta(projectId, { contentIllustrationPlanJson: null }, tx);
     });
+    // 整目录替换会清空正文并退出 AI 调整（对应桌面 clearDocumentAdjustment）。
+    if (clearedAdjustment) await clearDocumentAdjustmentArtifacts(projectId);
     return loadTechnicalPlan(projectId);
   }
 
@@ -1662,8 +1717,42 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       fs.rm(paths.technicalPlanOriginalPlanMarkdownPath, { force: true }).catch(() => undefined),
       fs.rm(paths.technicalPlanTenderFilesDir, { recursive: true, force: true }).catch(() => undefined),
       fs.rm(paths.resolve(DARK_BID_FILE), { force: true }).catch(() => undefined),
+      fs.rm(paths.resolve(DOCUMENT_ADJUSTMENT_FILE), { force: true }).catch(() => undefined),
+      fs.rm(paths.resolve('technical-plan/export-failures'), { recursive: true, force: true }).catch(() => undefined),
     ]);
     return { success: true, message: '技术方案缓存已清空', state: await loadTechnicalPlan(projectId) };
+  }
+
+  // 确认启用 AI 调整：此后目录/正文的人工修改入口由调整任务承担；重置正文阶段恢复手动模式。
+  async function enableDocumentAdjustment(projectId: number): Promise<TechnicalPlanState> {
+    await writeDocumentAdjustmentEnabled(projectId, true);
+    return loadTechnicalPlan(projectId);
+  }
+
+  async function disableDocumentAdjustment(projectId: number): Promise<TechnicalPlanState> {
+    await writeDocumentAdjustmentEnabled(projectId, false);
+    return loadTechnicalPlan(projectId);
+  }
+
+  // 重置正文阶段：清空已生成正文/编排缓存/任务并退出 AI 调整（对应桌面 resetContentGeneration →
+  // clearContentGenerationState + clearDocumentAdjustment）。目录、全局事实与生成配置保留。
+  async function resetContentGeneration(projectId: number): Promise<{ success: boolean; message: string; state: TechnicalPlanState }> {
+    const current = await loadTechnicalPlan(projectId);
+    const busy = [current.contentGenerationTask, current.bidDocumentAdjustmentTask]
+      .find((task) => task && ['running', 'pausing'].includes(task.status));
+    if (busy) {
+      throw new Error('正文生成或 AI 调整任务正在运行，请先暂停并等待任务结束后再重置正文阶段');
+    }
+    const ts = now();
+    await prisma.$transaction(async (tx) => {
+      await tx.technicalPlanOutlineNode.updateMany({ where: { projectId }, data: { content: '', updatedAt: ts } });
+      await tx.technicalPlanContentSection.deleteMany({ where: { projectId } });
+      await tx.technicalPlanContentPlan.deleteMany({ where: { projectId } });
+      await tx.technicalPlanTask.deleteMany({ where: { projectId, type: { in: ['content-generation', 'bid-document-adjustment'] } } });
+      await updateMeta(projectId, { contentGenerationRuntimeJson: null, contentIllustrationPlanJson: null }, tx);
+    });
+    await clearDocumentAdjustmentArtifacts(projectId);
+    return { success: true, message: '正文阶段已重置，已恢复手动修改模式', state: await loadTechnicalPlan(projectId) };
   }
 
   // ---- FS 读（P4-2：从工作区磁盘读回招标/原方案 markdown） ----
@@ -1903,6 +1992,9 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     saveGlobalFacts,
     saveContentGenerationOptions,
     saveChapterContent,
+    enableDocumentAdjustment,
+    disableDocumentAdjustment,
+    resetContentGeneration,
     selectBidSection,
     clear,
     readTenderMarkdown,

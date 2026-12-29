@@ -1,0 +1,673 @@
+// 正文框架 v2 执行器（Web 适配层）。
+//
+// 范围（默认旧 runner 不变；显式 contentFramework='v2' 才启用）：
+//  - ai-generate / 工程附表 / 兜底模式：编排（复用旧提示词）+ 正文生成 + 镜像搬运；
+//  - rule-page、priced-boq、bid-opening-summary、itemized-pricing、energy-eco-list、product-config-list：
+//    复用 Web 商务表格生成器（generateBusinessTableContent）；
+//  - flow:audit：普通（非 Agent）一致性审计 + 局部替换修复（复用 contentGenerationHelpers）；
+//  - flow:layout-check：Markdown 结构确定性自检（表格列数/代码围栏/空正文）；
+//  - 配图：复用 illustration/stage（与旧 runner 同一引擎）；
+//  - flow:restore / word-convert / business-render：Web 导出阶段或旧 runner 负责，预检回退或跳过。
+//
+// 明确回退旧 runner 的场景（预检，不写任何状态）：
+//  - 已有方案扩写工作流 / 目标小节局部重试 / 内容矫正 / 仅重新配图 / 失败局部重试；
+//  - 旧 v2 未保存 frameworkVersion 的暂停任务恢复；
+//  - 一致性修复模式为 agent；
+//  - 表格需求非 heavy（需要旧去表格流程）；
+//  - 目录字数控制（最小/最大/每节字数）启用（需要旧扩写与压缩流程）。
+import type { TaskRunner, TaskRunnerContext, DesktopAiService } from '../types';
+import {
+  buildChapterContentMessages,
+  buildChapterContentPlanMessages,
+  buildConsistencyAuditMessages,
+  buildConsistencyAuditRepairMessages,
+  buildConsistencyRepairJsonRepairMessages,
+  buildConsistencyRepairMessages,
+  createStoredContentPlan,
+  createContentGenerationPausedError,
+  formatBidAnalysisFactsForPrompt,
+  formatGlobalFactTitlesForPrompt,
+  formatGlobalFactsForPrompt,
+  isAiQueueScopePausedError,
+  isPauseLikeError,
+  loadContentKnowledgeContentMap,
+  loadContentKnowledgeItems,
+  normalizeConsistencyAuditResponse,
+  normalizeConsistencyRepairResponse,
+  normalizeContentPlan,
+  normalizeGeneratedMarkdown,
+  normalizeOutlineWordControlSnapshot,
+  normalizeReferenceDocumentIds,
+  normalizeTableRequirement,
+  pruneContentGenerationPlans,
+  resolveKnowledgeContents,
+  resolveSelectedFactsText,
+  stripRepeatedChapterTitle,
+  updateOutlineItemContent,
+  validateConsistencyAuditResponse,
+  validateConsistencyRepairResponse,
+  validateContentPlan,
+  countContentWords,
+  collectLeafContexts,
+  applyConsistencyRepairPatches,
+  singleLine,
+  type ChatMessage,
+} from '../utils/contentGenerationHelpers';
+import { applyMirrorToneRewrite, normalizeMirrorTextForCarry } from '../utils/mirrorProcurement';
+import { applySubjectReplacement, normalizeSubjectReplacements } from '../utils/subjectReplacement';
+import { generateBusinessTableContent, type BusinessTableContext } from '../../technical-plan/businessTables';
+import { buildFrameworkPlan, type FrameworkPlanTask } from './index';
+import { createWorkspacePaths } from '../../document/paths';
+import { runIllustrationStage } from '../../illustration/stage';
+import { parseHtmlImageTypes } from '../../illustration/plan';
+
+interface V2Store {
+  loadTechnicalPlan(): Promise<Record<string, any>>;
+  updateTechnicalPlan(partial: Record<string, unknown>): Promise<Record<string, any>>;
+  readOriginalPlanMarkdown?(): Promise<string>;
+}
+
+function pauseError(): Error {
+  return createContentGenerationPausedError();
+}
+
+function normalizeBidderName(value: unknown): string {
+  return String(value || '').trim();
+}
+
+/** 判断是否选择/记录为 v2（选项或运行时标记）。 */
+export function isContentFrameworkV2Selected(plan: Record<string, any>, payload: Record<string, any> | undefined): boolean {
+  const payloadFlag = String(payload?.contentFramework ?? payload?.content_framework ?? '').trim().toLowerCase();
+  const optionFlag = String(plan?.contentGenerationOptions?.contentFramework ?? plan?.contentGenerationOptions?.frameworkVersion ?? '').trim().toLowerCase();
+  return payloadFlag === 'v2' || optionFlag === 'v2'
+    || (Boolean(payload?.resume) && plan?.contentGenerationRuntime?.frameworkVersion === 'v2');
+}
+
+export async function runContentFrameworkV2(
+  ctx: TaskRunnerContext,
+  legacy: TaskRunner,
+): Promise<void> {
+  const store = ctx.workspaceStore as unknown as V2Store;
+  const ai = ctx.aiService as unknown as DesktopAiService & Record<string, any>;
+  const updateTask = ctx.updateTask;
+  const payload = ctx.payload || {};
+  const pauseRequested = () => ctx.taskControl.isPauseRequested();
+  let plan = await store.loadTechnicalPlan();
+  const outlineDataStored: Record<string, any> = plan.outlineData || {};
+  if (!outlineDataStored.outline?.length) throw new Error('请先生成目录，再生成正文');
+  const outlineLeavesRaw = collectLeafContexts(outlineDataStored.outline);
+  const leaves = outlineLeavesRaw.map((entry: any) => ({
+    entry,
+    item: entry.item,
+    id: String(entry.item.id || ''),
+    title: String(entry.item.title || '未命名章节'),
+    contentMode: String(entry.item.contentMode || entry.item.content_mode || 'ai-generate'),
+  }));
+  const generationOptions = (payload.generationOptions || payload.generation_options || plan.contentGenerationOptions || {}) as Record<string, any>;
+  const tableRequirement = normalizeTableRequirement(generationOptions.tableRequirement ?? generationOptions.table_requirement);
+  const consistencyEnabled = Boolean(generationOptions.enableConsistencyAudit ?? generationOptions.enable_consistency_audit ?? true);
+  const consistencyRepairMode = String(generationOptions.consistencyRepairMode ?? generationOptions.consistency_repair_mode ?? 'normal');
+  const wordControl = normalizeOutlineWordControlSnapshot(plan.outlineWordControlSnapshot);
+  const resume = Boolean(payload.resume);
+  const regenerate = !resume && Boolean(payload.regenerate);
+
+  const fallbackReason = (() => {
+    if (plan.workflowKind === 'existing-plan-expansion') return '已有方案扩写工作流仍由旧 runner 承载';
+    if (payload.targetItemId || payload.target_item_id) return '小节局部重生成仍由旧 runner 承载';
+    if (payload.retryContentCorrection || payload.retryFailureSections || payload.retryFailedSections || payload.rerunIllustrations) return '局部重试/仅重新配图仍由旧 runner 承载';
+    if (resume && plan.contentGenerationRuntime?.frameworkVersion !== 'v2') return '该暂停任务由旧 runner 创建，继续使用旧 runner';
+    if (consistencyEnabled && consistencyRepairMode === 'agent') return '一致性 Agent 修复仍由旧 runner 承载';
+    if (tableRequirement !== 'heavy') return `表格需求为 ${tableRequirement}，去表格流程仍由旧 runner 承载`;
+    if (wordControl.enabled && (wordControl.minimumWords > 0 || wordControl.maximumWords > 0 || wordControl.sectionWords > 0)) return '目录字数控制仍由旧 runner 承载';
+    if (outlineLeavesRaw.some(({ item }: any) => item.isMirror === true)) return '镜像采购需求叶子仍由旧 runner 承载';
+    return '';
+  })();
+  if (fallbackReason) {
+    await updateTask({ status: 'running', logs: [`正文框架 v2 预检回退旧流程：${fallbackReason}`] }, true).catch(() => undefined);
+    return legacy(ctx);
+  }
+
+  const projectRow = await ctx.prisma.project.findUnique({
+    where: { id: ctx.projectId },
+    select: { ownerId: true, subjectReplacements: true, bidderName: true },
+  });
+  const bidderName = normalizeBidderName(projectRow?.bidderName);
+  const subjectReplacements = normalizeSubjectReplacements(projectRow?.subjectReplacements);
+  const referenceDocumentIds = normalizeReferenceDocumentIds(plan as Record<string, unknown>);
+  const globalFacts = Array.isArray(plan.globalFacts) ? plan.globalFacts : [];
+  const globalFactsText = formatGlobalFactsForPrompt(globalFacts);
+  if (!globalFactsText || plan.globalFactsTask?.status !== 'success') {
+    throw new Error('请先完成全局事实设定，再生成正文');
+  }
+  const allowedFactTitles = new Set(globalFacts.map((group: any) => singleLine(group?.title)).filter(Boolean)) as Set<string>;
+  const globalFactTitlesText = formatGlobalFactTitlesForPrompt(globalFacts);
+  const bidAnalysisFactsText = formatBidAnalysisFactsForPrompt(plan as Record<string, unknown>);
+  const projectOverview = String(outlineDataStored.project_overview || plan.projectOverview || '');
+  const regenerateRequirement = resume ? String(plan.contentGenerationRuntime?.regenerate_requirement || '') : String(payload.requirement || '').trim();
+  const contentConcurrency = Math.max(1, Math.min(16, Number((ai.getConfig?.() || {}).concurrency_limit) || 4));
+  void contentConcurrency;
+
+  let outlineData: Record<string, any> = regenerate
+    ? { ...outlineDataStored, outline: updateAllOutlineContent(outlineDataStored.outline, '') }
+    : outlineDataStored;
+  const leavesAfterReset = collectLeafContexts(outlineData.outline).map((entry: any) => ({
+    entry, item: entry.item, id: String(entry.item.id || ''), title: String(entry.item.title || '未命名章节'),
+    contentMode: String(entry.item.contentMode || entry.item.content_mode || 'ai-generate'),
+  }));
+  const leafContextsAfterReset = collectLeafContexts(outlineData.outline);
+  const leafById = new Map(leavesAfterReset.map((leaf: any) => [leaf.id, leaf]));
+  const sections: Record<string, any> = regenerate ? {} : { ...(plan.contentGenerationSections || {}) };
+  let storedPlans: Record<string, any> = pruneContentGenerationPlans(regenerate ? {} : (plan.contentGenerationPlans || {}), leafContextsAfterReset as any);
+  let runtime: Record<string, any> = {
+    ...((plan.contentGenerationRuntime as Record<string, any>) || {}),
+    frameworkVersion: 'v2',
+    regenerate_requirement: regenerateRequirement,
+    touched_item_ids: [],
+    updated_at: new Date().toISOString(),
+  };
+  let logs: string[] = [resume ? `继续 v2 正文生成任务（${leavesAfterReset.length} 小节）。` : `v2 正文生成：${leavesAfterReset.length} 个小节。`];
+  const targets = new Set<string>(leavesAfterReset.filter((leaf: any) => {
+    const section = sections[leaf.id];
+    return regenerate || !section || section.status !== 'success' || !String(section.content || '').trim();
+  }).map((leaf: any) => leaf.id));
+  const stats: Record<string, any> = {
+    content: {
+      phase: 'planning', planning_total: 0, planning_completed: 0,
+      generation_total: targets.size, generation_completed: 0, current_words: 0,
+      framework: { version: 2, engine: 'web-adapter' },
+    },
+  };
+  let planTasks: FrameworkPlanTask[] = buildFrameworkPlan(
+    leavesAfterReset.map((leaf: any) => ({ id: leaf.id, title: leaf.title, contentMode: leaf.contentMode })),
+    {
+      mode: 'normal',
+      hasOriginalPlan: Boolean(plan.originalPlanFile),
+      hasRestoredDrafts: false,
+      hasBidTemplate: false,
+      tableRequirement,
+      enableConsistencyAudit: consistencyEnabled,
+      layoutCheck: true,
+    },
+  );
+  if (planTasks.some((task) => task.executorType === 'legacy-only')) {
+    await updateTask({ status: 'running', logs: [`正文框架 v2 预检回退旧流程：存在需旧 runner 执行的原方案还原流程`] }, true).catch(() => undefined);
+    return legacy(ctx);
+  }
+
+  const knowledgeItems = loadContentKnowledgeItems((ctx as any).knowledgeBaseService, referenceDocumentIds, (message: string) => {
+    logs = [...logs, message];
+  });
+  const knowledgeContentMap = loadContentKnowledgeContentMap((ctx as any).knowledgeBaseService, referenceDocumentIds, (message: string) => {
+    logs = [...logs, message];
+  });
+  const allowedKnowledgeItemIds = new Set<string>(knowledgeItems.map((item: any) => String(item.id || '')));
+  const contentPlans = new Map<string, any>();
+  for (const [id, stored] of Object.entries(storedPlans)) {
+    if ((stored as any)?.plan) {
+      contentPlans.set(id, normalizeContentPlan((stored as any).plan, allowedKnowledgeItemIds, allowedFactTitles));
+    }
+  }
+
+  const persist = async (extra: Record<string, unknown> = {}) => {
+    plan = await store.updateTechnicalPlan({
+      outlineData,
+      contentGenerationSections: sections,
+      contentGenerationPlans: storedPlans,
+      contentGenerationRuntime: runtime,
+      ...extra,
+    });
+  };
+  const updateProgress = async (status = 'running') => {
+    const done = leavesAfterReset.filter((leaf: any) => sections[leaf.id]?.status === 'success').length;
+    stats.content.generation_completed = done;
+    stats.content.current_words = leavesAfterReset.reduce((sum: number, leaf: any) => sum + countContentWords(sections[leaf.id]?.content || ''), 0);
+    stats.content.phase = stats.content.phase || 'generating';
+    runtime = { ...runtime, phase: stats.content.phase, updated_at: new Date().toISOString() };
+    await updateTask({
+      status, progress: Math.round((done / Math.max(1, leavesAfterReset.length)) * 100), logs, stats,
+    }, plan as unknown as boolean);
+  };
+  const pauseIfRequested = async (message = '正文生成已暂停，可导出当前已完成内容，稍后继续。'): Promise<void> => {
+    if (!pauseRequested()) return;
+    logs = [...logs, message];
+    await persist();
+    await updateTask({ status: 'paused', logs, stats, pause_requested: false }, plan as unknown as boolean);
+    throw pauseError();
+  };
+  const saveSection = async (leaf: any, content: string, status: 'success' | 'error', error?: string) => {
+    const next = {
+      id: leaf.id, title: leaf.title, status, content,
+      ...(error ? { error } : {}), updated_at: new Date().toISOString(),
+    };
+    sections[leaf.id] = next;
+    outlineData = { ...outlineData, outline: updateOutlineItemContent(outlineData.outline || [], leaf.id, content) };
+    runtime = {
+      ...runtime,
+      section_words: { ...(runtime.section_words || {}), [leaf.id]: countContentWords(content) },
+      content_revision: runtime.content_revision || `${Date.now()}-${leaf.id}`,
+      updated_at: new Date().toISOString(),
+    };
+    await persist();
+    await updateProgress('running');
+  };
+
+  try {
+    // 初始持久化：frameworkVersion=v2 供重启/暂停识别。
+    await persist();
+    await updateTask({ status: 'running', progress: 0, logs, stats }, plan as unknown as boolean);
+
+    // ---- 计划：AI 类分类任务需要正文编排（模板填写模式沿用 AI 正文生成口径） ----
+    const aiLeafIds = new Set(planTasks.filter((task) => ['ai', 'template-fill'].includes(task.executorType)).flatMap((task) => task.targetNodeIds));
+    const targetsToGenerate = leavesAfterReset.filter((leaf: any) => targets.has(leaf.id));
+    const planningTargets = targetsToGenerate.filter((leaf: any) => aiLeafIds.has(leaf.id));
+    stats.content.phase = 'planning';
+    stats.content.planning_total = planningTargets.length;
+    stats.content.planning_completed = 0;
+    runtime = { ...runtime, phase: 'planning' };
+    await persist();
+    await updateTask({ status: 'running', progress: 0, logs, stats }, plan as unknown as boolean);
+
+    for (const leaf of planningTargets) {
+      await pauseIfRequested();
+      if (contentPlans.has(leaf.id)) {
+        stats.content.planning_completed += 1;
+        continue;
+      }
+      const { item, parentChapters, siblingChapters } = leaf.entry;
+      let contentPlan: any;
+      try {
+        contentPlan = await ai.collectJsonResponse({
+          messages: buildChapterContentPlanMessages({
+            chapter: item, parentChapters, siblingChapters, projectOverview, bidAnalysisFactsText,
+            globalFactTitlesText, regenerateRequirement, tableRequirement, maxTables: null,
+            tableTotalSections: leavesAfterReset.length, knowledgeItems,
+          }),
+          temperature: 0.2,
+          logTitle: `正文编排-${leaf.id}-${leaf.title}`,
+          progressLabel: '正文编排决策',
+          failureMessage: '模型返回的正文编排决策格式无效',
+          normalizer: (value: any) => normalizeContentPlan(value, allowedKnowledgeItemIds, allowedFactTitles),
+          validator: validateContentPlan,
+        });
+      } catch (error: any) {
+        if (isPauseLikeError(error)) throw error;
+        contentPlan = normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
+        logs = [...logs, `编排失败：${leaf.id} ${leaf.title}，${error?.message || '模型返回无效'}，按纯正文生成。`];
+      }
+      contentPlans.set(leaf.id, contentPlan);
+      storedPlans = pruneContentGenerationPlans({
+        ...storedPlans,
+        [leaf.id]: createStoredContentPlan(contentPlan, tableRequirement),
+      }, leafContextsAfterReset as any);
+      stats.content.planning_completed += 1;
+      runtime = { ...runtime, phase: 'planning', updated_at: new Date().toISOString() };
+      await persist();
+      await updateTask({ status: 'running', progress: 0, logs, stats }, plan as unknown as boolean);
+    }
+
+    // ---- 分类任务执行（按框架计划拓扑顺序） ----
+    stats.content.phase = 'generating';
+    runtime = { ...runtime, phase: 'generating' };
+    await persist();
+    for (const task of planTasks.filter((item) => item.kind === 'category')) {
+      await pauseIfRequested();
+      if (!['ai', 'template-fill', 'business-table'].includes(task.executorType)) {
+        logs = [...logs, `v2 跳过分类任务 ${task.taskId}（执行器 ${task.executorType} 由导出阶段承担）。`];
+        continue;
+      }
+      if (task.executorType === 'business-table') {
+        const tableContext = buildBusinessTableContext(plan, outlineData);
+        for (const nodeId of task.targetNodeIds) {
+          if (!targets.has(nodeId)) continue;
+          const leaf = leafById.get(nodeId);
+          if (!leaf) continue;
+          await pauseIfRequested();
+          const section = sections[nodeId];
+          if (!regenerate && section?.status === 'success' && String(section.content || '').trim()) continue;
+          try {
+            const content = await generateBusinessTableContent({
+              leaf: { id: leaf.id, title: leaf.title, contentMode: leaf.contentMode, ...(leaf.item.description ? { description: String(leaf.item.description) } : {}) },
+              context: tableContext,
+            }, (request) => ai.chat({ ...request, logTitle: `${request.logTitle || '商务表格生成'}-${leaf.id}` }));
+            const normalized = applySubjectReplacement(content, subjectReplacements);
+            await saveSection(leaf, normalized, 'success');
+            logs = [...logs, `商务表格已生成：${leaf.id} ${leaf.title}（${leaf.contentMode}）`];
+          } catch (error: any) {
+            if (isPauseLikeError(error)) throw error;
+            const message = error?.message || '商务表格生成失败';
+            await saveSection(leaf, String(sections[nodeId]?.content || ''), 'error', message);
+            logs = [...logs, `商务表格生成失败：${leaf.id} ${leaf.title}，${message}`];
+          }
+        }
+        continue;
+      }
+      for (const nodeId of task.targetNodeIds) {
+        if (!targets.has(nodeId)) continue;
+        const leaf = leafById.get(nodeId);
+        if (!leaf) continue;
+        await pauseIfRequested();
+        const item = leaf.item;
+        if (item?.isMirror === true) {
+          const source = String(item.mirrorSourceText || '');
+          if (!source.trim()) {
+            await saveSection(leaf, '', 'error', '镜像章节缺少招标原文');
+            continue;
+          }
+          const carried = applyMirrorToneRewrite(normalizeMirrorTextForCarry(source));
+          const content = stripRepeatedChapterTitle(normalizeGeneratedMarkdown(carried), item);
+          await saveSection(leaf, applySubjectReplacement(content, subjectReplacements), 'success');
+          continue;
+        }
+        const contentPlan = contentPlans.get(nodeId) || normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
+        const messages: ChatMessage[] = buildChapterContentMessages({
+          chapter: item,
+          projectOverview,
+          selectedFactsText: resolveSelectedFactsText(contentPlan, globalFacts),
+          regenerateRequirement,
+          contentPlan,
+          knowledgeContents: resolveKnowledgeContents(contentPlan.knowledge?.item_ids, knowledgeContentMap),
+          bidderName,
+          wordControl: undefined,
+          generationTarget: 0,
+        });
+        try {
+          const generated = await ai.chat({
+            messages,
+            temperature: 0.7,
+            logTitle: `正文生成-${leaf.id}-${leaf.title}`,
+          });
+          const content = stripRepeatedChapterTitle(normalizeGeneratedMarkdown(generated), item);
+          const replaced = applySubjectReplacement(content, subjectReplacements);
+          await saveSection(leaf, replaced, 'success');
+          logs = [...logs, `生成完成：${leaf.id} ${leaf.title}`];
+        } catch (error: any) {
+          if (isPauseLikeError(error)) throw error;
+          const message = error?.message || '正文生成失败';
+          await saveSection(leaf, String(sections[nodeId]?.content || ''), 'error', message);
+          logs = [...logs, `生成失败：${leaf.id} ${leaf.title}，${message}`];
+        }
+      }
+    }
+
+    // ---- 固定流程（按计划顺序；restore/table-cleanup 已预检回退） ----
+    for (const task of planTasks.filter((item) => item.kind === 'flow')) {
+      await pauseIfRequested();
+      if (task.executorType === 'web-consistency') {
+        await runConsistencyAudit();
+      } else if (task.executorType === 'web-layout') {
+        await runLayoutCheck();
+      } else {
+        logs = [...logs, `v2 固定流程 ${task.taskId}（${task.label}）由 Web 导出/后续流程承担，本阶段跳过。`];
+        await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+      }
+    }
+
+    // ---- 配图（与旧 runner 同一 stage；默认沿用生成选项） ----
+    await runIllustrationsIfEnabled();
+
+    const failedCount = leavesAfterReset.filter((leaf: any) => sections[leaf.id]?.status === 'error').length;
+    stats.content.phase = 'done';
+    const done = leavesAfterReset.filter((leaf: any) => sections[leaf.id]?.status === 'success').length;
+    stats.content.generation_completed = done;
+    stats.content.current_words = leavesAfterReset.reduce((sum: number, leaf: any) => sum + countContentWords(sections[leaf.id]?.content || ''), 0);
+    logs = [...logs, failedCount ? `v2 正文生成完成，${failedCount} 个小节失败。` : 'v2 正文生成完成。'];
+    const finalStatus = failedCount ? 'error' : 'success';
+    const finalTask = await updateTask({
+      status: finalStatus,
+      progress: finalStatus === 'success' ? 100 : Math.round((done / Math.max(1, leavesAfterReset.length)) * 100),
+      logs, stats, pause_requested: false,
+      ...(failedCount ? { error: `${failedCount} 个小节生成失败` } : {}),
+    });
+    runtime = { ...runtime, phase: 'done', updated_at: new Date().toISOString() };
+    await store.updateTechnicalPlan({
+      outlineData,
+      contentGenerationSections: sections,
+      contentGenerationPlans: storedPlans,
+      contentGenerationRuntime: undefined,
+      contentGenerationTask: finalTask,
+    });
+  } catch (error: any) {
+    if (isAiQueueScopePausedError(error) || isPauseLikeError(error)) {
+      // 已在前置 pause 写入 paused；队列暂停时也保持 runtime 以便继续 v2。
+      return;
+    }
+    await updateTask({ status: 'error', error: error?.message || '正文生成失败', logs: [...logs, error?.message || '正文生成失败'], stats }, true);
+    throw error;
+  }
+
+  // ---- 内部阶段实现 ----
+  async function runConsistencyAudit(): Promise<void> {
+    if (!consistencyEnabled) return;
+    const auditTargets = leavesAfterReset.filter((leaf: any) => sections[leaf.id]?.status === 'success' && String(sections[leaf.id]?.content || '').trim());
+    if (!auditTargets.length) {
+      logs = [...logs, 'v2 一致性审计跳过：没有成功生成的正文小节。'];
+      return;
+    }
+    stats.content.phase = 'auditing';
+    const groupLimit = 300000;
+    const groups: Array<{ index: number; total: number; items: any[] }> = [];
+    let current: any[] = [];
+    let currentWords = 0;
+    for (const leaf of auditTargets) {
+      const content = String(sections[leaf.id].content || '');
+      const words = countContentWords(content);
+      if (current.length && currentWords + words > groupLimit) {
+        groups.push({ index: 0, total: 0, items: current });
+        current = [];
+        currentWords = 0;
+      }
+      current.push({ item: leaf.item, content, words });
+      currentWords += words;
+    }
+    if (current.length) groups.push({ index: 0, total: 0, items: current });
+    groups.forEach((group, index) => { group.index = index + 1; group.total = groups.length; });
+    stats.content.audit_group_total = groups.length;
+    stats.content.audit_group_completed = 0;
+    whereRuntime('auditing');
+    runtime = { ...runtime, phase: 'auditing', updated_at: new Date().toISOString() };
+    await persist();
+    const conflictsBySection = new Map<string, any[]>();
+    for (const group of groups) {
+      await pauseIfRequested();
+      const allowedIds = group.items.map((entry: any) => String(entry.item.id));
+      try {
+        const response: any = await ai.collectJsonResponse({
+          messages: buildConsistencyAuditMessages({ group: group as any, globalFactsText, bidAnalysisFactsText, bidderName }),
+          temperature: 0.1,
+          logTitle: `一致性审计-${group.index}-${group.total}`,
+          progressLabel: '全文一致性审计',
+          failureMessage: '模型返回的一致性审计结果格式无效',
+          normalizer: (value: any) => normalizeConsistencyAuditResponse(value, allowedIds),
+          validator: validateConsistencyAuditResponse,
+          repairMessagesBuilder: (repairContext: any) => buildConsistencyAuditRepairMessages(repairContext, allowedIds),
+          max_retries: 1,
+        });
+        for (const conflict of response.conflicts || []) {
+          const list = conflictsBySection.get(conflict.section_id) || [];
+          list.push(conflict);
+          conflictsBySection.set(conflict.section_id, list);
+        }
+        stats.content.audit_conflict_total = conflictsBySection.size;
+        logs = [...logs, `一致性审计完成：第 ${group.index}/${group.total} 组，发现 ${(response.conflicts || []).length} 条冲突。`];
+      } catch (error: any) {
+        if (isPauseLikeError(error)) throw error;
+        logs = [...logs, `一致性审计失败：第 ${group.index}/${group.total} 组，${error?.message || '模型返回无效'}，已跳过该组。`];
+      }
+      stats.content.audit_group_completed += 1;
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+    }
+    // 逐节修复（最多 2 轮；局部替换不唯一/未命中会回传 AI 重试）
+    for (const [sectionId, conflicts] of conflictsBySection.entries()) {
+      await pauseIfRequested();
+      const leaf = leafById.get(sectionId);
+      if (!leaf) continue;
+      let currentContent = String(sections[sectionId]?.content || '');
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        let failures: string[] | undefined;
+        try {
+          const response: any = await ai.collectJsonResponse({
+            messages: buildConsistencyRepairMessages({
+              context: leaf.entry, conflicts, globalFactsText, bidAnalysisFactsText,
+              currentContent, attempt, failures, tableRequirement,
+            }),
+            temperature: 0.1,
+            logTitle: `一致性修复-${sectionId}-${leaf.title}`,
+            progressLabel: '正文一致性修复',
+            failureMessage: '模型返回的正文一致性修复结果格式无效',
+            normalizer: (value: any) => normalizeConsistencyRepairResponse(value, sectionId),
+            validator: validateConsistencyRepairResponse,
+            repairMessagesBuilder: (repairContext: any) => buildConsistencyRepairJsonRepairMessages(repairContext, sectionId),
+            max_retries: 1,
+          });
+          if (!response.patches?.length) {
+            failures = ['模型未返回可应用的 patches'];
+            continue;
+          }
+          const applied = applyConsistencyRepairPatches(currentContent, response.patches);
+          if (applied.appliedCount > 0) {
+            currentContent = applied.content;
+            const replaced = applySubjectReplacement(stripRepeatedChapterTitle(normalizeGeneratedMarkdown(currentContent), leaf.item), subjectReplacements);
+            await saveSection(leaf, replaced, 'success');
+            logs = [...logs, `一致性修复完成：${sectionId} ${leaf.title}，应用 ${applied.appliedCount} 个替换。`];
+          }
+          if (!applied.errors.length) {
+            stats.content.audit_fix_completed = Number(stats.content.audit_fix_completed || 0) + 1;
+            break;
+          }
+          failures = applied.errors;
+        } catch (error: any) {
+          if (isPauseLikeError(error)) throw error;
+          failures = [error?.message || '模型返回无效'];
+        }
+        if (attempt === 2) {
+          stats.content.audit_fix_failed = Number(stats.content.audit_fix_failed || 0) + 1;
+          logs = [...logs, `一致性修复未完成：${sectionId} ${leaf.title}（${(failures || []).join('；')}）`];
+        }
+      }
+    }
+    stats.content.audit_fix_total = conflictsBySection.size;
+    whereRuntime('generating');
+  }
+
+  async function runLayoutCheck(): Promise<void> {
+    const issues: string[] = [];
+    for (const leaf of leavesAfterReset) {
+      const section = sections[leaf.id];
+      if (!section || section.status !== 'success') continue;
+      const content = String(section.content || '');
+      if (!content.trim()) {
+        issues.push(`${leaf.id} ${leaf.title}：正文为空`);
+        continue;
+      }
+      const fences = (content.match(/^```/gm) || []).length;
+      if (fences % 2 !== 0) issues.push(`${leaf.id} ${leaf.title}：代码围栏未闭合`);
+      const lines = content.split(/\r?\n/);
+      let tableRows: string[][] | null = null;
+      let tableStart = 0;
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index].trim();
+        if (line.startsWith('|') && line.endsWith('|')) {
+          const cells = line.slice(1, -1).split('|').map((cell) => cell.trim());
+          if (!tableRows) { tableRows = []; tableStart = index + 1; }
+          tableRows.push(cells);
+        } else if (tableRows) {
+          if (tableRows.length >= 2 && tableRows.some((row) => row.length !== tableRows![0].length)) {
+            issues.push(`${leaf.id} ${leaf.title}：第 ${tableStart} 行起的 Markdown 表格列数不一致`);
+          }
+          tableRows = null;
+        }
+      }
+      if (tableRows && tableRows.length >= 2 && tableRows.some((row) => row.length !== tableRows![0].length)) {
+        issues.push(`${leaf.id} ${leaf.title}：第 ${tableStart} 行起的 Markdown 表格列数不一致`);
+      }
+    }
+    stats.content.layout_check = { checked: leavesAfterReset.length, issue_count: issues.length, issues: issues.slice(0, 50) };
+    logs = [...logs, issues.length
+      ? `格式自检完成：发现 ${issues.length} 项提示（不阻断导出）：${issues.slice(0, 5).join('；')}${issues.length > 5 ? '…' : ''}`
+      : '格式自检完成：未发现 Markdown 表格列数/代码围栏/空正文问题。'];
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+  }
+
+  async function runIllustrationsIfEnabled(): Promise<void> {
+    const opts = generationOptions as Record<string, any>;
+    const clampFigureMax = (value: unknown) => {
+      const num = Number(value);
+      return Number.isFinite(num) ? Math.max(0, Math.min(50, Math.round(num))) : 0;
+    };
+    const svgEnabled = Boolean(opts.useMermaidImages ?? opts.use_mermaid_images ?? opts.useHtmlImages);
+    const svgMax = svgEnabled ? clampFigureMax(opts.maxMermaidImages ?? opts.max_mermaid_images) : 0;
+    const htmlEnabled = Boolean(opts.useHtmlImages ?? opts.use_html_images);
+    const htmlMax = htmlEnabled ? clampFigureMax(opts.maxHtmlImages ?? opts.max_html_images) : 0;
+    const aiRequested = Boolean(opts.useAiImages ?? opts.use_ai_images);
+    const aiAvailable = Boolean(ai.isImageModelAvailable?.());
+    const aiMax = aiRequested && aiAvailable ? clampFigureMax(opts.maxAiImages ?? opts.max_ai_images) : 0;
+    const maxFigures = svgMax + aiMax + htmlMax;
+    if (maxFigures <= 0) return;
+    const targetSections = leavesAfterReset
+      .filter((leaf: any) => sections[leaf.id]?.status === 'success' && String(sections[leaf.id]?.content || '').trim())
+      .map((leaf: any) => ({ id: leaf.id, title: leaf.title, content: String(sections[leaf.id].content) }));
+    if (!targetSections.length) return;
+    stats.content.phase = 'illustration-generating';
+    runtime = { ...runtime, phase: 'illustration-generating', updated_at: new Date().toISOString() };
+    await persist();
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+    try {
+      const stageResult = await runIllustrationStage({
+        workspaceDir: createWorkspacePaths(ctx.projectId).workspaceDir,
+        ai: {
+          collectJsonResponse: (request) => ai.collectJsonResponse(request),
+          chat: (request) => ai.chat(request),
+          generateImage: ai.generateImage ? (request) => ai.generateImage!(request) : undefined,
+          isImageModelAvailable: ai.isImageModelAvailable ? () => ai.isImageModelAvailable!() : undefined,
+        },
+        sections: targetSections,
+        maxFigures,
+        kindBudgets: { ai: aiMax, mermaid: svgMax, html: htmlMax },
+        htmlImageTypes: parseHtmlImageTypes(opts.htmlImageTypes ?? opts.html_image_types),
+        isPauseRequested: pauseRequested,
+        createPauseError: createContentGenerationPausedError,
+        onPlanUpdated: async (illustrationPlan) => {
+          plan = await store.updateTechnicalPlan({ contentIllustrationPlan: illustrationPlan });
+        },
+        onSectionUpdated: async (info: any) => {
+          const leaf = leafById.get(info.sectionId);
+          if (!leaf) return;
+          const nextContent = applySubjectReplacement(String(info.content || ''), subjectReplacements);
+          await saveSection(leaf, nextContent, 'success');
+        },
+        log: (message: string) => { logs = [...logs, message]; },
+      });
+      logs = [...logs, stageResult.ran
+        ? `配图完成：规划 ${stageResult.planned} 张，成功 ${stageResult.generated} 张${stageResult.failed ? `，失败 ${stageResult.failed} 张` : ''}。`
+        : '配图跳过：没有可配图小节。'];
+    } catch (error: any) {
+      if (isPauseLikeError(error) || pauseRequested()) throw error;
+      logs = [...logs, `配图阶段失败（已保留正文）：${error?.message || '未知错误'}`];
+    }
+    stats.content.phase = 'generating';
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+  }
+
+  function whereRuntime(phase: string): void {
+    stats.content.phase = phase;
+  }
+
+  function buildBusinessTableContext(currentPlan: Record<string, any>, currentOutline: Record<string, any>): BusinessTableContext {
+    return {
+      projectOverview: String(currentPlan.projectOverview || currentOutline.project_overview || ''),
+      techRequirements: String(currentPlan.techRequirements || ''),
+      bidAnalysisTasks: currentPlan.bidAnalysisTasks || {},
+      globalFacts: currentPlan.globalFacts || [],
+      outline: currentOutline.outline || [],
+      bidSectionMode: String(currentPlan.bidSectionMode || ''),
+      selectedSectionTitle: String(currentPlan.tenderFile?.selectedSectionTitle || ''),
+    };
+  }
+}
+
+function updateAllOutlineContent(items: any[], content: string): any[] {
+  return (items || []).map((item) => ({
+    ...item,
+    ...(item.children?.length ? { children: updateAllOutlineContent(item.children, content) } : { content }),
+  }));
+}

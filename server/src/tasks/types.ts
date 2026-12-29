@@ -15,6 +15,7 @@ export type TaskType =
   | 'outline-generation'
   | 'global-facts-generation'
   | 'content-generation'
+  | 'bid-document-adjustment'
   | 'rejection-items-extraction'
   | 'rejection-check-run'
   | 'duplicate-analysis'
