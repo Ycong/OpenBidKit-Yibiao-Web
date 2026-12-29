@@ -42,6 +42,12 @@ export const appMenuItems: AppMenuItem[] = [
         description: '复用招标原文，生成技术响应与偏离表并人工填写响应。',
         icon: 'compare',
       },
+      {
+        id: 'dual-layer-pdf',
+        label: '双层PDF转换',
+        description: '为 PDF / Word 叠加可搜索文字层，扫描件和图片页支持离线 OCR',
+        icon: 'document',
+      },
     ],
   },
   {

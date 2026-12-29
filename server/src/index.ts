@@ -51,6 +51,7 @@ import { getAiDiagnosticsRoot } from './document/paths';
 import { createProjectTenderSourceService } from './response-deviation/tenderSource';
 import { createResponseDeviationStore } from './response-deviation/store';
 import { responseDeviationRoutes } from './routes/response-deviation';
+import { dualLayerPdfRoutes } from './routes/dual-layer-pdf';
 import { closeImageRenderer } from './illustration/render';
 import { syncSystemTemplates } from './templates/store';
 
@@ -214,6 +215,7 @@ await app.register(
       await projectApp.register(taskRoutes, { prefix: '/api' });
       await projectApp.register(feasibilityReportRoutes, { prefix: '/api' });
       await projectApp.register(responseDeviationRoutes, { prefix: '/api' });
+      await projectApp.register(dualLayerPdfRoutes, { prefix: '/api' });
       await projectApp.register(async (bidCheckApp) => {
         bidCheckApp.addHook('onRequest', requireBidCheck);
         await bidCheckApp.register(duplicateCheckRoutes, { prefix: '/api' });

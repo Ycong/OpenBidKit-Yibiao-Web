@@ -17,6 +17,7 @@ export type SseChannel =
   | 'export-progress' // 导出 Word 进度：WordExportProgressEvent
   | 'agent-question' // pi ask-user 挂起问题下发：AgentPendingQuestion（project_id 路由）
   | 'blind-check' // 暗标检查任务进度：{ field, task }
+  | 'dual-layer-pdf' // 双层 PDF / 离线 OCR 任务进度：{ state }
   | 'feasibility-report'; // 可研任务进度：{ field, task, state }
 
 export interface SseEvent {

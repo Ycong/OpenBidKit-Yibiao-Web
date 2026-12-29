@@ -7,6 +7,7 @@ export type SectionId =
   | 'existing-plan-expansion'
   | 'business-bid'
   | 'response-deviation-table'
+  | 'dual-layer-pdf'
   | 'knowledge-base'
   | 'document-knowledge-base'
   | 'image-knowledge-base'

@@ -33,6 +33,7 @@ import NoticesPage from '../features/remote-content/pages/NoticesPage';
 import ChangelogsPage from '../features/remote-content/pages/ChangelogsPage';
 import FeaturedResourcesPage from '../features/remote-content/pages/FeaturedResourcesPage';
 import PluginGuidePage from '../features/remote-content/pages/PluginGuidePage';
+import DualLayerPdfPage from '../features/dual-layer-pdf/pages/DualLayerPdfPage';
 
 interface AppRouterProps {
   activeSection: SectionId;
@@ -87,6 +88,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <BusinessBidPage />;
     case 'response-deviation-table':
       return <ResponseDeviationWorkbenchPage />;
+    case 'dual-layer-pdf':
+      return <DualLayerPdfPage />;
     case 'document-knowledge-base':
       return <KnowledgeBasePage />;
     case 'image-knowledge-base':
