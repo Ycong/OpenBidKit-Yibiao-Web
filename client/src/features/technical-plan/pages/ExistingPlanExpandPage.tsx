@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
+  ImageAttachmentPicker,
   MarkdownEditor,
   MarkdownFullscreenViewer,
   MarkdownRenderer,
@@ -8,6 +9,11 @@ import {
   useDocumentParseNotice,
   useToast,
 } from '../../../shared/ui';
+import {
+  releaseImageAttachments,
+  uploadImageAttachmentDrafts,
+  type ImageAttachmentDraft,
+} from '../../../shared/ai/imageAttachments';
 import type { OutlineItem } from '../../../shared/types';
 import type { OriginalPlanRestorationResult } from '../../../shared/api/technical-plan';
 import type {
@@ -79,6 +85,9 @@ function ExistingPlanExpandPage({
   const [draftContent, setDraftContent] = useState('');
   const [requirementItem, setRequirementItem] = useState<ExpansionOutlineRow | null>(null);
   const [requirement, setRequirement] = useState('');
+  const [fullAttachments, setFullAttachments] = useState<ImageAttachmentDraft[]>([]);
+  const [chapterAttachments, setChapterAttachments] = useState<ImageAttachmentDraft[]>([]);
+  const [multimodalEnabled, setMultimodalEnabled] = useState(true);
   const [actionBusy, setActionBusy] = useState<ExpansionAction>(null);
 
   const model = useMemo(() => buildExpansionWorkspaceModel({
@@ -113,6 +122,22 @@ function ExistingPlanExpandPage({
   const selectedLeaf = model.leaves.find((row) => row.id === selectedItemId) || null;
   const selectedItem = selectedLeaf ? findExpansionOutlineItem(state.outlineData?.outline || [], selectedItemId) : null;
   const selectedContent = selectedLeaf?.content || '';
+
+  useEffect(() => {
+    window.yibiao?.config.load()
+      .then((config) => setMultimodalEnabled(Boolean(config.multimodal_enabled)))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (requirementItem) {
+      window.yibiao?.config.load()
+        .then((config) => setMultimodalEnabled(Boolean(config.multimodal_enabled)))
+        .catch(() => undefined);
+    } else {
+      setChapterAttachments([]);
+    }
+  }, [requirementItem]);
 
   useEffect(() => {
     if (!isExpansionWorkflow || !originalPlanFile) {
@@ -280,10 +305,16 @@ function ExistingPlanExpandPage({
     payload: Record<string, unknown>,
     busy: 'content' | 'chapter',
     successMessage: string,
+    drafts: ImageAttachmentDraft[] = [],
   ): Promise<boolean> => {
     setActionBusy(busy);
+    let uploadedAttachmentIds: string[] = [];
     try {
-      const result = await window.yibiao?.tasks.startContentGeneration(payload);
+      uploadedAttachmentIds = await uploadImageAttachmentDrafts(drafts);
+      const result = await window.yibiao?.tasks.startContentGeneration({
+        ...payload,
+        ...(uploadedAttachmentIds.length ? { imageAttachmentIds: uploadedAttachmentIds } : {}),
+      });
       if (isTaskState(result)) onStateMerged({ contentGenerationTask: result });
       setEditing(false);
       setIsPreviewing(false);
@@ -291,6 +322,7 @@ function ExistingPlanExpandPage({
       showToast(successMessage, 'success');
       return true;
     } catch (error) {
+      await releaseImageAttachments(uploadedAttachmentIds);
       showToast(error instanceof Error ? error.message : '启动扩写任务失败', 'error');
       return false;
     } finally {
@@ -316,10 +348,11 @@ function ExistingPlanExpandPage({
       });
       if (!ok) return;
     }
-    await startContentTask({
+    const started = await startContentTask({
       regenerate,
       generationOptions: state.contentGenerationOptions,
-    }, 'content', regenerate ? '正文重新扩写任务已在后台启动' : '原方案还原与扩写任务已在后台启动');
+    }, 'content', regenerate ? '正文重新扩写任务已在后台启动' : '原方案还原与扩写任务已在后台启动', fullAttachments);
+    if (started) setFullAttachments([]);
   };
 
   const pauseGeneration = async () => {
@@ -403,11 +436,12 @@ function ExistingPlanExpandPage({
       targetItemId: row.id,
       requirement: requirement.trim(),
       generationOptions: state.contentGenerationOptions,
-    }, 'chapter', '本章扩写任务已在后台启动');
+    }, 'chapter', '本章扩写任务已在后台启动', chapterAttachments);
     if (started) {
       setSelectedItemId(row.id);
       setRequirementItem(null);
       setRequirement('');
+      setChapterAttachments([]);
     }
   };
 
@@ -603,6 +637,14 @@ function ExistingPlanExpandPage({
           >{primaryLabel}</button>
         </div>
       </section>
+
+      <div className="image-attachment-panel">
+        <ImageAttachmentPicker
+          drafts={fullAttachments}
+          onChange={setFullAttachments}
+          disabled={!multimodalEnabled || contentBlocked || actionBusy !== null}
+        />
+      </div>
 
       <section className="content-generation-workspace expansion-workspace">
         <aside className="content-outline-panel expansion-side-panel">
@@ -975,6 +1017,11 @@ function ExistingPlanExpandPage({
               onChange={(event) => setRequirement(event.target.value)}
               placeholder="例如：补充实施步骤、质量保障与风险应对；结合项目实际，不要编造资质或业绩。"
               disabled={actionBusy === 'chapter'}
+            />
+            <ImageAttachmentPicker
+              drafts={chapterAttachments}
+              onChange={setChapterAttachments}
+              disabled={!multimodalEnabled || actionBusy === 'chapter'}
             />
             <div className="content-regenerate-actions">
               <button

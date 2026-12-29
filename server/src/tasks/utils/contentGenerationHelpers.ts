@@ -216,6 +216,8 @@ export interface ContentGenerationRuntime {
   expansion_cycle_start_words: number;
   target_item_id: string;
   regenerate_requirement: string;
+  /** 本次正文生成/小节重生成引用的临时图片附件 id（仅元数据，不含 base64）。 */
+  image_attachment_ids: string[];
   updated_at?: string;
   [key: string]: unknown;
 }
@@ -3492,6 +3494,7 @@ export function normalizeContentGenerationRuntime(value: unknown): ContentGenera
     expansion_cycle_start_words: Math.max(0, Math.round(Number(source.expansion_cycle_start_words ?? source.expansionCycleStartWords) || 0)),
     target_item_id: String(source.target_item_id || source.targetItemId || '').trim(),
     regenerate_requirement: String(source.regenerate_requirement || source.regenerateRequirement || '').trim(),
+    image_attachment_ids: normalizeStringArray(source.image_attachment_ids || source.imageAttachmentIds),
     updated_at: (source.updated_at as string) || (source.updatedAt as string) || now(),
   };
 }

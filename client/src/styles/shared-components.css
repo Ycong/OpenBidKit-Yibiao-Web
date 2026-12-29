@@ -606,3 +606,147 @@
     white-space: normal;
   }
 }
+
+/* 通用图片附件选择器：聊天 / 正文生成 / 小节重生成共用。 */
+.image-attachment-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 12px;
+  background: var(--yb-surface-soft, rgba(127, 127, 127, 0.04));
+}
+
+.image-attachment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--yb-text);
+  font-size: 13px;
+}
+
+.image-attachment-head span {
+  color: var(--yb-text-muted);
+  font-size: 12px;
+}
+
+.image-attachment-dropzone {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px;
+  border: 1px dashed var(--yb-border);
+  border-radius: 10px;
+  color: var(--yb-text-muted);
+  font-size: 12px;
+  outline: none;
+  transition: border-color var(--yb-duration-fast) ease, background var(--yb-duration-fast) ease;
+}
+
+.image-attachment-dropzone:hover,
+.image-attachment-dropzone:focus-visible,
+.image-attachment-dropzone.is-dragover {
+  border-color: var(--yb-primary);
+  background: rgba(33, 116, 253, 0.06);
+}
+
+.image-attachment-hint {
+  margin: 0;
+  color: var(--yb-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.image-attachment-hint.is-disabled {
+  color: #b45309;
+}
+
+.image-attachment-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.image-attachment-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 10px;
+  background: var(--yb-surface, transparent);
+}
+
+.image-attachment-item img,
+.image-attachment-placeholder {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.image-attachment-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--yb-text-muted);
+  font-size: 12px;
+  background: var(--yb-border-soft);
+}
+
+.image-attachment-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.image-attachment-meta span {
+  overflow: hidden;
+  color: var(--yb-text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-attachment-meta small {
+  color: var(--yb-text-muted);
+  font-size: 11px;
+}
+
+.image-attachment-remove {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 50%;
+  color: var(--yb-text-muted);
+  line-height: 1;
+  background: transparent;
+  cursor: pointer;
+}
+
+.image-attachment-remove:hover:not(:disabled) {
+  color: #dc2626;
+  border-color: currentColor;
+}
+
+.image-attachment-panel {
+  margin: 0 0 14px;
+}
+
+/* 弹窗内新增图片选择行后，正文生成配置卡片多一行 auto 行；小节弹窗允许纵向滚动避免小屏裁切。 */
+.content-generation-config-card:has(.image-attachment-field) {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+
+.content-regenerate-card:has(.image-attachment-field) {
+  overflow-y: auto;
+}
