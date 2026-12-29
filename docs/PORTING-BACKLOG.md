@@ -2,7 +2,7 @@
 
 > 记录时间：2026-12-29
 > 桌面版基线：`OpenBidKit_Yibiao` `4ddb5895`（2026-12-29 12:39）
-> Web 版基线：`OpenBidKit-Yibiao-Web` `65264fd`（2026-12-29，接手后追加见 `docs/HANDOFF-2026-12-29.md` §2.1）
+> Web 版基线：`OpenBidKit-Yibiao-Web` `4761712`（2026-12-29，接手后追加见 `docs/HANDOFF-2026-12-29.md` §2.1）
 > 说明：本清单只列“桌面已有、Web 尚未移植或仅部分移植”的工作；已完成项见文末。桌面仓库持续更新，移植前先 `git fetch` 对照最新提交。
 > 接手开发请看 `docs/HANDOFF-2026-12-29.md`（当前状态、未完成事项做法、环境与踩坑）。
 
@@ -22,6 +22,7 @@
 - 商务模板 AI 语义分类与挖槽拆分（`f768cfe`/`1a45612`）：`bidTemplatePrompt.ts` + `bidTemplateClassification.ts`，支持 `positions`/`removals`/`headings`/`repeats`/`table_expansions`/附件 `parts`，AI 失败回退本地确定性分类。
 - 商务模板 Word 版式预览（`a4b90ce`）：接 `read-template-layout`，字段对话框增加只读版式预览（按原段落/表格/字段位置，实时显示草稿值）。
 - 商务模板附件上传 / 资信库选图与规则表填写切片（`65264fd`）：附件图片上传或从公司/人员资质库选图并落工作区 `attachments/`；对话框按版式识别含 `fill_by="rule"` 字段的规则表，按原行列填报并通过 `rule_tables`（`RuleTableWriter`）回填；`table-slot`/AI 整表编制仍缺。
+- 规则表 AI 自动编制（`77f43fc`/`4761712`）：`POST /technical-plan/bid-template/rule-tables/generate`，单轮 AI 输出 `tables`（`from` 原地填写 / `like` 补行）、`slots`（新建整表）、`unresolved`；结果落 `rule-tables.json` 并回填 `template-filled.docx`，保留普通字段值；对话框有“AI 自动编制规则表”按钮与已保存摘要，手工 `from` 微调会保留 AI `like`/`slot` 结果。
 
 ## 1. 商务标 / 完整投标文件闭环（P0 剩余最大块）
 
@@ -29,7 +30,7 @@
 | --- | --- | --- | --- |
 | 2.1 | 商务表格叶子自动生成：`rule-page`（点对点应答/页码检索表）、`priced-boq`（已标价工程量清单）、`bid-opening-summary`（开标一览表/分项一览表）、节能环保清单、投标总价大小写联动、标段包号透传与十进制精确计价 | `contentRules/builtinCategories/rulePageRule.cjs`、`rulePageTables.cjs`、`openxmlhelper/.../RuleTableWriter.cs`、`TemplateTableExpander.cs`、`contentRules/fixedFlows/businessRenderRule.cjs` | **部分完成**：已实现 `rule-page` / `bid-opening-summary` / `priced-boq` 三类叶子 AI 生成 Markdown 表格（`server/src/technical-plan/businessTables.ts` + `POST /technical-plan/business-tables/generate` + 目录页“生成商务表格”按钮 + 整本导出渲染为 Word 表格，缺失数据写【待填写】）。未完成：节能环保清单等其余商务表类型、投标总价大小写联动、标段包号透传、十进制精确计价、页码引用与资信库图片 |
 | 2.2 | 商务模板完整提取流程（挖槽拆分、专项指南、agent 语义理解，已移除旧正则扫描器） | `templateExtractionTask.cjs`、`bidTemplateExtractionTask.cjs`、`materialCatalog.cjs`、`openxmlBusinessTemplateTool.cjs`、`businessAndRuleValidatorTool.cjs` | **基本完成**：`list-blocks` + 本地标题相似度定位 + `extract-chapters` + `scan-template-fields` + AI 语义槽位分类（`bidTemplatePrompt.ts` 移植统一挖槽指南/命名规则并按章节拆组，`bidTemplateClassification.ts` 规范化修复并展开 `positions`（span/insert/choose/attachment/table）、`removals`（含 heading-number）、`headings`、`repeats`、`table_expansions`、附件 `parts` 拆分；AI 失败/不可用回退本地确定性分类）+ `apply-template-fields` 生成带内容控件的最终模板与字段清单；落盘 `template-text.txt`/`template-preview.txt`/`classification.json`。未完成：桌面按内容模式的专项指南 wasm（rule-page 等专项规则提示词）、Agent 多轮工具调用式修复（Web 为单轮分类 + 本地修复 + 回退）、多份 Word 原件与定位 Agent |
-| 2.3 | 商务填表审阅 UI 与字段回填闭环（字段值编辑、回填预览、保存） | `BusinessFillDocument.tsx`、`BusinessFillReviewDialog.tsx`、`ApplyTemplateFieldsAction.cs` | **基本完成（2026-12-29 接手后）**：目录页「填写/修改商务模板字段（N）」对话框可按章节编辑文字/勾选/择一/附件；`BusinessTemplateLayoutPreview` 用 `read-template-layout` 还原原段落/表格/字段位置只读版式并实时显示草稿值；附件支持本地图片上传或从资信库（公司/人员资质）选图并落工作区 `attachments/`；规则表按原表行列填写并通过 `rule_tables` 回填；保存调 `fill-template-fields` 生成 `template-filled.docx` 并持久化填写值，整本导出优先使用。**剩余**：规则表 AI 自动编制（补行/重建/新建 `table-slot`）与 `kind="table"` 字段编辑 |
+| 2.3 | 商务填表审阅 UI 与字段回填闭环（字段值编辑、回填预览、保存） | `BusinessFillDocument.tsx`、`BusinessFillReviewDialog.tsx`、`ApplyTemplateFieldsAction.cs` | **基本完成（2026-12-29 接手后）**：目录页「填写/修改商务模板字段（N）」对话框可按章节编辑文字/勾选/择一/附件；`BusinessTemplateLayoutPreview` 用 `read-template-layout` 还原原段落/表格/字段位置只读版式并实时显示草稿值；附件支持本地图片上传或从资信库（公司/人员资质）选图并落工作区 `attachments/`；规则表按原表行列填写并通过 `rule_tables` 回填；新增“AI 自动编制规则表”（单轮输出 `from`/`like`/`slots`/`unresolved`，回填并持久化 `rule-tables.json`）；保存调 `fill-template-fields` 生成 `template-filled.docx` 并持久化填写值，整本导出优先使用。**剩余**：规则表多轮校验修复与桌面专用校验器/资信库证据绑定、`kind="table"` 手工编辑、附件图片尺寸/多图 |
 | 2.4 | OpenXmlHelper 其余动作接入 | `render-business-template`、`check-empty-rule-page-shortcut`、`commit-rule-page-stage`、`check-scoped-empty-fill-shortcut`、`commit-scoped-fill`、`remove-section-tables`、`append-generated-chapters`、`slice-template-chapter`（已接）等 | `server/src/openxml/service.ts` 已接：`ping`、`list-blocks`、`scan-template-fields`、`read-template-layout`、`fill-template-fields`（含 `rule_tables`）、`apply-template-fields`、`render-restricted-html-docx`、`fill-toc-page-numbers`、`slice-template-chapter` |
 | 2.5 | 目录页码自动测量 | Electron 隐藏窗口测页码，`fillTocPageNumbers` 最多 3 轮 | 无测量，导出 warning 提示“在 Word 中右键目录 → 更新域” |
 | 2.6 | 商务标 / 投标计算器页面 | 桌面技术方案内商务填写与计算能力 | `BusinessBidPage.tsx`、菜单“投标计算器”仍为“正在开发中”占位 |
