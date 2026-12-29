@@ -34,6 +34,13 @@ export interface TestImageModelResult {
   mime_type?: string;
 }
 
+export interface UploadedAiImageAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
 // axios 错误 → 带 server message 的 Error（与桌面 IPC 抛 Error.message 语义一致）。
 function normalizeError(err: unknown): Error {
   const anyErr = err as any;
@@ -80,6 +87,30 @@ export const aiApi = {
       return data;
     } catch (err) {
       throw normalizeError(err);
+    }
+  },
+
+  async uploadAttachments(files: File[]): Promise<UploadedAiImageAttachment[]> {
+    try {
+      const form = new FormData();
+      files.forEach((file) => form.append('files', file, file.name));
+      const { data } = await http.post<{ success?: boolean; attachments?: UploadedAiImageAttachment[]; message?: string }>(
+        '/ai/attachments',
+        form,
+        { timeout: 120000 },
+      );
+      if (!Array.isArray(data.attachments)) throw new Error(data.message || '图片上传失败');
+      return data.attachments;
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  },
+
+  async deleteAttachment(id: string): Promise<void> {
+    try {
+      await http.delete(`/ai/attachments/${encodeURIComponent(id)}`);
+    } catch {
+      // 清理失败的临时附件由服务端 TTL 兜底，不阻塞界面。
     }
   },
 };

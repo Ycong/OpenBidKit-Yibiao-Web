@@ -1,8 +1,41 @@
 export type ChatRole = 'system' | 'user' | 'assistant';
+export type ChatImageDetail = 'auto' | 'low' | 'high';
+
+export interface ChatTextContentPart {
+  type: 'text';
+  text: string;
+}
+
+export interface ChatImageUrlContentPart {
+  type: 'image_url';
+  image_url: {
+    url: string;
+    detail?: ChatImageDetail;
+  };
+}
+
+export interface ChatLocalImageContentPart {
+  type: 'local_image';
+  path: string;
+  detail?: ChatImageDetail;
+}
+
+/** Web 上传后的临时图片附件引用；服务端解析为项目临时目录里的 local_image。 */
+export interface ChatAttachmentContentPart {
+  type: 'attachment';
+  id: string;
+  detail?: ChatImageDetail;
+}
+
+export type ChatContentPart =
+  | ChatTextContentPart
+  | ChatImageUrlContentPart
+  | ChatLocalImageContentPart
+  | ChatAttachmentContentPart;
 
 export interface ChatMessage {
   role: ChatRole;
-  content: string;
+  content: string | ChatContentPart[];
 }
 
 export interface ChatRequestOptions {

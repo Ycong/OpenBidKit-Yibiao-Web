@@ -136,6 +136,14 @@ import {
 import { applySubjectReplacement, normalizeSubjectReplacements } from '../utils/subjectReplacement';
 import { applyMirrorToneRewrite, normalizeMirrorTextForCarry } from '../utils/mirrorProcurement';
 import { calculateOriginalPlanRestoration } from '../../technical-plan/originalPlanRestoration';
+import {
+  deleteAiImageAttachments,
+  injectImageAttachmentMessage,
+  normalizeAiImageAttachmentIds,
+  resolveAiImageAttachments,
+  type AiImageAttachmentScope,
+  type ResolvedAiImageAttachment,
+} from '../../ai/imageAttachments';
 
 // ---- 本地常量（helpers 中为 module-private，entry 自带同值副本） ----
 
@@ -373,6 +381,26 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
   const contentConcurrency = normalizeContentConcurrency(aiConfig.concurrency_limit);
   const imageConcurrency = normalizeImageConcurrency(aiConfig.image_model?.concurrency_limit);
   const developerModeEnabled = isDeveloperModeEnabled(aiService);
+  // 通用多模态参考图片：任务 payload / 运行态只保存临时附件 id，不保存 base64；
+  // 图片在任务启动时按项目作用域解析为本地路径，结束时清理。
+  const imageAttachmentScope: AiImageAttachmentScope = { kind: 'project', id: ctx.projectId };
+  const imageAttachmentIds = normalizeAiImageAttachmentIds(
+    resume
+      ? contentRuntime.image_attachment_ids
+      : payload.imageAttachmentIds ?? payload.image_attachment_ids ?? payload.attachmentIds ?? payload.attachment_ids,
+  );
+  let imageAttachments: ResolvedAiImageAttachment[] = [];
+  if (imageAttachmentIds.length) {
+    try {
+      if (!aiConfig?.multimodal_enabled) {
+        throw new Error('当前文本模型未开启多模态支持，请在设置中开启后重试');
+      }
+      imageAttachments = await resolveAiImageAttachments(imageAttachmentScope, imageAttachmentIds);
+    } catch (error) {
+      await deleteAiImageAttachments(imageAttachmentScope, imageAttachmentIds).catch(() => undefined);
+      throw error;
+    }
+  }
   const tableRequirement = normalizeTableRequirement(generationOptions.tableRequirement ?? generationOptions.table_requirement);
   let maxTables = maxTablesForRequirement(tableRequirement, leaves.length);
   const outlineWordControl = normalizeOutlineWordControlSnapshot((storedPlan as Record<string, unknown>).outlineWordControlSnapshot);
@@ -454,6 +482,7 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
     ...contentRuntime,
     target_item_id: targetItemId,
     regenerate_requirement: regenerateRequirement,
+    image_attachment_ids: imageAttachmentIds,
   });
   const contentPlans = new Map<string, any>();
   let storedContentPlans = pruneContentGenerationPlans(fullRegenerate ? {} : storedPlan.contentGenerationPlans, leaves);
@@ -534,6 +563,9 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
       : `准备生成正文，共 ${leaves.length} 个小节。`];
   if (targetItemId) {
     logs = [`准备重新生成正文小节：${targetItemId}。`];
+  }
+  if (imageAttachments.length) {
+    logs = [...logs, `已附加 ${imageAttachments.length} 张参考图片：${imageAttachments.map((item) => item.name).join('、')}；将随正文生成请求发送给多模态模型。`];
   }
   logs = [...logs, `文本模型并发上限：${contentConcurrency}。`];
   logs = [...logs, tableRequirement === 'heavy'
@@ -617,6 +649,11 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
     } catch {
       // 调试日志不能影响正文生成主流程。
     }
+  }
+
+  async function cleanupImageAttachments(): Promise<void> {
+    if (!imageAttachmentIds.length) return;
+    await deleteAiImageAttachments(imageAttachmentScope, imageAttachmentIds).catch(() => undefined);
   }
 
   function agentErrorDiagnostics(error: any): Record<string, unknown> {
@@ -1570,9 +1607,12 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
       const knowledgeContents = resolveKnowledgeContents(contentPlan.knowledge?.item_ids, knowledgeContentMap);
       const selectedFactsText = resolveSelectedFactsText(contentPlan, globalFacts);
       const generationTarget = computeGenerationWordTarget(wordControl, leaves.length);
-      const contentMessages = needsRestoredOptimization
+      const baseContentMessages = needsRestoredOptimization
         ? buildRestoredChapterContentMessages({ chapter: item, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, restoredContent: previousContent, bidderName: projectBidderName, wordControl, generationTarget })
         : buildChapterContentMessages({ chapter: item, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, bidderName: projectBidderName, wordControl, generationTarget });
+      const contentMessages = imageAttachments.length
+        ? injectImageAttachmentMessage(baseContentMessages, imageAttachments)
+        : baseContentMessages;
 
       let generatedContent: string;
       if (needsRestoredOptimization && shouldUseAgentForMessages(aiService, contentMessages)) {
@@ -4109,6 +4149,7 @@ workspace 文件说明：
       contentGenerationTask: finalizeTask,
     });
     await updateTask({ status: finalStatus, progress: finalProgress, logs, stats: statsSnapshot(), pause_requested: false }, technicalPlan as unknown as boolean);
+    await cleanupImageAttachments();
   } catch (error: any) {
     if (isAiQueueScopePausedError(error)) {
       await persistPausedContentGeneration('正文生成已暂停，未发起的 AI 请求已从队列丢弃，可导出当前已完成内容，稍后继续。');
@@ -4134,6 +4175,7 @@ workspace 文件说明：
       stack: error.stack || '',
       stats: statsSnapshot(),
     });
+    await cleanupImageAttachments();
     throw error;
   }
 };

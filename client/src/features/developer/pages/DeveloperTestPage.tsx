@@ -1,5 +1,11 @@
 import { useState } from 'react';
 import { aiClient } from '../../../shared/ai/aiClient';
+import {
+  releaseImageAttachments,
+  uploadImageAttachmentDrafts,
+  type ImageAttachmentDraft,
+} from '../../../shared/ai/imageAttachments';
+import { ImageAttachmentPicker } from '../../../shared/ui';
 import { requestOutlineGeneration } from '../../technical-plan/services/outlineWorkflow';
 
 type RunningMode = 'text' | 'json' | null;
@@ -66,6 +72,7 @@ function DeveloperTestPage() {
   const [events, setEvents] = useState<string[]>([]);
   const [content, setContent] = useState('');
   const [result, setResult] = useState('');
+  const [attachments, setAttachments] = useState<ImageAttachmentDraft[]>([]);
 
   const appendEvent = (message: string) => {
     setEvents((prev) => [...prev, `[${new Date().toLocaleTimeString('zh-CN', { hour12: false })}] ${message}`]);
@@ -85,13 +92,21 @@ function DeveloperTestPage() {
 
     resetOutput();
     setRunningMode('text');
-    appendEvent(`调用通用 AI 文本请求：aiClient.chat(${textTask.label})。`);
+    let uploadedIds: string[] = [];
+    appendEvent(`调用通用 AI 文本请求：aiClient.chat(${textTask.label})${attachments.length ? `，附带 ${attachments.length} 张图片` : ''}。`);
 
     try {
+      uploadedIds = await uploadImageAttachmentDrafts(attachments);
+      const userContent = uploadedIds.length
+        ? [
+          { type: 'text' as const, text: `以下是完整招标文件 Markdown 原文。后续任务必须仅基于这份原文完成：\n\n${sampleTenderContent}` },
+          ...uploadedIds.map((id) => ({ type: 'attachment' as const, id, detail: 'high' as const })),
+        ]
+        : `以下是完整招标文件 Markdown 原文。后续任务必须仅基于这份原文完成：\n\n${sampleTenderContent}`;
       const nextContent = await aiClient.chat({
         messages: [
           { role: 'system', content: textSystemPrompt },
-          { role: 'user', content: `以下是完整招标文件 Markdown 原文。后续任务必须仅基于这份原文完成：\n\n${sampleTenderContent}` },
+          { role: 'user', content: userContent },
           { role: 'user', content: textTask.buildTaskPrompt() },
         ],
         temperature: 0.1,
@@ -99,10 +114,12 @@ function DeveloperTestPage() {
         logTitle: `开发者测试-${textTask.label}`,
       });
       setContent(nextContent);
+      setAttachments([]);
       appendEvent('文本请求完成。');
     } catch (error) {
       appendEvent(`文本请求错误：${error instanceof Error ? error.message : 'AI 文本请求失败'}`);
     } finally {
+      await releaseImageAttachments(uploadedIds);
       setRunningMode(null);
     }
   };
@@ -145,6 +162,7 @@ function DeveloperTestPage() {
               {runningMode === 'json' ? 'JSON 请求中...' : '测试 JSON 请求'}
             </button>
           </div>
+          <ImageAttachmentPicker drafts={attachments} onChange={setAttachments} />
         </div>
       </section>
 

@@ -2,7 +2,12 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import * as Switch from '@radix-ui/react-switch';
 import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
+import { ImageAttachmentPicker, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
+import {
+  releaseImageAttachments,
+  uploadImageAttachmentDrafts,
+  type ImageAttachmentDraft,
+} from '../../../shared/ai/imageAttachments';
 import type { ClientConfig, ImageModelStatus, OutlineData, OutlineItem } from '../../../shared/types';
 import { countReadableWords } from '../../../shared/utils/wordCount';
 import type { BackgroundTaskState, ConsistencyRepairMode, ContentGenerationOptions, ContentGenerationSectionStatus, ContentGenerationSections, ContentIllustrationKind, ContentIllustrationPlanState, ContentTableRequirement, OriginalPlanCoverageRepairMode, TechnicalPlanWorkflowKind } from '../types';
@@ -295,6 +300,9 @@ function ContentEditPage({
   const [confirmRegenerateItem, setConfirmRegenerateItem] = useState<OutlineItem | null>(null);
   const [requirementItem, setRequirementItem] = useState<OutlineItem | null>(null);
   const [regenerateRequirement, setRegenerateRequirement] = useState('');
+  const [generationAttachments, setGenerationAttachments] = useState<ImageAttachmentDraft[]>([]);
+  const [regenerateAttachments, setRegenerateAttachments] = useState<ImageAttachmentDraft[]>([]);
+  const [multimodalEnabled, setMultimodalEnabled] = useState(true);
   const [statsCollapsed, setStatsCollapsed] = useState(false);
   const [imageModelStatus, setImageModelStatus] = useState<ImageModelStatus>('untested');
   const [generationDialogOpen, setGenerationDialogOpen] = useState(false);
@@ -571,12 +579,21 @@ function ContentEditPage({
       .then((config) => {
         setDeveloperMode(Boolean(config.developer_mode));
         setImageModelStatus(config.image_model?.status || 'untested');
+        setMultimodalEnabled(Boolean(config.multimodal_enabled));
         if (config.export_format) {
           setExportFormat(config.export_format);
         }
       })
       .catch((error) => console.warn('读取开发者模式失败', error));
   }, []);
+
+  // 打开图片相关弹窗时刷新多模态开关状态（设置页可能在另一个标签页修改）。
+  useEffect(() => {
+    if (!requirementItem && !generationDialogOpen && !pendingMinimumWordsChoice) return;
+    window.yibiao?.config.load()
+      .then((config) => setMultimodalEnabled(Boolean(config.multimodal_enabled)))
+      .catch(() => undefined);
+  }, [requirementItem, generationDialogOpen, pendingMinimumWordsChoice]);
 
   useEffect(() => {
     if (task?.status !== 'running') {
@@ -608,6 +625,7 @@ function ContentEditPage({
       const nextStatus = config?.image_model?.status || 'untested';
       const available = nextStatus === 'available';
       setImageModelStatus(nextStatus);
+      setMultimodalEnabled(Boolean(config?.multimodal_enabled));
       setDraftGenerationOptions(normalizeGenerationOptions(contentGenerationOptions, available, leaves.length, isExpansionWorkflow));
       setGenerationDialogOpen(true);
     } catch (error) {
@@ -674,6 +692,7 @@ function ContentEditPage({
       const available = nextStatus === 'available';
       const savedOptions = normalizeGenerationOptions(contentGenerationOptions, available, leaves.length, isExpansionWorkflow);
       setImageModelStatus(nextStatus);
+      setMultimodalEnabled(Boolean(config?.multimodal_enabled));
       if (shouldAskMinimumWordsChoice()) {
         setPendingMinimumWordsChoice({
           options: savedOptions,
@@ -790,23 +809,32 @@ function ContentEditPage({
       setDraftContent('');
     }
 
-    await window.yibiao?.tasks.startContentGeneration({
-      regenerate,
-      generationOptions: {
-        useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
-        maxAiImages: savedGenerationOptions.maxAiImages,
-        useMermaidImages: savedGenerationOptions.useMermaidImages,
-        maxMermaidImages: savedGenerationOptions.maxMermaidImages,
-        useHtmlImages: savedGenerationOptions.useHtmlImages,
-        maxHtmlImages: savedGenerationOptions.maxHtmlImages,
-        htmlImageTypes: savedGenerationOptions.htmlImageTypes,
-        tableRequirement: savedGenerationOptions.tableRequirement,
-        enableConsistencyAudit: savedGenerationOptions.enableConsistencyAudit,
-        consistencyRepairMode: savedGenerationOptions.consistencyRepairMode,
-        enableOriginalPlanCoverageAudit: isExpansionWorkflow && savedGenerationOptions.enableOriginalPlanCoverageAudit,
-        originalPlanCoverageRepairMode: isExpansionWorkflow ? savedGenerationOptions.originalPlanCoverageRepairMode : undefined,
-      },
-    });
+    let uploadedAttachmentIds: string[] = [];
+    try {
+      uploadedAttachmentIds = await uploadImageAttachmentDrafts(generationAttachments);
+      await window.yibiao?.tasks.startContentGeneration({
+        regenerate,
+        ...(uploadedAttachmentIds.length ? { imageAttachmentIds: uploadedAttachmentIds } : {}),
+        generationOptions: {
+          useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
+          maxAiImages: savedGenerationOptions.maxAiImages,
+          useMermaidImages: savedGenerationOptions.useMermaidImages,
+          maxMermaidImages: savedGenerationOptions.maxMermaidImages,
+          useHtmlImages: savedGenerationOptions.useHtmlImages,
+          maxHtmlImages: savedGenerationOptions.maxHtmlImages,
+          htmlImageTypes: savedGenerationOptions.htmlImageTypes,
+          tableRequirement: savedGenerationOptions.tableRequirement,
+          enableConsistencyAudit: savedGenerationOptions.enableConsistencyAudit,
+          consistencyRepairMode: savedGenerationOptions.consistencyRepairMode,
+          enableOriginalPlanCoverageAudit: isExpansionWorkflow && savedGenerationOptions.enableOriginalPlanCoverageAudit,
+          originalPlanCoverageRepairMode: isExpansionWorkflow ? savedGenerationOptions.originalPlanCoverageRepairMode : undefined,
+        },
+      });
+      setGenerationAttachments([]);
+    } catch (error) {
+      await releaseImageAttachments(uploadedAttachmentIds);
+      throw error;
+    }
     setGenerationDialogOpen(false);
     setPendingMinimumWordsChoice(null);
     showToast(contentGenerationAction === 'retry_minimum_words' ? '正文补足字数任务已在后台启动' : regenerate ? '正文重新生成任务已在后台启动' : '正文生成任务已在后台启动', 'success');
@@ -823,6 +851,7 @@ function ContentEditPage({
       const nextImageModelStatus = config?.image_model?.status || 'untested';
       const nextImageModelAvailable = nextImageModelStatus === 'available';
       setImageModelStatus(nextImageModelStatus);
+      setMultimodalEnabled(Boolean(config?.multimodal_enabled));
       const savedGenerationOptions = await saveDraftGenerationOptions(false, nextImageModelAvailable);
       if (shouldAskMinimumWordsChoice()) {
         setPendingMinimumWordsChoice({
@@ -897,25 +926,35 @@ function ContentEditPage({
       const nextImageModelAvailable = nextImageModelStatus === 'available';
       const savedGenerationOptions = normalizeGenerationOptions(contentGenerationOptions, nextImageModelAvailable, leaves.length, isExpansionWorkflow);
       setImageModelStatus(nextImageModelStatus);
-      await window.yibiao?.tasks.startContentGeneration({
-        regenerate: true,
-        targetItemId: requirementItem.id,
-        requirement: regenerateRequirement,
-        generationOptions: {
-          useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
-          maxAiImages: savedGenerationOptions.maxAiImages,
-          useMermaidImages: savedGenerationOptions.useMermaidImages,
-          maxMermaidImages: savedGenerationOptions.maxMermaidImages,
-          useHtmlImages: savedGenerationOptions.useHtmlImages,
-          maxHtmlImages: savedGenerationOptions.maxHtmlImages,
-          htmlImageTypes: savedGenerationOptions.htmlImageTypes,
-          tableRequirement: savedGenerationOptions.tableRequirement,
-          enableConsistencyAudit: savedGenerationOptions.enableConsistencyAudit,
-          consistencyRepairMode: savedGenerationOptions.consistencyRepairMode,
-          enableOriginalPlanCoverageAudit: isExpansionWorkflow && savedGenerationOptions.enableOriginalPlanCoverageAudit,
-          originalPlanCoverageRepairMode: isExpansionWorkflow ? 'normal' : undefined,
-        },
-      });
+      setMultimodalEnabled(Boolean(config?.multimodal_enabled));
+      let uploadedAttachmentIds: string[] = [];
+      try {
+        uploadedAttachmentIds = await uploadImageAttachmentDrafts(regenerateAttachments);
+        await window.yibiao?.tasks.startContentGeneration({
+          regenerate: true,
+          targetItemId: requirementItem.id,
+          requirement: regenerateRequirement,
+          ...(uploadedAttachmentIds.length ? { imageAttachmentIds: uploadedAttachmentIds } : {}),
+          generationOptions: {
+            useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
+            maxAiImages: savedGenerationOptions.maxAiImages,
+            useMermaidImages: savedGenerationOptions.useMermaidImages,
+            maxMermaidImages: savedGenerationOptions.maxMermaidImages,
+            useHtmlImages: savedGenerationOptions.useHtmlImages,
+            maxHtmlImages: savedGenerationOptions.maxHtmlImages,
+            htmlImageTypes: savedGenerationOptions.htmlImageTypes,
+            tableRequirement: savedGenerationOptions.tableRequirement,
+            enableConsistencyAudit: savedGenerationOptions.enableConsistencyAudit,
+            consistencyRepairMode: savedGenerationOptions.consistencyRepairMode,
+            enableOriginalPlanCoverageAudit: isExpansionWorkflow && savedGenerationOptions.enableOriginalPlanCoverageAudit,
+            originalPlanCoverageRepairMode: isExpansionWorkflow ? 'normal' : undefined,
+          },
+        });
+        setRegenerateAttachments([]);
+      } catch (error) {
+        await releaseImageAttachments(uploadedAttachmentIds);
+        throw error;
+      }
       setSelectedItemId(requirementItem.id);
       setRequirementItem(null);
       setRegenerateRequirement('');
@@ -1197,7 +1236,10 @@ function ContentEditPage({
         open={generationDialogOpen}
         onOpenChange={(open) => {
           setGenerationDialogOpen(open);
-          if (!open) setHtmlImageTypesDialogOpen(false);
+          if (!open) {
+            setHtmlImageTypesDialogOpen(false);
+            setGenerationAttachments([]);
+          }
         }}
       >
         <Dialog.Portal>
@@ -1409,6 +1451,11 @@ function ContentEditPage({
                 </>
               )}
             </div>
+            <ImageAttachmentPicker
+              drafts={generationAttachments}
+              onChange={setGenerationAttachments}
+              disabled={!multimodalEnabled || generationStrategyLocked}
+            />
             <div className="content-regenerate-actions">
               <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
               <button type="button" className="secondary-action" onClick={saveGenerationOptions} disabled={taskInFlight || paused}>
@@ -1445,6 +1492,7 @@ function ContentEditPage({
         onOpenChange={(open) => {
           if (!open) {
             setPendingMinimumWordsChoice(null);
+            setGenerationAttachments([]);
           }
         }}
       >
@@ -1461,6 +1509,11 @@ function ContentEditPage({
             <div className="content-generation-config-note">
               选择“继续补齐字数”会保留已生成正文，仅执行补目录和正文扩写；选择“清空重新生成”会覆盖当前全部正文。
             </div>
+            <ImageAttachmentPicker
+              drafts={generationAttachments}
+              onChange={setGenerationAttachments}
+              disabled={!multimodalEnabled}
+            />
             <div className="content-regenerate-actions">
               <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
               <button type="button" className="secondary-action" onClick={regenerateAfterMinimumWordsChoice} disabled={taskBlocksGeneration}>清空重新生成</button>
@@ -1476,6 +1529,7 @@ function ContentEditPage({
           if (!open) {
             setRequirementItem(null);
             setRegenerateRequirement('');
+            setRegenerateAttachments([]);
           }
         }}
       >
@@ -1491,6 +1545,11 @@ function ContentEditPage({
               value={regenerateRequirement}
               onChange={(event) => setRegenerateRequirement(event.target.value)}
               placeholder="例如：强化实施步骤，减少背景描述，突出设备配置与运维响应。"
+            />
+            <ImageAttachmentPicker
+              drafts={regenerateAttachments}
+              onChange={setRegenerateAttachments}
+              disabled={!multimodalEnabled || taskBlocksGeneration}
             />
             <div className="content-regenerate-actions">
               <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>

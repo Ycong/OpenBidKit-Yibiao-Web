@@ -4,6 +4,14 @@ import { getProjectIdHeader } from '../auth/middleware';
 import type { PrismaClient } from '@prisma/client';
 import { buildMerged } from '../config/store';
 import { getAiService } from '../ai/service';
+import {
+  collectAiImageUploadParts,
+  collectAttachmentPartIds,
+  deleteAiImageAttachments,
+  materializeAttachmentParts,
+  saveAiImageAttachments,
+  type AiImageAttachmentScope,
+} from '../ai/imageAttachments';
 
 // 受保护路由（需登录）：AI 代理。服务端持真实 key，浏览器永远拿不到明文 key。
 // POST /api/ai/chat             → 文本对话（上游流式内部聚合，返回完整 content 字符串）
@@ -20,7 +28,9 @@ export async function aiRoutes(app: FastifyInstance, _opts: FastifyPluginOptions
   function sendError(reply: any, error: any) {
     let code = 500;
     if (error?.aiHttpError || error?.ai_http_error) code = 502;
-    else if (error?.status === 400 || error?.statusCode === 400) code = 400;
+    // 仅透传本地校验/作用域错误；绝不透传 401，避免客户端误判 JWT 失效自动登出。
+    else if ([400, 403, 404, 409].includes(error?.status)) code = error.status;
+    else if ([400, 403, 404, 409].includes(error?.statusCode)) code = error.statusCode;
     reply.code(code);
     return { success: false, message: error?.message || 'AI 请求失败' };
   }
@@ -35,27 +45,107 @@ export async function aiRoutes(app: FastifyInstance, _opts: FastifyPluginOptions
     return config;
   }
 
+  // 图片附件作用域：有项目头时按项目隔离并校验项目访问权；无项目头时按当前用户隔离。
+  // 图片本体只落临时目录，不写项目状态；引用时在同一作用域解析，跨项目/跨用户不可用。
+  async function resolveAttachmentScope(req: FastifyRequest): Promise<AiImageAttachmentScope> {
+    const user = (req as FastifyRequest & { user: JwtPayload }).user;
+    const projectHeader = getProjectIdHeader(req);
+    if (!projectHeader) return { kind: 'user', id: user.id };
+    const projectId = Number(projectHeader);
+    const project = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
+    if (!project) {
+      const error = new Error('项目不存在') as Error & { status: number };
+      error.status = 404;
+      throw error;
+    }
+    if (project.ownerId !== user.id && user.role !== 'admin') {
+      const error = new Error('无权访问该项目') as Error & { status: number };
+      error.status = 403;
+      throw error;
+    }
+    return { kind: 'project', id: projectId };
+  }
+
+  async function cleanupAttachments(scope: AiImageAttachmentScope | null, ids: string[]): Promise<void> {
+    if (!scope || !ids.length) return;
+    await deleteAiImageAttachments(scope, ids).catch(() => undefined);
+  }
+
+  // POST /api/ai/attachments（multipart，单字段可多文件）→ 临时图片附件元数据。
+  // 客户端只拿 id，不把 base64 写入项目状态；通用聊天/请求结束后自动清理。
+  app.post('/ai/attachments', async (req, reply) => {
+    const user = (req as FastifyRequest & { user: JwtPayload }).user;
+    try {
+      const scope = await resolveAttachmentScope(req);
+      const config = await buildMerged(prisma, user.id);
+      if (!config?.multimodal_enabled) {
+        reply.code(400);
+        return { success: false, message: '当前文本模型未开启多模态支持，请在设置中开启后重试' };
+      }
+      const uploads = await collectAiImageUploadParts(req);
+      const attachments = await saveAiImageAttachments(scope, uploads);
+      return { success: true, attachments };
+    } catch (error: any) {
+      return sendError(reply, error);
+    }
+  });
+
+  app.delete('/ai/attachments/:id', async (req, reply) => {
+    try {
+      const scope = await resolveAttachmentScope(req);
+      const id = String((req.params as { id?: string })?.id || '');
+      await deleteAiImageAttachments(scope, [id]);
+      return { success: true };
+    } catch (error: any) {
+      return sendError(reply, error);
+    }
+  });
+
   app.post('/ai/chat', async (req, reply) => {
     const user = (req as FastifyRequest & { user: JwtPayload }).user;
     const body = (req as FastifyRequest & { body: unknown }).body;
+    let scope: AiImageAttachmentScope | null = null;
+    let attachmentIds: string[] = [];
     try {
       const config = stampProjectId(await buildMerged(prisma, user.id), req);
-      const content = await ai.chat(config, body);
+      let requestBody: any = body;
+      const messages = (body as { messages?: unknown } | undefined)?.messages;
+      if (collectAttachmentPartIds(messages).length) {
+        scope = await resolveAttachmentScope(req);
+        attachmentIds = collectAttachmentPartIds(messages);
+        const materialized = await materializeAttachmentParts(scope, messages);
+        requestBody = { ...(body as Record<string, unknown>), messages: materialized.messages };
+      }
+      const content = await ai.chat(config, requestBody);
       return { content };
     } catch (error: any) {
       return sendError(reply, error);
+    } finally {
+      await cleanupAttachments(scope, attachmentIds);
     }
   });
 
   app.post('/ai/request-json', async (req, reply) => {
     const user = (req as FastifyRequest & { user: JwtPayload }).user;
     const body = (req as FastifyRequest & { body: unknown }).body;
+    let scope: AiImageAttachmentScope | null = null;
+    let attachmentIds: string[] = [];
     try {
       const config = stampProjectId(await buildMerged(prisma, user.id), req);
-      const result = await ai.requestJson(config, body);
+      let requestBody: any = body;
+      const messages = (body as { messages?: unknown } | undefined)?.messages;
+      if (collectAttachmentPartIds(messages).length) {
+        scope = await resolveAttachmentScope(req);
+        attachmentIds = collectAttachmentPartIds(messages);
+        const materialized = await materializeAttachmentParts(scope, messages);
+        requestBody = { ...(body as Record<string, unknown>), messages: materialized.messages };
+      }
+      const result = await ai.requestJson(config, requestBody);
       return { result };
     } catch (error: any) {
       return sendError(reply, error);
+    } finally {
+      await cleanupAttachments(scope, attachmentIds);
     }
   });
 
