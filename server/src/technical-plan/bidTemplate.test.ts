@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import {
   buildTemplateFieldSelections,
+  createBidTemplateService,
   collectTemplateOutlineLeaves,
   deriveTemplateFieldName,
   locateChaptersInBlocks,
   type BidTemplateOutlineLeaf,
 } from './bidTemplate';
-import type { ListBlocksSource } from '../openxml/service';
+import type { ListBlocksSource, OpenXmlHelperService, TemplateLayoutFile } from '../openxml/service';
 
 function paragraph(index: number, text: string, heading = false, outlineLevel = 0): ListBlocksSource['blocks'][number] {
   return { index, kind: 'paragraph', heading, outline_level: outlineLevel, empty: false, text };
@@ -168,4 +172,60 @@ test('buildTemplateFieldSelections: 同段已有空位候选时忽略重复的 a
   ], [{ id: '1', title: '投标函', auto_fill: true, start_block: 0, end_block: 5 }]);
   assert.deepEqual(result.fields.map((field) => field.candidate_id), ['b1', 'a2']);
   assert.deepEqual(result.ignored_candidate_ids, ['a1']);
+});
+
+test('readBidTemplateLayout: 读取 template-final.docx 版式并返回给前端', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bid-layout-'));
+  const previous = process.env.YIBIAO_DATA_DIR;
+  process.env.YIBIAO_DATA_DIR = dataDir;
+  try {
+    const projectId = 7;
+    const finalPath = path.join(dataDir, String(projectId), 'workspace', 'technical-plan', 'bid-template', 'template-final.docx');
+    fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+    fs.writeFileSync(finalPath, 'docx');
+    const expected: TemplateLayoutFile = {
+      version: 1,
+      base_size: 10.5,
+      blocks: [{ type: 'paragraph', index: 0, segments: [{ text: '投标函' }] }],
+    };
+    let called: { workspaceDir: string; input: string } | null = null;
+    const openXml = {
+      executablePath: '/fake/openxmlhelper',
+      isAvailable: () => true,
+      readTemplateLayout: async (workspaceDir: string, input: string) => {
+        called = { workspaceDir, input };
+        return expected;
+      },
+    } as unknown as OpenXmlHelperService;
+    const svc = createBidTemplateService({ prisma: {} as never, openXml });
+    const result = await svc.readBidTemplateLayout(projectId);
+    assert.deepEqual(result.layout, expected);
+    assert.equal(called!.workspaceDir, path.join(dataDir, String(projectId), 'workspace'));
+    assert.equal(called!.input, 'technical-plan/bid-template/template-final.docx');
+  } finally {
+    if (previous === undefined) delete process.env.YIBIAO_DATA_DIR;
+    else process.env.YIBIAO_DATA_DIR = previous;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('readBidTemplateLayout: 最终底稿不存在时给出重新抽取提示', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bid-layout-'));
+  const previous = process.env.YIBIAO_DATA_DIR;
+  process.env.YIBIAO_DATA_DIR = dataDir;
+  try {
+    const openXml = {
+      executablePath: '/fake/openxmlhelper',
+      isAvailable: () => true,
+      readTemplateLayout: async () => {
+        throw new Error('不应调用助手');
+      },
+    } as unknown as OpenXmlHelperService;
+    const svc = createBidTemplateService({ prisma: {} as never, openXml });
+    await assert.rejects(() => svc.readBidTemplateLayout(9), /请先重新抽取商务模板/);
+  } finally {
+    if (previous === undefined) delete process.env.YIBIAO_DATA_DIR;
+    else process.env.YIBIAO_DATA_DIR = previous;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });

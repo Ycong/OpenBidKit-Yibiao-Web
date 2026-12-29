@@ -111,6 +111,19 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     }
   });
 
+  // 读取最终商务模板版式（read-template-layout），供字段对话框按原段落/表格预览。
+  app.get('/technical-plan/bid-template/layout', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const bidTemplate = createBidTemplateService({ prisma });
+    try {
+      return { ok: true, ...(await bidTemplate.readBidTemplateLayout(projectId)) };
+    } catch (error) {
+      const message = (error as Error).message || '读取商务模板版式失败';
+      req.log.warn({ err: error, projectId }, 'bid-template layout failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
   // 商务表格自动生成（Web 简化版）：对 rule-page / bid-opening-summary / priced-boq 叶子生成 Markdown 表格正文。
   app.post('/technical-plan/business-tables/generate', async (req, reply) => {
     const projectId = Number(getProjectId(req));

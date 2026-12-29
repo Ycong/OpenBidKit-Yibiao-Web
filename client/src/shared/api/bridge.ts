@@ -107,6 +107,7 @@ interface WebBridge {
     getBidTemplate: () => Promise<import('./technical-plan').BidTemplateState>;
     extractBidTemplate: () => Promise<import('./technical-plan').BidTemplateExtractResult>;
     saveBidTemplateFields: (values: unknown[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number }>;
+    getBidTemplateLayout: () => Promise<{ ok: boolean; layout: import('./technical-plan').BidTemplateLayout }>;
     generateBusinessTables: (payload?: { itemId?: string; itemIds?: string[] }) => Promise<import('./technical-plan').BusinessTablesGenerateResult>;
   };
   knowledgeBase: {
@@ -359,6 +360,7 @@ export function installWebBridge(): void {
       getBidTemplate: () => technicalPlanApi.getBidTemplate(),
       extractBidTemplate: () => technicalPlanApi.extractBidTemplate(),
       saveBidTemplateFields: (values) => technicalPlanApi.saveBidTemplateFields(values),
+      getBidTemplateLayout: () => technicalPlanApi.getBidTemplateLayout(),
       generateBusinessTables: (payload) => technicalPlanApi.generateBusinessTables(payload),
     },
 

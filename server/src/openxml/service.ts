@@ -108,6 +108,13 @@ export interface ListBlocksSource {
   }>;
 }
 
+/** read-template-layout 产出的版式（字段为 snake_case，与原模板一致）。 */
+export interface TemplateLayoutFile {
+  version?: number;
+  base_size: number;
+  blocks: Array<Record<string, unknown>>;
+}
+
 export interface OpenXmlHelperService {
   readonly executablePath: string;
   isAvailable(): boolean;
@@ -118,6 +125,8 @@ export interface OpenXmlHelperService {
   listBlocks(workspaceDir: string, sources: string[], options?: { signal?: AbortSignal }): Promise<{ sources: ListBlocksSource[]; blockCount: number }>;
   /** 扫描投标模板待填候选字段（scan-template-fields），返回 candidates JSON 与模板正文文本。 */
   scanTemplateFields(workspaceDir: string, input: string, options?: { signal?: AbortSignal }): Promise<{ payload: Record<string, unknown>; templateText: string }>;
+  /** 读取投标模板版式（read-template-layout），供前端按原段落/表格还原预览。 */
+  readTemplateLayout(workspaceDir: string, input: string, options?: { signal?: AbortSignal }): Promise<TemplateLayoutFile>;
   /** 以空白底稿为基准写入字段值（fill-template-fields），输出到 output 相对路径。 */
   fillTemplateFields(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<RunJobResult>;
   /** 按候选分类把模板源文件转成带字段内容控件的最终模板（apply-template-fields），并写出字段清单；附带效果正文 previewText。 */
@@ -327,6 +336,34 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
     }
   }
 
+  async function readTemplateLayout(
+    workspaceDir: string,
+    input: string,
+    layoutOptions: { signal?: AbortSignal } = {},
+  ): Promise<TemplateLayoutFile> {
+    assertAvailable();
+    let result: RunJobResult | null = null;
+    activeJobCount += 1;
+    try {
+      result = await runnersFor(workspaceDir).main.runJob({
+        action: 'read-template-layout',
+        request: { input },
+        timeoutMs: TEMPLATE_PREVIEW_TIMEOUT_MS,
+        signal: layoutOptions.signal,
+      });
+      const jobDir = String(result.jobDir || '');
+      const parsed = JSON.parse(fs.readFileSync(path.join(jobDir, 'template-layout.json'), 'utf8')) as Partial<TemplateLayoutFile>;
+      return {
+        version: Number(parsed.version || 1),
+        base_size: Number(parsed.base_size || 10),
+        blocks: Array.isArray(parsed.blocks) ? parsed.blocks : [],
+      };
+    } finally {
+      if (result) await removeDirQuietly(String(result.jobDir || ''));
+      activeJobCount -= 1;
+    }
+  }
+
   async function fillTemplateFields(
     workspaceDir: string,
     request: Record<string, unknown>,
@@ -522,6 +559,7 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
     hasActiveJobs,
     listBlocks,
     scanTemplateFields,
+    readTemplateLayout,
     fillTemplateFields,
     applyTemplateFields,
     createRestrictedHtmlDocx,

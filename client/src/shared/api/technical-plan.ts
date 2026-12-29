@@ -86,6 +86,9 @@ export const technicalPlanApi = {
   saveBidTemplateFields(values: unknown[]): Promise<{ ok: boolean; filled: boolean; fieldCount: number }> {
     return http.post<{ ok: boolean; filled: boolean; fieldCount: number }>('/technical-plan/bid-template/fields', { values }).then((r) => r.data);
   },
+  getBidTemplateLayout(): Promise<{ ok: boolean; layout: BidTemplateLayout }> {
+    return http.get<{ ok: boolean; layout: BidTemplateLayout }>('/technical-plan/bid-template/layout').then((r) => r.data);
+  },
   generateBusinessTables(payload: { itemId?: string; itemIds?: string[] } = {}): Promise<BusinessTablesGenerateResult> {
     return http.post<BusinessTablesGenerateResult>('/technical-plan/business-tables/generate', payload).then((r) => r.data);
   },
@@ -141,6 +144,50 @@ export interface BidTemplateState {
   candidates?: unknown[];
   values?: Record<string, unknown> | null;
   hasFilled: boolean;
+}
+
+/** 商务模板版式片段：文字（可带加粗、下划线）、行内字段、换行或制表位。 */
+export interface BidTemplateLayoutSegment {
+  text?: string;
+  bold?: boolean;
+  underline?: boolean;
+  heading_number?: boolean;
+  field_id?: string;
+  break?: boolean;
+  tab?: boolean;
+}
+
+export interface BidTemplateLayoutCell {
+  column?: number;
+  col_span?: number;
+  row_span?: number;
+  /** 只在单元格显式去掉四边边框时为 false。 */
+  borders?: boolean;
+  blocks: BidTemplateLayoutBlock[];
+}
+
+/** 商务模板版式块：段落、表格或块级字段控件；缩进以 em 计，size 为磅值。 */
+export interface BidTemplateLayoutBlock {
+  type: 'paragraph' | 'table' | 'field';
+  index?: number;
+  align?: 'center' | 'right' | 'justify';
+  indent?: { first_line?: number; left?: number };
+  heading?: boolean;
+  label?: string;
+  size?: number;
+  segments?: BidTemplateLayoutSegment[];
+  columns?: number[];
+  borders?: boolean;
+  rows?: Array<{ cells: BidTemplateLayoutCell[] }>;
+  field_id?: string;
+  blocks?: BidTemplateLayoutBlock[];
+}
+
+/** read-template-layout 产出的最终商务模板版式。 */
+export interface BidTemplateLayout {
+  version?: number;
+  base_size: number;
+  blocks: BidTemplateLayoutBlock[];
 }
 
 export interface BidTemplateExtractResult {

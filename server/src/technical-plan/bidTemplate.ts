@@ -21,6 +21,7 @@ import {
   OPENXML_ENVIRONMENT_ERROR_CODE,
   type ListBlocksSource,
   type OpenXmlHelperService,
+  type TemplateLayoutFile,
 } from '../openxml/service';
 import {
   buildLocalClassification,
@@ -611,6 +612,19 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     return { meta, fields, candidates, values, hasFilled };
   }
 
+  /** 读取最终商务模板的版式（read-template-layout），字段控件以 field_id 标记，供前端按原版式预览。 */
+  async function readBidTemplateLayout(projectId: number): Promise<{ layout: TemplateLayoutFile }> {
+    assertHelperAvailable(service);
+    const files = pathsFor(projectId);
+    try {
+      await fs.access(files.finalAbs);
+    } catch {
+      throw new Error('商务模板最终底稿不存在，请先重新抽取商务模板。');
+    }
+    const layout = await service.readTemplateLayout(files.workspaceDir, bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME));
+    return { layout };
+  }
+
   /** 保存字段值并回填生成 template-filled.docx（values 需为 C# fill-template-fields 的字段值形状）。 */
   async function saveBidTemplateFields(projectId: number, values: unknown[]): Promise<{ ok: true; filled: boolean; fieldCount: number }> {
     assertHelperAvailable(service);
@@ -707,6 +721,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   return {
     extractBidTemplate,
     readBidTemplateState,
+    readBidTemplateLayout,
     saveBidTemplateFields,
     resolveBidTemplateForExport,
   };

@@ -3,7 +3,8 @@
 // 保存后由服务端 fill-template-fields 回填生成 template-filled.docx，整本导出自动使用。
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useState } from 'react';
-import type { BidTemplateFieldDefinition } from '../../../shared/api/technical-plan';
+import type { BidTemplateFieldDefinition, BidTemplateLayout } from '../../../shared/api/technical-plan';
+import BusinessTemplateLayoutPreview from './BusinessTemplateLayoutPreview';
 
 interface BusinessTemplateFieldsDialogProps {
   open: boolean;
@@ -51,12 +52,49 @@ export default function BusinessTemplateFieldsDialog({
 }: BusinessTemplateFieldsDialogProps) {
   const [drafts, setDrafts] = useState<Record<string, FieldDraft>>({});
   const [keyword, setKeyword] = useState('');
+  const [view, setView] = useState<'form' | 'preview'>('form');
+  const [layout, setLayout] = useState<BidTemplateLayout | null>(null);
+  const [layoutLoading, setLayoutLoading] = useState(false);
+  const [layoutError, setLayoutError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setDrafts(Object.fromEntries(fields.map((field) => [field.id, createDraft(field, values)])));
     setKeyword('');
   }, [open, fields, values]);
+
+  // 打开对话框时读取最终商务模板版式；失败不影响表单填写。
+  useEffect(() => {
+    if (!open) {
+      setView('form');
+      return;
+    }
+    setView('form');
+    setLayout(null);
+    setLayoutError('');
+    const api = window.yibiao?.technicalPlan;
+    if (!api?.getBidTemplateLayout) {
+      setLayoutError('当前环境不支持读取商务模板版式。');
+      return;
+    }
+    let cancelled = false;
+    setLayoutLoading(true);
+    api.getBidTemplateLayout()
+      .then((result) => {
+        if (cancelled) return;
+        setLayout(result?.layout || null);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setLayoutError(error instanceof Error ? error.message : '读取商务模板版式失败');
+      })
+      .finally(() => {
+        if (!cancelled) setLayoutLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, fields]);
 
   const editableFields = useMemo(
     () => fields.filter((field) => resolveFieldKind(field) !== 'table'),
@@ -146,9 +184,43 @@ export default function BusinessTemplateFieldsDialog({
           <div className="outline-coverage-source-card">
             <span>字段来自商务模板抽取：系统按模板原文候选自动生成字段清单（桌面版的语义分类由本地规则替代）。</span>
             <p>文字字段直接填写；勾选项可多选；择一字段从模板选项中选一项；附件字段填写工作区内的图片相对路径。</p>
+            <div className="business-template-view-switch" role="tablist" aria-label="商务模板查看方式">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'form'}
+                className={view === 'form' ? 'is-active' : undefined}
+                onClick={() => setView('form')}
+              >
+                填写字段
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'preview'}
+                className={view === 'preview' ? 'is-active' : undefined}
+                onClick={() => setView('preview')}
+              >
+                版式预览
+              </button>
+            </div>
           </div>
 
-          {editableFields.length > 0 ? (
+          {view === 'preview' ? (
+            layoutLoading ? (
+              <div className="business-template-preview-state">正在读取商务模板版式…</div>
+            ) : layoutError ? (
+              <div className="business-template-preview-state is-error">
+                <strong>无法读取版式预览</strong>
+                <p>{layoutError}</p>
+                <button type="button" className="secondary-action" onClick={() => setView('form')}>返回填写字段</button>
+              </div>
+            ) : layout ? (
+              <BusinessTemplateLayoutPreview layout={layout} fields={fields} drafts={drafts} />
+            ) : (
+              <div className="business-template-preview-state">暂无版式数据，请重新抽取商务模板。</div>
+            )
+          ) : editableFields.length > 0 ? (
             <div className="business-template-fields">
               <div className="business-template-fields-toolbar">
                 <input
