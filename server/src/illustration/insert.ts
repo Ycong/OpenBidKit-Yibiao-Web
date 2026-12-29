@@ -62,3 +62,29 @@ export function insertFigureIntoMarkdown(content: string, input: FigureInsertInp
 export function generatedImageRef(fileName: string): string {
   return buildAssetUrl(GENERATED_IMAGES_BUCKET, fileName);
 }
+
+const GENERATED_IMAGE_PARAGRAPH = /^!\[[^\]]*\]\(yibiao-asset:\/\/generated-images\/[^)]+\)$/;
+const FIGURE_CAPTION_PARAGRAPH = /^图\s*[:：]/;
+
+/** 移除正文中由配图阶段插入的生成图块（图片段落 + 紧随其后的“图：”图注段落）；保留其他内容与排版。 */
+export function stripGeneratedFigures(content: string): string {
+  const source = String(content || '');
+  if (!source.trim()) return source;
+  const paragraphs = source.split(/\n{2,}/);
+  const kept: string[] = [];
+  let skipCaption = false;
+  for (const paragraph of paragraphs) {
+    const trimmed = paragraph.trim();
+    if (skipCaption && FIGURE_CAPTION_PARAGRAPH.test(trimmed)) {
+      skipCaption = false;
+      continue;
+    }
+    skipCaption = false;
+    if (GENERATED_IMAGE_PARAGRAPH.test(trimmed)) {
+      skipCaption = true;
+      continue;
+    }
+    kept.push(paragraph);
+  }
+  return kept.join('\n\n');
+}

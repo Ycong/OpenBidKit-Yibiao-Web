@@ -3,7 +3,7 @@
 //
 // 降级说明（web 版与桌面端的差异）：
 //  - 插图阶段：P0 切片 2b 已补齐 SVG 三子引擎（infographic / diagram / anatomy）配图阶段，位于去表格之后；
-//    AI 生图与 HTML 配图尚未接入（切片 2c）。
+//    切片 2c 补齐 HTML 配图与 AI 生图引擎、contentIllustrationPlan 持久化与「仅重新配图」。
 //  - Agent 路径（runAgentTaskWithRecoveredOutput / runContentAgentTask）已移植：直调注入的
 //    agentService.runTask。sidecar 不可用时（agentService 为 no-op 或 boot 失败）走既有 self-guard：
 //    runAgentOriginalCoverageRepairIfEnabled 的 guard 优雅 return；consistencyRepairMode==='agent'
@@ -19,6 +19,7 @@
 
 import type { TaskRunner } from '../types';
 import { runIllustrationStage } from '../../illustration/stage';
+import { parseHtmlImageTypes } from '../../illustration/plan';
 import { createWorkspacePaths } from '../../document/paths';
 import {
   isAiQueueScopePausedError,
@@ -348,7 +349,8 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
   }
   let contentRuntime = normalizeContentGenerationRuntime(resume ? storedPlan.contentGenerationRuntime : {});
   const retryContentCorrection = !resume && Boolean(payload.retryContentCorrection ?? payload.retry_content_correction);
-  const regenerate = !resume && !retryContentCorrection && Boolean(payload.regenerate);
+  const rerunIllustrations = !resume && !retryContentCorrection && Boolean(payload.rerunIllustrations ?? payload.rerun_illustrations);
+  const regenerate = !resume && !retryContentCorrection && !rerunIllustrations && Boolean(payload.regenerate);
   const targetItemId: string = resume ? contentRuntime.target_item_id : String(payload.targetItemId || '').trim();
   if (retryContentCorrection && targetItemId) {
     throw new Error('单小节重新生成不支持重试内容矫正');
@@ -1289,7 +1291,7 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
   // Rule 0: 初始大持久化（cjs:3521-3542）
   {
     const initialRuntime = syncRuntime();
-    const initialIllustrationPatch = { contentIllustrationPlan: undefined };
+    const initialIllustrationPatch: Record<string, unknown> = rerunIllustrations ? {} : { contentIllustrationPlan: undefined };
     technicalPlan = await workspaceStore.updateTechnicalPlan({
       outlineData,
       contentGenerationSections: sections,
@@ -1313,9 +1315,11 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
   }
 
   if (!tasksToRun.length) {
-    logs = [...logs, retryContentCorrection
-      ? '正文已全部生成，将直接重试内容矫正和后续处理。'
-      : '正文已全部生成，将检查最低字数要求。'];
+    logs = [...logs, rerunIllustrations
+      ? '本次为仅重新配图，将跳过正文生成与内容检查，直接重新规划并生成配图。'
+      : retryContentCorrection
+        ? '正文已全部生成，将直接重试内容矫正和后续处理。'
+        : '正文已全部生成，将检查最低字数要求。'];
   }
 
   async function restoreOriginalMaterialsIfNeeded(targets: any[]): Promise<void> {
@@ -3825,19 +3829,39 @@ workspace 文件说明：
     return { ran: true, rewrittenCount, skippedCount };
   }
 
-  // 正文配图阶段（P0 切片 2b）：SVG 三子引擎（infographic / diagram / anatomy）。
-  // 沿用 Web 现有选项键：useMermaidImages / maxMermaidImages 作为「自动配图」开关与全文上限（Mermaid 已由 SVG 子引擎取代）。
-  async function runIllustrationsIfEnabled(options: { targetItemId?: string } = {}): Promise<{ ran: boolean; generated: number; failed: number }> {
+  // 正文配图阶段（P0 切片 2b/2c）：SVG 三子引擎（infographic / diagram / anatomy）+ HTML 引擎 + AI 生图引擎。
+  // 沿用 Web 现有选项键：useMermaidImages / maxMermaidImages 作为 SVG 配图开关与上限（Mermaid 已由 SVG 子引擎取代）；
+  // useAiImages / maxAiImages 与 useHtmlImages / maxHtmlImages 分别控制 AI 生图与 HTML 配图（AI 需生图模型测试可用）。
+  async function runIllustrationsIfEnabled(options: { targetItemId?: string; replaceExisting?: boolean } = {}): Promise<{ ran: boolean; generated: number; failed: number }> {
+    const opts = generationOptions as Record<string, any>;
+    const clampFigureMax = (value: unknown): number => {
+      const num = Number(value);
+      return Number.isFinite(num) ? Math.max(0, Math.min(50, Math.round(num))) : 0;
+    };
     const svgEnabled = Boolean(
-      generationOptions.useMermaidImages ?? generationOptions.use_mermaid_images
-      ?? generationOptions.useSvgImages ?? generationOptions.use_svg_images,
+      opts.useMermaidImages ?? opts.use_mermaid_images
+      ?? opts.useSvgImages ?? opts.use_svg_images,
     );
-    const rawMax = Number(
-      generationOptions.maxMermaidImages ?? generationOptions.max_mermaid_images
-      ?? generationOptions.maxSvgImages ?? generationOptions.max_svg_images ?? 0,
-    );
-    const maxFigures = Number.isFinite(rawMax) ? Math.max(0, Math.min(50, Math.round(rawMax))) : 0;
-    if (!svgEnabled || maxFigures <= 0) return { ran: false, generated: 0, failed: 0 };
+    const svgMax = svgEnabled
+      ? clampFigureMax(opts.maxMermaidImages ?? opts.max_mermaid_images ?? opts.maxSvgImages ?? opts.max_svg_images)
+      : 0;
+    const aiRequested = Boolean(opts.useAiImages ?? opts.use_ai_images);
+    const aiAvailable = Boolean(aiService.isImageModelAvailable?.());
+    const aiMax = aiRequested && aiAvailable ? clampFigureMax(opts.maxAiImages ?? opts.max_ai_images) : 0;
+    const htmlEnabled = Boolean(opts.useHtmlImages ?? opts.use_html_images);
+    const htmlMax = htmlEnabled ? clampFigureMax(opts.maxHtmlImages ?? opts.max_html_images) : 0;
+    const htmlImageTypes = parseHtmlImageTypes(opts.htmlImageTypes ?? opts.html_image_types);
+    const maxFigures = svgMax + aiMax + htmlMax;
+    if (maxFigures <= 0) {
+      if (aiRequested && !aiAvailable) {
+        logs = [...logs, 'AI 生图已开启但生图模型未测试可用，本次跳过 AI 配图。'];
+        await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
+      }
+      return { ran: false, generated: 0, failed: 0 };
+    }
+    if (aiRequested && !aiAvailable) {
+      logs = [...logs, 'AI 生图已开启但生图模型未测试可用，本次跳过 AI 配图。'];
+    }
 
     const scopedTargetId = options.targetItemId || targetItemId;
     const targetSections = leaves
@@ -3851,12 +3875,20 @@ workspace 文件说明：
     contentStats.illustration_planning_step_total = targetSections.length;
     contentStats.illustration_planning_step_completed = 0;
     contentStats.illustration_planning_step_label = '正在阅读小节正文并规划配图';
+    contentStats.illustration_candidate_ai = 0;
     contentStats.illustration_candidate_mermaid = 0;
+    contentStats.illustration_candidate_html = 0;
+    contentStats.illustration_selected_ai = 0;
     contentStats.illustration_selected_mermaid = 0;
+    contentStats.illustration_selected_html = 0;
     contentStats.illustration_generation_total = 0;
     contentStats.illustration_generation_completed = 0;
+    contentStats.illustration_generation_ai_total = 0;
+    contentStats.illustration_generation_ai_completed = 0;
     contentStats.illustration_generation_mermaid_total = 0;
     contentStats.illustration_generation_mermaid_completed = 0;
+    contentStats.illustration_generation_html_total = 0;
+    contentStats.illustration_generation_html_completed = 0;
     contentStats.illustration_generation_step_label = '';
     technicalPlan = await workspaceStore.updateTechnicalPlan({ contentGenerationRuntime: syncRuntime({ phase: 'illustration-planning' }) });
     await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
@@ -3867,17 +3899,21 @@ workspace 文件说明：
       ai: {
         collectJsonResponse: (request) => aiService.collectJsonResponse(request),
         chat: (request) => aiService.chat(request),
+        generateImage: aiService.generateImage ? (request) => aiService.generateImage!(request) : undefined,
+        isImageModelAvailable: aiService.isImageModelAvailable ? () => aiService.isImageModelAvailable!() : undefined,
       },
       sections: targetSections.map((section: any) => ({ id: section.id, title: section.title, content: section.content })),
       maxFigures,
-      concurrency: 2,
+      kindBudgets: { ai: aiMax, mermaid: svgMax, html: htmlMax },
+      htmlImageTypes,
+      replaceExisting: Boolean(options.replaceExisting),
+      concurrency: Math.max(1, Math.min(4, imageConcurrency || 2)),
       isPauseRequested,
       createPauseError: createContentGenerationPausedError,
       onPhase: async (phase, info) => {
         contentStats.phase = phase;
         if (phase === 'illustration-generating') {
           contentStats.illustration_generation_total = info.total;
-          contentStats.illustration_generation_mermaid_total = info.total;
           contentStats.illustration_generation_step_label = `正在生成配图 0/${info.total}`;
           technicalPlan = await workspaceStore.updateTechnicalPlan({ contentGenerationRuntime: syncRuntime({ phase }) });
           await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
@@ -3886,11 +3922,28 @@ workspace 文件说明：
       onPlanProgress: (info) => {
         contentStats.illustration_planning_step_completed = info.completed;
         contentStats.illustration_planning_step_label = `已规划 ${info.completed}/${info.total} 个小节`;
-        contentStats.illustration_candidate_mermaid = info.candidates;
+        contentStats.illustration_candidate_ai = info.candidatesByKind.ai;
+        contentStats.illustration_candidate_mermaid = info.candidatesByKind.mermaid;
+        contentStats.illustration_candidate_html = info.candidatesByKind.html;
+      },
+      onPlanUpdated: async (plan) => {
+        const items = plan.items || [];
+        const countKind = (kind: string) => items.filter((item) => item.kind === kind).length;
+        contentStats.illustration_selected_ai = countKind('ai');
+        contentStats.illustration_selected_mermaid = countKind('mermaid');
+        contentStats.illustration_selected_html = countKind('html');
+        contentStats.illustration_generation_ai_total = countKind('ai');
+        contentStats.illustration_generation_mermaid_total = countKind('mermaid');
+        contentStats.illustration_generation_html_total = countKind('html');
+        contentStats.illustration_generation_total = items.length;
+        technicalPlan = await workspaceStore.updateTechnicalPlan({ contentIllustrationPlan: plan });
+        await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
       },
       onFigureProgress: (info) => {
         contentStats.illustration_generation_completed = info.success;
-        contentStats.illustration_generation_mermaid_completed = info.success;
+        contentStats.illustration_generation_ai_completed = info.kindStats.ai.completed;
+        contentStats.illustration_generation_mermaid_completed = info.kindStats.mermaid.completed;
+        contentStats.illustration_generation_html_completed = info.kindStats.html.completed;
         contentStats.illustration_generation_step_label = `已生成 ${info.completed}/${info.total} 张配图${info.failed ? `（失败 ${info.failed} 张）` : ''}`;
       },
       onSectionUpdated: async ({ sectionId, content }) => {
@@ -3906,13 +3959,22 @@ workspace 文件说明：
       },
     });
 
-    contentStats.illustration_selected_mermaid = stageResult.selected;
-    contentStats.illustration_generation_completed = stageResult.generated;
-    contentStats.illustration_generation_mermaid_completed = stageResult.generated;
     logs = [...logs, stageResult.ran
-      ? `正文配图完成：规划 ${stageResult.planned} 张，选中 ${stageResult.selected} 张，成功 ${stageResult.generated} 张${stageResult.failed ? `，失败 ${stageResult.failed} 张` : ''}。`
+      ? `正文配图完成：规划 ${stageResult.planned} 张（AI ${stageResult.plannedByKind.ai}、SVG ${stageResult.plannedByKind.mermaid}、HTML ${stageResult.plannedByKind.html}），选中 ${stageResult.selected} 张，成功 ${stageResult.generated} 张${stageResult.failed ? `，失败 ${stageResult.failed} 张` : ''}。`
       : '正文配图跳过：没有可配图的小节或未开启配图。'];
-    writeDeveloperLog('illustration.done', { ...stageResult });
+    writeDeveloperLog('illustration.done', {
+      ran: stageResult.ran,
+      planned: stageResult.planned,
+      selected: stageResult.selected,
+      generated: stageResult.generated,
+      failed: stageResult.failed,
+      plannedByKind: stageResult.plannedByKind,
+      selectedByKind: stageResult.selectedByKind,
+      generatedByKind: stageResult.generatedByKind,
+      failedByKind: stageResult.failedByKind,
+      errors: stageResult.errors,
+      revision: stageResult.plan?.revision || '',
+    });
     await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
     return { ran: stageResult.ran, generated: stageResult.generated, failed: stageResult.failed };
   }
@@ -3920,6 +3982,12 @@ workspace 文件说明：
   // === 主流程（cjs:6400-6514，插图分支已裁剪） ===
 
   try {
+    if (rerunIllustrations) {
+      logs = [...logs, '本次为仅重新配图：保留现有正文，移除旧配图后重新规划并生成。'];
+      await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
+      await runIllustrationsIfEnabled({ replaceExisting: true });
+      await pauseIfRequested('正文生成已在配图阶段暂停，可导出当前已完成内容，稍后继续。');
+    } else {
     if (tasksToRun.length) {
       if (targetItemId) {
         await prepareSingleSectionPlan();
@@ -3976,6 +4044,8 @@ workspace 文件说明：
       await pauseIfRequested('正文生成已在去表格阶段暂停，可导出当前已完成内容，稍后继续。');
       await runIllustrationsIfEnabled({ targetItemId });
       await pauseIfRequested('正文生成已在配图阶段暂停，可导出当前已完成内容，稍后继续。');
+    }
+
     }
 
     // finalize（Rule 8: 3-stage）

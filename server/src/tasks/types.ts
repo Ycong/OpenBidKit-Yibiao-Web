@@ -108,6 +108,8 @@ export interface DesktopAiService {
   isDeveloperMode?: () => boolean;
   listModels: (config?: Record<string, unknown>) => Promise<unknown>;
   testImageModel?: (config?: Record<string, unknown>) => Promise<unknown>;
+  generateImage?: (request: Record<string, unknown>) => Promise<{ success: boolean; provider: string; title: string; buffer: Buffer; mime_type: string }>;
+  isImageModelAvailable?: () => boolean;
 }
 
 export interface TaskRunnerContext {

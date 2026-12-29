@@ -250,6 +250,8 @@ function wrapAiForRunner(
     isDeveloperMode: () => false,
     listModels: (cfg) => aiService.listModels(cfg || config),
     testImageModel: (cfg) => aiService.testImageModel(cfg || config),
+    generateImage: (request) => aiService.generateImage({ ...baseConfig }, { ...withDiagnostic(request), queueScopeId: String(request.queueScopeId || queueScopeId) }),
+    isImageModelAvailable: () => aiService.isImageModelAvailable({ ...baseConfig }),
   };
 }
 

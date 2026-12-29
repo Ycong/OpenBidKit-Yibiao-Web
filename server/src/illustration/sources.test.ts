@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildHtmlFrameUserPrompt,
+  buildHtmlSourceSystemPrompt,
   buildImageFrameUserPrompt,
   buildImageSourceSystemPrompt,
   extractAiSource,
+  HTML_IMAGE_TYPE_TABLE,
+  HTML_SOURCE_EXTENSION,
   SVG_MODE_EXTENSIONS,
 } from './sources';
 
@@ -53,4 +57,28 @@ test('buildImageFrameUserPrompt 给出画框尺寸并拒绝非法 frame_size', (
 
 test('SVG_MODE_EXTENSIONS 与桌面约定一致', () => {
   assert.deepEqual(SVG_MODE_EXTENSIONS, { infographic: '.infographic', diagram: '.svg', anatomy: '.iso.js' });
+});
+
+test('extractAiSource 支持 html 源码并拒绝脚本或空内容', () => {
+  const html = '<div class="chart"><h2>进度甘特图</h2></div>';
+  assert.equal(extractAiSource('```html\n' + html + '\n```', 'html'), html);
+  assert.equal(extractAiSource(html, 'html'), html);
+  assert.throws(() => extractAiSource('   ', 'html'), /AI 源码不能为空/);
+  assert.throws(() => extractAiSource('没有标签的纯文字', 'html'), /有效的 HTML 元素标签/);
+  assert.throws(() => extractAiSource('<div><script>alert(1)</script></div>', 'html'), /禁止使用 <script> 脚本/);
+  assert.throws(() => extractAiSource('```svg\n' + html + '\n```', 'html'), /围栏语言应为 html/);
+});
+
+test('HTML 配图提示词与画框约束', () => {
+  const system = buildHtmlSourceSystemPrompt();
+  assert.match(system, /HTML\/CSS 与内嵌图表图形/);
+  assert.match(system, /body 为画布/);
+  assert.match(system, /四周40px内边距/);
+  assert.match(system, /不小于24px/);
+  assert.match(buildHtmlSourceSystemPrompt('附加要求'), /附加要求$/);
+  assert.match(buildHtmlFrameUserPrompt('wide', '画甘特图'), /1240×827px/);
+  assert.match(buildHtmlFrameUserPrompt('wide', '画甘特图'), /1160×747px/);
+  assert.throws(() => buildHtmlFrameUserPrompt('huge', 'x'), /合法的 frame_size/);
+  assert.match(HTML_IMAGE_TYPE_TABLE, /甘特图=html/);
+  assert.equal(HTML_SOURCE_EXTENSION, '.html');
 });

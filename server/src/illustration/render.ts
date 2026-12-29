@@ -498,3 +498,247 @@ export function frameHeightOf(frameSize: string): number {
 export async function renderSvgFrameToPng(svg: string, frameSize: FrameSize, options: { deviceScaleFactor?: number } = {}): Promise<Buffer> {
   return renderSvgToPng(svg, { width: DESIGN_WIDTH, height: frameHeightOf(frameSize), deviceScaleFactor: options.deviceScaleFactor ?? 2 });
 }
+
+// ── HTML 正文配图画框（与桌面 localImageRenderService.buildHtmlDocument 一致）──
+/** HTML 配图画布四周统一内边距（CSS 像素）。 */
+export const HTML_FRAME_PADDING = 40;
+/** HTML 配图正文最小字号（质检阈值）。 */
+export const HTML_FRAME_MIN_FONT_SIZE = 24;
+
+/** body 本身作为固定画布，保留生成源码的 Flex/Grid 父子关系。 */
+export function buildHtmlFrameDocument(html: string, height: number): string {
+  const source = String(html || '').trim();
+  const styleTag = `<style id="yibiao-capture-style">
+html, body {
+  margin: 0 !important;
+  width: ${DESIGN_WIDTH}px !important;
+  min-width: ${DESIGN_WIDTH}px !important;
+  max-width: ${DESIGN_WIDTH}px !important;
+  height: ${height}px !important;
+  min-height: ${height}px !important;
+  max-height: ${height}px !important;
+  overflow: visible !important;
+  box-sizing: border-box !important;
+}
+html { padding: 0 !important; background: #ffffff; }
+body { padding: ${HTML_FRAME_PADDING}px !important; }
+*, *::before, *::after { box-sizing: border-box; }
+img, svg, canvas, video { max-width: 100%; height: auto; }
+</style>`;
+  if (/<html[\s>]/i.test(source)) {
+    if (/<\/head>/i.test(source)) return source.replace(/<\/head>/i, `<meta charset="utf-8">${styleTag}</head>`);
+    return source.replace(/<html([^>]*)>/i, `<html$1><head><meta charset="utf-8">${styleTag}</head>`);
+  }
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">${styleTag}</head><body>${source}</body></html>`;
+}
+
+/** 构造版面质检脚本（字符串形式注入页面执行，避免打包器注入的辅助函数在页面上下文不可用）。 */
+function buildHtmlLayoutProbeScript(): string {
+  return `(() => {
+  const root = document.body;
+  if (!root) return ['未找到截图画布'];
+  const issues = [];
+  const add = (value) => { if (value && !issues.includes(value) && issues.length < 12) issues.push(value); };
+  const visible = (element) => {
+    const style = getComputedStyle(element);
+    return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity || 1) > 0;
+  };
+  const label = (element) => {
+    const tag = (element.tagName || '元素').toLowerCase();
+    const className = String(element.className || '').trim().split(/\\s+/).filter(Boolean).slice(0, 2).join('.');
+    return className ? tag + '.' + className : tag;
+  };
+  const related = (left, right) => left === right || left.contains(right) || right.contains(left);
+  const canvasRect = root.getBoundingClientRect();
+  const padding = getComputedStyle(root);
+  const rootRect = {
+    left: canvasRect.left + parseFloat(padding.paddingLeft),
+    right: canvasRect.right - parseFloat(padding.paddingRight),
+    top: canvasRect.top + parseFloat(padding.paddingTop),
+    bottom: canvasRect.bottom - parseFloat(padding.paddingBottom),
+  };
+  const minFontSize = ${HTML_FRAME_MIN_FONT_SIZE};
+  const textEntries = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (!node.nodeValue || !node.nodeValue.trim()) continue;
+    const element = node.parentElement;
+    if (!element || !visible(element) || ['script', 'style', 'noscript'].includes(element.tagName.toLowerCase())) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0);
+    if (rects.length) textEntries.push({ element, rects });
+  }
+  const hasInvalidTransform = (transform) => {
+    if (!transform || transform === 'none') return false;
+    const match = transform.match(/^matrix\\(([^)]+)\\)$/);
+    if (match) {
+      const values = match[1].split(',').map(Number);
+      return values.length !== 6 || Math.abs(values[1]) > 0.01 || Math.abs(values[2]) > 0.01 || values[0] < 0 || values[3] < 0
+        || Math.abs(Math.abs(values[0]) - 1) > 0.01 || Math.abs(Math.abs(values[3]) - 1) > 0.01;
+    }
+    const matrix3d = transform.match(/^matrix3d\\(([^)]+)\\)$/);
+    if (matrix3d) {
+      const values = matrix3d[1].split(',').map(Number);
+      return values.length !== 16 || Math.abs(values[1]) > 0.01 || Math.abs(values[4]) > 0.01 || Math.abs(values[0] - 1) > 0.01
+        || Math.abs(values[5] - 1) > 0.01 || values[0] < 0 || values[5] < 0;
+    }
+    return true;
+  };
+  for (const entry of textEntries) {
+    for (let element = entry.element; element && element !== root.parentElement; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      if (hasInvalidTransform(style.transform)) { add('文字存在旋转、倒置、镜像或缩放变形：' + label(element)); break; }
+      if (style.position === 'fixed' || style.position === 'sticky') { add('文字使用固定或粘性定位，截图布局不稳定：' + label(element)); break; }
+    }
+    const fontSize = parseFloat(getComputedStyle(entry.element).fontSize || '0');
+    if (fontSize > 0 && fontSize < minFontSize) add('文字字号过小：' + label(entry.element) + ' 为 ' + fontSize + 'px，至少需要 ' + minFontSize + 'px');
+    for (const rect of entry.rects) {
+      if (rect.left < rootRect.left - 1 || rect.right > rootRect.right + 1 || rect.top < rootRect.top - 1 || rect.bottom > rootRect.bottom + 1) {
+        add('文字超出截图画布：' + label(entry.element));
+        break;
+      }
+      for (let element = entry.element; element && element !== root.parentElement; element = element.parentElement) {
+        const style = getComputedStyle(element);
+        const clipsX = ['hidden', 'clip', 'scroll', 'auto'].includes(style.overflowX);
+        const clipsY = ['hidden', 'clip', 'scroll', 'auto'].includes(style.overflowY);
+        const box = element.getBoundingClientRect();
+        if ((clipsX && (rect.left < box.left - 1 || rect.right > box.right + 1)) || (clipsY && (rect.top < box.top - 1 || rect.bottom > box.bottom + 1))) {
+          add('文字被容器裁切：' + label(element));
+          break;
+        }
+        if (style.textOverflow === 'ellipsis' && element.scrollWidth > element.clientWidth + 1) {
+          add('文字被省略截断：' + label(element));
+          break;
+        }
+      }
+    }
+  }
+  for (let index = 0; index < textEntries.length; index += 1) {
+    for (let next = index + 1; next < textEntries.length; next += 1) {
+      const left = textEntries[index];
+      const right = textEntries[next];
+      if (related(left.element, right.element) || left.element === right.element) continue;
+      const overlaps = left.rects.some((a) => right.rects.some((b) => {
+        const width = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const height = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        return width * height >= Math.max(8, Math.min(a.width * a.height, b.width * b.height) * 0.2);
+      }));
+      if (overlaps) add('文字内容发生重叠：' + label(left.element) + ' 与 ' + label(right.element));
+    }
+  }
+  for (const entry of textEntries) {
+    const rect = entry.rects[0];
+    const points = [[rect.left + rect.width / 2, rect.top + rect.height / 2], [rect.left + Math.min(3, rect.width / 2), rect.top + rect.height / 2]];
+    for (const [x, y] of points) {
+      if (x < rootRect.left || x > rootRect.right || y < rootRect.top || y > rootRect.bottom) continue;
+      const top = document.elementsFromPoint(x, y).find((element) => element !== document.documentElement && element !== document.body);
+      if (!top || related(top, entry.element) || !visible(top)) continue;
+      const style = getComputedStyle(top);
+      const background = style.backgroundImage !== 'none'
+        || !/^rgba?\\([^)]*,\\s*0\\)$/.test(style.backgroundColor)
+        || ['img', 'svg', 'canvas', 'video'].includes(top.tagName.toLowerCase());
+      if (background) { add('文字被前景元素遮挡：' + label(entry.element) + ' 被 ' + label(top) + ' 覆盖'); break; }
+    }
+  }
+  for (const element of Array.from(root.querySelectorAll('*'))) {
+    if (!visible(element)) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0
+      && (rect.left < rootRect.left - 1 || rect.right > rootRect.right + 1 || rect.top < rootRect.top - 1 || rect.bottom > rootRect.bottom + 1)) {
+      add('元素超出画布内容区域：' + label(element));
+    }
+  }
+  if (!textEntries.length && !root.querySelector('img,svg,canvas,video')) add('截图画布没有可见内容');
+  return issues;
+})()`;
+}
+
+/** 在最终截图前用浏览器实际排版结果检查 HTML 配图的文字越界、重叠、遮挡与字号问题。 */
+async function probeHtmlLayoutIssues(page: Page): Promise<string[]> {
+  const result = await page.evaluate(buildHtmlLayoutProbeScript());
+  return Array.isArray(result) ? result.map((issue) => String(issue || '').trim()).filter(Boolean) : [];
+}
+
+export interface HtmlFrameRenderResult {
+  buffer: Buffer;
+  width: number;
+  height: number;
+  layoutIssues: string[];
+}
+
+/** 按正文画框（1240 × H，body 含 40px 内边距）渲染 HTML 配图，默认 2 倍像素输出；返回版面检查问题列表。 */
+export async function renderHtmlFrameToPng(
+  html: string,
+  frameSize: FrameSize,
+  options: { deviceScaleFactor?: number; checkLayout?: boolean } = {},
+): Promise<HtmlFrameRenderResult> {
+  const width = DESIGN_WIDTH;
+  const height = frameHeightOf(frameSize);
+  const deviceScaleFactor = normalizeScale(options.deviceScaleFactor ?? 2);
+  const documentHtml = buildHtmlFrameDocument(html, height);
+  return withRenderPage({ width, height, deviceScaleFactor }, async (page) => {
+    await page.setContent(documentHtml, { waitUntil: 'load' });
+    await waitForFontsAndLayout(page);
+    const layoutIssues = options.checkLayout === false ? [] : await probeHtmlLayoutIssues(page);
+    const buffer = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width, height } });
+    return { buffer, width, height, layoutIssues };
+  });
+}
+
+// ── 生成图压缩（与桌面 imageCompression.cjs 一致：≤1920×2880、统一转 JPEG、透明铺白）──
+export const COMPRESSED_IMAGE_MAX_WIDTH = 1920;
+export const COMPRESSED_IMAGE_MAX_HEIGHT = 2880;
+export const COMPRESSED_IMAGE_JPEG_QUALITY = 0.9;
+
+export interface CompressedImage {
+  buffer: Buffer;
+  /** 不带点的扩展名 */
+  extension: string;
+  width?: number;
+  height?: number;
+}
+
+/**
+ * 生成图落盘前压缩：超出上限按原比例缩小并统一转 JPEG（quality 90、透明铺白）；GIF 或无法解码时原样返回。
+ * 复用 Chromium canvas 解码/编码，避免引入原生图像依赖。
+ */
+export async function compressGeneratedImage(buffer: Buffer, extension: string): Promise<CompressedImage> {
+  const ext = String(extension || 'png').toLowerCase().replace(/^\./, '') || 'png';
+  if (ext === 'gif' || !buffer?.length) return { buffer, extension: ext };
+  if (!isImageRendererAvailable()) return { buffer, extension: ext };
+  const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+  try {
+    const result = await withRenderPage({ width: 64, height: 64, deviceScaleFactor: 1 }, async (page) => page.evaluate(async ({ dataUrl, maxWidth, maxHeight, quality }) => {
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      const width = img.naturalWidth;
+      const height = img.naturalHeight;
+      if (!width || !height) return null;
+      const scale = Math.min(1, maxWidth / width, maxHeight / height);
+      const targetWidth = Math.max(1, Math.round(width * scale));
+      const targetHeight = Math.max(1, Math.round(height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetWidth, targetHeight);
+      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+      return { dataUrl: canvas.toDataURL('image/jpeg', quality), width: targetWidth, height: targetHeight };
+    }, {
+      dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
+      maxWidth: COMPRESSED_IMAGE_MAX_WIDTH,
+      maxHeight: COMPRESSED_IMAGE_MAX_HEIGHT,
+      quality: COMPRESSED_IMAGE_JPEG_QUALITY,
+    }));
+    if (!result) return { buffer, extension: ext };
+    const base64 = result.dataUrl.replace(/^data:image\/jpeg;base64,/, '');
+    return { buffer: Buffer.from(base64, 'base64'), extension: 'jpg', width: result.width, height: result.height };
+  } catch {
+    return { buffer, extension: ext };
+  }
+}

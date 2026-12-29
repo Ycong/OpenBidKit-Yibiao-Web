@@ -4,7 +4,7 @@
 //  - writeAiLog 改为 no-op（dev-mode 落盘延后到 P8）。
 //  - textTokenStatsStore 改为内存 no-op（dev-mode token 统计延后）。
 //  - emitAiHttpErrorToWindows → 进程内订阅者（M1-P6 SSE 总线 fan-out）。
-//  - 生图（generateImage/saveGeneratedImage/downloadImage）延后到 M1-P5，此处不移植。
+//  - 生图：切片 2c 已补齐 generateImage / isImageModelAvailable（AI 生图引擎），返回图片字节由调用方压缩落盘；ComfyUI 未移植。
 //  - chat/requestJson 内部仍按 config.request_mode 走上游流式，但对外返回聚合后的完整字符串/JSON（与桌面 IPC 一致）。
 import { runWithAiRetry, markAiRequestError, copyAiRequestErrorMeta } from './retry';
 import {
@@ -13,6 +13,14 @@ import {
   emitAiHttpError,
 } from './httpError';
 import { createAiRequestQueue } from './requestQueue';
+import {
+  createGoogleImageRequestBody as createGoogleFrameImageRequestBody,
+  createOpenAICompatibleImageRequestBody,
+  getEffectiveImageModelConfig,
+  getImageModelAvailability,
+  normalizeImagePrompt,
+  SUPPORTED_AI_IMAGE_PROVIDERS,
+} from './imageGeneration';
 import { getLiveTextRequestQueueLimit } from '../config/store';
 import { createHash } from 'node:crypto';
 import { classifyDiagnosticError } from '../ai-diagnostics/classify';
@@ -1051,6 +1059,125 @@ async function testGoogleImageModel(app: any, config: any): Promise<any> {
   }
 }
 
+// ---------- 正式生图（正文配图 AI 引擎用；返回图片字节，由调用方压缩落盘） ----------
+
+const IMAGE_DOWNLOAD_TIMEOUT_MS = 60000;
+
+async function downloadGeneratedImage(url: string): Promise<{ buffer: Buffer; mime_type: string }> {
+  const attemptSignal = AbortSignal.timeout(IMAGE_DOWNLOAD_TIMEOUT_MS);
+  let response: any;
+  try {
+    response = await fetch(url, { signal: attemptSignal });
+  } catch (error: any) {
+    if (attemptSignal.aborted) throw markAiRequestError(new Error('图片下载超时'), { retryable: true });
+    throw markAiRequestError(error, { retryable: true });
+  }
+  await ensureOk(response, '图片下载失败', { source: 'image-download' });
+  return {
+    buffer: Buffer.from(await response.arrayBuffer()),
+    mime_type: response.headers.get('content-type') || 'image/png',
+  };
+}
+
+async function createImageFromOpenAICompatibleItem(item: any): Promise<{ buffer: Buffer; mime_type: string } | null> {
+  if (item?.b64_json) {
+    return { buffer: Buffer.from(item.b64_json, 'base64'), mime_type: item.mime_type || item.mimeType || 'image/png' };
+  }
+  if (item?.url) {
+    return downloadGeneratedImage(item.url);
+  }
+  return null;
+}
+
+async function generateOpenAICompatibleImage(app: any, config: any, request: any, provider: string): Promise<any> {
+  const imageConfig = getEffectiveImageModelConfig(config);
+  const meta = OPENAI_IMAGE_PROVIDER_META[provider] || OPENAI_IMAGE_PROVIDER_META.volcengine;
+  const requestId = createAiRequestId();
+  const logTitle = resolveAiLogTitle(request, request.title ? `AI生图-${request.title}` : 'AI生图');
+  const requestMode = normalizeImageRequestMode(imageConfig);
+  const requestBody = createOpenAICompatibleImageRequestBody(provider, imageConfig, normalizeImagePrompt(request), request.frame_size);
+  const baseUrl = requireBaseUrl(imageConfig.base_url, `${meta.label} Base URL 缺失，请重新选择服务商后保存配置`);
+  let responseData: any = null;
+  let analyticsTracked = false;
+  try {
+    writeAiLog(app, config, { request_id: requestId, log_title: logTitle, type: 'image-pending', provider: meta.logProvider, request_mode: requestMode, url: `${baseUrl}/images/generations`, request: requestBody, status: 'pending', created_at: new Date().toISOString() });
+    responseData = await runWithAiRetry(() => runWithOperationTimeout(
+      (signal) => requestOpenAICompatibleImageData(baseUrl, imageConfig.api_key, requestBody, `${meta.label}生图失败`, { signal, source: `${meta.logProvider}-image-model` }),
+      AI_REQUEST_TIMEOUT_MS,
+    ));
+    trackAiRequest(app, config, { ai_request_type: 'image', usage: extractOpenAIUsage(responseData) });
+    analyticsTracked = true;
+    const item = responseData.data?.[0] || {};
+    const image = await runWithOperationTimeout(() => createImageFromOpenAICompatibleItem(item), IMAGE_DOWNLOAD_TIMEOUT_MS);
+    if (!image) {
+      throw createAiResponseDataError(getOpenAICompatibleImageFailureMessage(responseData, `${meta.label}生图未返回图片数据`), responseData);
+    }
+    writeAiLog(app, config, { request_id: requestId, log_title: logTitle, type: 'image', provider: meta.logProvider, request_mode: requestMode, request: requestBody, response: safeImageResponse(responseData), result: { mime_type: image.mime_type, bytes: image.buffer.length }, created_at: new Date().toISOString() });
+    return { success: true, provider, title: request.title || '', buffer: image.buffer, mime_type: image.mime_type };
+  } catch (error: any) {
+    if (!analyticsTracked) trackAiRequest(app, config, { ai_request_type: 'image' });
+    writeAiLog(app, config, { request_id: requestId, log_title: logTitle, type: 'image-error', provider: meta.logProvider, request_mode: requestMode, request: requestBody, response: getAiErrorLogResponse(error, responseData ? safeImageResponse(responseData) : null), error: getAiErrorLogError(error, error.message), created_at: new Date().toISOString() });
+    const wrappedError = copyRawAiErrorResponse(error, new Error(error?.message || `${meta.label}生图失败`));
+    emitAiHttpError(wrappedError, {}, { projectId: config?.__sseProjectId });
+    throw wrappedError;
+  }
+}
+
+async function generateGoogleImage(app: any, config: any, request: any): Promise<any> {
+  const imageConfig = getEffectiveImageModelConfig(config);
+  const requestId = createAiRequestId();
+  const logTitle = resolveAiLogTitle(request, request.title ? `AI生图-${request.title}` : 'AI生图');
+  const requestMode = normalizeImageRequestMode(imageConfig);
+  const requestBody = createGoogleFrameImageRequestBody(
+    normalizeImagePrompt(request),
+    normalizeGoogleImageSize(imageConfig),
+    request.frame_size,
+  );
+  const baseUrl = requireBaseUrl(imageConfig.base_url, 'Google AI Studio Base URL 缺失，请重新选择服务商后保存配置');
+  const url = createGoogleImageUrl(baseUrl, imageConfig.model_name, requestMode);
+  let responseData: any = null;
+  let analyticsTracked = false;
+  try {
+    writeAiLog(app, config, { request_id: requestId, log_title: logTitle, type: 'image-pending', provider: 'google-ai-studio', request_mode: requestMode, url, request: requestBody, status: 'pending', created_at: new Date().toISOString() });
+    responseData = await runWithAiRetry(() => runWithOperationTimeout(
+      (signal) => requestGoogleImageData(baseUrl, imageConfig, requestBody, requestMode, 'Google AI Studio 生图失败', { signal }),
+      AI_REQUEST_TIMEOUT_MS,
+    ));
+    trackAiRequest(app, config, { ai_request_type: 'image', usage: extractGoogleUsage(responseData) });
+    analyticsTracked = true;
+    const inlineData = getGoogleImageInlineData(responseData);
+    if (!inlineData?.data) {
+      throw createAiResponseDataError('Google AI Studio 生图未返回图片数据', responseData);
+    }
+    const buffer = Buffer.from(inlineData.data, 'base64');
+    const mimeType = inlineData.mimeType || inlineData.mime_type || 'image/png';
+    writeAiLog(app, config, { request_id: requestId, log_title: logTitle, type: 'image', provider: 'google-ai-studio', request_mode: requestMode, request: requestBody, response: safeImageResponse(responseData), result: { mime_type: mimeType, bytes: buffer.length }, created_at: new Date().toISOString() });
+    return { success: true, provider: 'google-ai-studio', title: request.title || '', buffer, mime_type: mimeType };
+  } catch (error: any) {
+    if (!analyticsTracked) trackAiRequest(app, config, { ai_request_type: 'image' });
+    writeAiLog(app, config, { request_id: requestId, log_title: logTitle, type: 'image-error', provider: 'google-ai-studio', request_mode: requestMode, request: requestBody, response: getAiErrorLogResponse(error, responseData ? safeImageResponse(responseData) : null), error: getAiErrorLogError(error, error.message), created_at: new Date().toISOString() });
+    const wrappedError = copyRawAiErrorResponse(error, new Error(error?.message || 'Google AI Studio 生图失败'));
+    emitAiHttpError(wrappedError, {}, { projectId: config?.__sseProjectId });
+    throw wrappedError;
+  }
+}
+
+/** 按当前生图服务商分发正式生图请求（对应桌面 generateImageWithConfig）。 */
+export async function generateImageWithConfig(app: any, config: any, request: any): Promise<any> {
+  const availability = getImageModelAvailability(config);
+  if (!availability.available) {
+    throw new Error(availability.message);
+  }
+  const provider = String(getEffectiveImageModelConfig(config).provider || '');
+  if (provider === 'google-ai-studio') {
+    return generateGoogleImage(app, config, request);
+  }
+  if ((SUPPORTED_AI_IMAGE_PROVIDERS as readonly string[]).includes(provider)) {
+    return generateOpenAICompatibleImage(app, config, request, provider);
+  }
+  throw new Error('当前生图服务商暂不支持正文配图');
+}
+
 async function testImageModelWithConfig(app: any, config: any): Promise<any> {
   const provider = config.image_model?.provider;
   if (provider === 'jinlong' || provider === 'volcengine' || provider === 'agnes' || provider === 'custom') {
@@ -1072,6 +1199,8 @@ export interface AiService {
   parseJsonResponseContent: (config: any, request: any, content: any) => Promise<any>;
   listModels: (config: any) => Promise<{ success: boolean; message: string; models: string[] }>;
   testImageModel: (config: any) => Promise<any>;
+  generateImage: (config: any, request: any) => Promise<{ success: boolean; provider: string; title: string; buffer: Buffer; mime_type: string }>;
+  isImageModelAvailable: (config: any) => boolean;
   getTextQueueStatus: () => any;
   pauseQueueScope: (scopeId: string) => number;
   resumeQueueScope: (scopeId: string) => void;
@@ -1089,6 +1218,9 @@ export function getAiService(): AiService {
     return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 24;
   })();
   const textRequestQueue = createAiRequestQueue({ defaultLimit: AI_TEXT_QUEUE_LIMIT, getLimit: getLiveTextRequestQueueLimit });
+  // 生图并发池：默认 2，按最近一次请求配置的 image_model.concurrency_limit 热更新（与桌面 imageRequestQueue 对齐）。
+  let imageQueueLimit = 2;
+  const imageRequestQueue = createAiRequestQueue({ defaultLimit: 2, getLimit: () => imageQueueLimit });
 
   function getQueueScopeId(request: any): string {
     return String(request?.queueScopeId || request?.queue_scope_id || '').trim();
@@ -1117,9 +1249,22 @@ export function getAiService(): AiService {
     async testImageModel(config: any): Promise<any> {
       return testImageModelWithConfig(STUB_APP, config);
     },
+    async generateImage(config: any, request: any): Promise<{ success: boolean; provider: string; title: string; buffer: Buffer; mime_type: string }> {
+      const limit = Number(config?.image_model?.concurrency_limit);
+      if (Number.isFinite(limit) && limit > 0) {
+        imageQueueLimit = Math.max(1, Math.min(10, Math.round(limit)));
+      }
+      return imageRequestQueue.enqueue(
+        async () => generateImageWithConfig(STUB_APP, config, request),
+        { scopeId: getQueueScopeId(request) },
+      );
+    },
+    isImageModelAvailable(config: any): boolean {
+      return getImageModelAvailability(config).available;
+    },
     getTextQueueStatus() { return textRequestQueue.getStatus(); },
-    pauseQueueScope(scopeId: string) { return textRequestQueue.pauseScope(scopeId); },
-    resumeQueueScope(scopeId: string) { textRequestQueue.resumeScope(scopeId); },
+    pauseQueueScope(scopeId: string) { return textRequestQueue.pauseScope(scopeId) + imageRequestQueue.pauseScope(scopeId); },
+    resumeQueueScope(scopeId: string) { textRequestQueue.resumeScope(scopeId); imageRequestQueue.resumeScope(scopeId); },
   };
   return singleton;
 }

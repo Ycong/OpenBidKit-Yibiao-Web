@@ -3,7 +3,9 @@ import test from 'node:test';
 import { imageSize } from 'image-size';
 import {
   closeImageRenderer,
+  compressGeneratedImage,
   isImageRendererAvailable,
+  renderHtmlFrameToPng,
   renderHtmlToPng,
   renderMermaidToPng,
   renderSvgToPng,
@@ -60,5 +62,57 @@ test('renderMermaidToPng 本地渲染 Mermaid 流程图', async (t) => {
   const size = pngDimensions(png);
   assert.ok(size.width > 0 && size.height > 0, '应输出有效尺寸的图片');
   await assert.rejects(() => renderMermaidToPng('   '), /Mermaid 源码为空/);
+  await closeImageRenderer();
+});
+
+test('renderHtmlFrameToPng 以 body 为画布并返回版面检查问题', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  const ok = await renderHtmlFrameToPng(
+    '<div style="display:flex;flex-direction:column;height:100%;font-family:sans-serif;"><h2 style="font-size:32px;margin:0 0 16px;">进度甘特图</h2><div style="flex:1;background:#eff6ff;border:1px solid #1d4ed8;border-radius:8px;padding:16px;font-size:26px;">设计 采购 施工</div></div>',
+    'wide',
+  );
+  assert.equal(ok.buffer.subarray(1, 4).toString('latin1'), 'PNG');
+  assert.equal(ok.width, 1240);
+  assert.equal(ok.height, 827);
+  assert.deepEqual(pngDimensions(ok.buffer), { width: 2480, height: 1654 });
+  assert.deepEqual(ok.layoutIssues, []);
+
+  const overflow = await renderHtmlFrameToPng(
+    '<div style="font-size:26px;width:2000px;">超出画布的超长内容</div>',
+    'wide',
+  );
+  assert.ok(overflow.layoutIssues.length > 0, '应检出文字或元素超出画布');
+  assert.ok(overflow.layoutIssues.some((issue) => /超出/.test(issue)));
+
+  const smallFont = await renderHtmlFrameToPng('<div style="font-size:12px;">字号过小</div>', 'wide');
+  assert.ok(smallFont.layoutIssues.some((issue) => /字号过小/.test(issue)));
+  await closeImageRenderer();
+});
+
+test('compressGeneratedImage 缩小超限图片并统一转 JPEG，GIF 原样返回', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  const png = await renderHtmlToPng(
+    '<div style="width:100%;height:100%;background:#1d4ed8;"></div>',
+    { width: 1200, height: 900, deviceScaleFactor: 2 },
+  );
+  assert.deepEqual(pngDimensions(png), { width: 2400, height: 1800 });
+  const compressed = await compressGeneratedImage(png, 'png');
+  assert.equal(compressed.extension, 'jpg');
+  assert.equal(compressed.buffer.subarray(0, 3).toString('latin1').slice(0, 2), '\xff\xd8', '应输出 JPEG 字节');
+  assert.deepEqual(pngDimensions(compressed.buffer), { width: 1920, height: 1440 });
+
+  const gif = Buffer.from('GIF89a');
+  const passthrough = await compressGeneratedImage(gif, 'gif');
+  assert.equal(passthrough.extension, 'gif');
+  assert.equal(passthrough.buffer, gif);
+
+  const invalid = await compressGeneratedImage(Buffer.from('not-an-image'), 'png');
+  assert.equal(invalid.extension, 'png');
   await closeImageRenderer();
 });

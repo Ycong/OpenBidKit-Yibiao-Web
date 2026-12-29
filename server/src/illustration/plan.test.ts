@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildIllustrationPlanMessages, normalizeIllustrationPlan, selectFiguresWithinBudget, validateIllustrationPlan } from './plan';
+import { buildIllustrationPlanMessages, buildImageTypeTable, normalizeIllustrationPlan, parseHtmlImageTypes, selectFiguresWithinBudget, validateIllustrationPlan } from './plan';
 
 test('normalizeIllustrationPlan 过滤非法项、去重并限制数量', () => {
   const result = normalizeIllustrationPlan({
@@ -16,11 +16,12 @@ test('normalizeIllustrationPlan 过滤非法项、去重并限制数量', () => 
 
   assert.equal(result.figures.length, 2);
   assert.deepEqual(result.figures[0], {
-    svgMode: 'diagram',
+    kind: 'svg',
     frameSize: 'wide',
     caption: '实施流程',
     prompt: '画一个实施流程图',
     insertAfter: '第一步',
+    svgMode: 'diagram',
   });
   assert.equal(result.figures[1].svgMode, 'anatomy');
   assert.equal(result.figures[1].frameSize, 'panorama');
@@ -56,4 +57,87 @@ test('buildIllustrationPlanMessages 注入数量上限与子引擎对照表', ()
   assert.match(messages[0].content, /思维导图=svg:infographic/);
   assert.match(messages[0].content, /平面布置图=svg:anatomy/);
   assert.match(messages[1].content, /小节标题：实施流程/);
+});
+
+test('normalizeIllustrationPlan 支持 svg / html / ai 三类生成方式并校验必填项', () => {
+  const result = normalizeIllustrationPlan({
+    figures: [
+      { kind: 'svg', svg_mode: 'diagram', frame_size: 'wide', caption: '流程图', prompt: '画流程', insert_after: '第一步' },
+      { kind: 'html', frame_size: 'wide', caption: '进度甘特图', prompt: '画甘特图', insert_after: '计划' },
+      { kind: 'ai', style: 'realistic_photo', frame_size: 'square', caption: '机房效果', prompt: '机房内景', insert_after: '机房' },
+      { kind: 'ai', frame_size: 'wide', caption: '缺少风格', prompt: 'x' },
+      { kind: 'ai', style: 'unknown-style', frame_size: 'wide', caption: '非法风格', prompt: 'x' },
+      { kind: 'html', frame_size: 'huge', caption: '非法画框', prompt: 'x' },
+    ],
+  }, 5);
+
+  assert.deepEqual(result.figures.map((item) => item.kind), ['svg', 'html', 'ai']);
+  assert.equal(result.figures[0].svgMode, 'diagram');
+  assert.equal(result.figures[1].svgMode, undefined);
+  assert.equal(result.figures[2].style, 'realistic_photo');
+
+  const onlySvg = normalizeIllustrationPlan({
+    figures: [
+      { kind: 'html', frame_size: 'wide', caption: '甘特图', prompt: '画甘特图' },
+      { kind: 'svg', svg_mode: 'infographic', frame_size: 'wide', caption: '层级图', prompt: '画层级' },
+    ],
+  }, 5, { enabledKinds: ['svg'] });
+  assert.deepEqual(onlySvg.figures.map((item) => item.kind), ['svg']);
+});
+
+test('buildImageTypeTable 按启用方式裁剪并降级类型', () => {
+  const svgOnly = buildImageTypeTable(['svg']);
+  assert.match(svgOnly, /流程图=svg:diagram/);
+  assert.match(svgOnly, /甘特图=svg:diagram/);
+  assert.match(svgOnly, /时间轴图=svg:infographic/);
+  assert.match(svgOnly, /对比示意图=svg:infographic/);
+  assert.match(svgOnly, /效果图=svg:anatomy/);
+  assert.doesNotMatch(svgOnly, /=html/);
+  assert.doesNotMatch(svgOnly, /=ai$/m);
+
+  const all = buildImageTypeTable(['svg', 'html', 'ai']);
+  assert.match(all, /甘特图=html/);
+  assert.match(all, /效果图=ai/);
+
+  const restricted = buildImageTypeTable(['svg', 'html'], ['甘特图']);
+  assert.match(restricted, /甘特图=html/);
+  assert.match(restricted, /时间轴图=svg:infographic/);
+  assert.deepEqual(parseHtmlImageTypes('甘特图、时间轴图, 仪表图'), ['甘特图', '时间轴图', '仪表图']);
+});
+
+test('selectFiguresWithinBudget 支持分方式上限', () => {
+  const planned = [
+    { sectionId: 's1', figure: { kind: 'svg' as const }, name: 'svg1' },
+    { sectionId: 's1', figure: { kind: 'ai' as const }, name: 'ai1' },
+    { sectionId: 's2', figure: { kind: 'ai' as const }, name: 'ai2' },
+    { sectionId: 's2', figure: { kind: 'html' as const }, name: 'html1' },
+    { sectionId: 's3', figure: { kind: 'svg' as const }, name: 'svg2' },
+  ];
+  assert.deepEqual(
+    selectFiguresWithinBudget(planned, 5, { svg: 1, ai: 1, html: 1 }).map((item) => item.name),
+    ['svg1', 'ai2', 'html1'],
+  );
+  assert.deepEqual(
+    selectFiguresWithinBudget(planned, 3, { ai: 2 }).map((item) => item.name),
+    ['svg1', 'ai2', 'svg2'],
+  );
+});
+
+test('buildIllustrationPlanMessages 按启用方式注入对照表与风格列表', () => {
+  const messages = buildIllustrationPlanMessages({
+    sectionTitle: '进度计划',
+    content: '第一步…',
+    maxFigures: 3,
+    enabledKinds: ['svg', 'html', 'ai'],
+    htmlImageTypes: ['甘特图'],
+  });
+  assert.match(messages[0].content, /甘特图=html/);
+  assert.match(messages[0].content, /效果图=ai/);
+  assert.match(messages[0].content, /realistic_photo=写实摄影/);
+  assert.match(messages[0].content, /kind=ai：必须填写 style/);
+  assert.match(messages[0].content, /可用生成方式：svg \/ html \/ ai/);
+
+  const svgOnly = buildIllustrationPlanMessages({ sectionTitle: '流程', content: '正文', maxFigures: 1, enabledKinds: ['svg'] });
+  assert.doesNotMatch(svgOnly[0].content, /kind=ai/);
+  assert.doesNotMatch(svgOnly[0].content, /甘特图=html/);
 });

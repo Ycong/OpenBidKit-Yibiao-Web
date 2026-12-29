@@ -61,6 +61,32 @@ export const SVG_IMAGE_TYPE_TABLE = [
   '其他=svg:anatomy',
 ].join('\n');
 
+/** 配图类型 → HTML 引擎对照表（取自桌面 配图类型对照表.md 的 html 部分）。 */
+export const HTML_IMAGE_TYPE_TABLE = [
+  '甘特图=html',
+  '时间轴图=html',
+  '界面原型图=html',
+  '热力图=html',
+  '散点图=html',
+  '瀑布图=html',
+  '箱线图=html',
+  '仪表图=html',
+].join('\n');
+
+/** 配图类型 → AI 生图对照表（取自桌面 配图类型对照表.md 的 ai 部分）。 */
+export const AI_IMAGE_TYPE_TABLE = [
+  '实物示意图=ai',
+  '场景示意图=ai',
+  '效果图=ai',
+  '概念图=ai',
+  '工艺示意图=ai',
+  '操作示意图=ai',
+  '对比示意图=ai',
+].join('\n');
+
+/** HTML 配图源码文件扩展名。 */
+export const HTML_SOURCE_EXTENSION = '.html';
+
 export function isSvgMode(value: unknown): value is SvgMode {
   return typeof value === 'string' && (SVG_MODES as readonly string[]).includes(value);
 }
@@ -196,6 +222,22 @@ export function buildImageFrameUserPrompt(svgMode: SvgMode, frameSize: string, p
   return `${frameInstruction}\n\n配图内容要求：\n${prompt}`;
 }
 
+/** 构造 HTML 配图引擎的 system 提示词（与桌面 buildImageSourceSystemPrompt('html') 等价）。 */
+export function buildHtmlSourceSystemPrompt(imagePromptAppendix = ''): string {
+  return withAppendix(`你负责生成投标文件中一张独立配图的源码。只返回源码，不输出 Markdown 围栏或解释。仅使用本次请求提供的内容和数据，不虚构具体数值、型号、品牌或承诺；你没有检索、文件写入或渲染工具，不负责正文编排、生成其他图片或回填正文。
+生成完整独立 HTML 文档，用于排版类与数据统计图表类配图（如甘特图、时间轴图、界面原型图、热力图、散点图、瀑布图、箱线图、仪表图等），可用 HTML/CSS 与内嵌图表图形，不受正文受限 HTML 标签限制；不使用脚本、外部资源或网络依赖。
+按用户消息指定的画布比例与固定设计尺寸（1240×H px）排版，以 body 为画布，宽高包含程序统一设置的四周40px内边距，内部可用区域为 1160×(H-80) px；程序按2倍像素输出。保持 body 的 Flex/Grid 布局，不额外包一层画布或重复添加外层边距。
+采用正式简洁的配色、清晰层次、统一字体和线条，正文及节点文字不小于24px。标题和主体共同利用可用空间，主体用 Flex/Grid 分配剩余高度，卡片、节点及图形均衡分布，不在底部留下大块空白。
+内容不得侵入边距或超出画布，不通过无意义文字、拉伸图形、仅含标题的空卡片或整体缩小内容填满版面，不用隐藏溢出来掩盖裁切。`, imagePromptAppendix);
+}
+
+/** 拼装 HTML 配图的画框比例、像素尺寸约束与具体内容要求作为首条 user 消息。 */
+export function buildHtmlFrameUserPrompt(frameSize: string, prompt: string): string {
+  const height = ({ square: 1240, wide: 827, tall: 1653, panorama: 698 } as Record<string, number>)[frameSize];
+  if (!height) throw new Error(`HTML 配图必须提供合法的 frame_size：square、wide、tall 或 panorama`);
+  return `本次画框比例：${frameSize}，固定设计尺寸 1240×${height}px（含四周 40px 内边距，内部可用区域 1160×${height - 80}px）。\n\n配图内容要求：\n${prompt}`;
+}
+
 const ALLOWED_FENCE_LANGUAGES: Record<string, string[]> = {
   html: ['html'],
   svg: ['svg', 'xml'],
@@ -205,7 +247,7 @@ const ALLOWED_FENCE_LANGUAGES: Record<string, string[]> = {
 };
 
 /** 提取唯一完整代码块，忽略外围说明；保留源码内部字符，不拼接或修复源码（移植自 aiSourceExtraction.cjs）。 */
-export function extractAiSource(response: string, kind: 'svg' | SvgMode): string {
+export function extractAiSource(response: string, kind: 'svg' | SvgMode | 'html'): string {
   const text = String(response || '').trim();
   const fences = [...text.matchAll(/^[ \t]*`{3,}[^\r\n]*\r?$/gm)];
   let source = text;
@@ -231,6 +273,14 @@ export function extractAiSource(response: string, kind: 'svg' | SvgMode): string
   }
   if (kind === 'anatomy' && !/\breturn\b/.test(trimmed)) {
     throw new Error('Anatomy 等轴测脚本必须包含 return 语句以返回完整 <svg> 字符串');
+  }
+  if (kind === 'html') {
+    if (!/<\/?[a-z][a-z0-9-]*[\s>]/i.test(trimmed)) {
+      throw new Error('HTML 源码必须包含有效的 HTML 元素标签');
+    }
+    if (/<script[\s>]/i.test(trimmed)) {
+      throw new Error('HTML 配图源码禁止使用 <script> 脚本');
+    }
   }
   return source;
 }

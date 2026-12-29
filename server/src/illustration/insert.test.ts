@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildFigureMarkdown, insertFigureIntoMarkdown } from './insert';
+import { buildFigureMarkdown, insertFigureIntoMarkdown, stripGeneratedFigures } from './insert';
 
 const ASSET = 'yibiao-asset://generated-images/2026-12-29T03-00-00-000Z-abc.png';
 
@@ -28,4 +28,25 @@ test('insertFigureIntoMarkdown 找不到定位片段时追加到末尾，且不�
 
   const insideFence = insertFigureIntoMarkdown(content, { assetUrl: ASSET, caption: '代码块图', insertAfter: 'flowchart TD' });
   assert.ok(insideFence.endsWith(`![代码块图](${ASSET})\n\n图：代码块图`), '代码块内片段不应作为插入锚点');
+});
+
+test('stripGeneratedFigures 只移除生成图块与图注，保留正文其他段落', () => {
+  const content = [
+    '第一段总述。',
+    `![旧图](${ASSET})`,
+    '图：旧图',
+    '第二段说明。',
+    '![保留的普通图片](https://example.com/a.png)',
+    '第三段收尾。',
+  ].join('\n\n');
+  const stripped = stripGeneratedFigures(content);
+  const paragraphs = stripped.split(/\n{2,}/);
+  assert.deepEqual(paragraphs, [
+    '第一段总述。',
+    '第二段说明。',
+    '![保留的普通图片](https://example.com/a.png)',
+    '第三段收尾。',
+  ]);
+  assert.equal(stripGeneratedFigures('没有配图的正文。'), '没有配图的正文。');
+  assert.equal(stripGeneratedFigures(''), '');
 });
