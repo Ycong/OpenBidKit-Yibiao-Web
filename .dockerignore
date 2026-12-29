@@ -1,0 +1,15 @@
+# Docker 构建上下文排除项（server / client 镜像共用仓库根目录作为 context）
+**/node_modules
+**/dist
+**/data
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.worktrees
+**/*.log
+**/.DS_Store
+**/*.tsbuildinfo
+
+# macOS AppleDouble 元数据文件
+**/._*

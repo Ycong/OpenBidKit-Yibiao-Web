@@ -40,6 +40,53 @@
 └── server/
 ```
 
+## Docker Compose 部署
+
+仓库内置容器化部署（PostgreSQL + 服务端 + Nginx 静态托管/反代），适合测试机、内网单机或希望一条命令拉起完整环境（含 Chromium 与中文字体）的场景。
+
+镜像说明：
+
+- 服务端镜像 `server/Dockerfile`：Node 22 + pnpm 12 + Prisma，内置与 `playwright-core` 匹配的 Chromium、`fonts-noto-cjk` 等中文字体，容器启动时自动执行 `prisma db push`、默认管理员/提示词 seed 和内置文档 seed（均幂等）；
+- 前端镜像 `client/Dockerfile`：多阶段构建，Node 22 构建 Vite 静态资源，Nginx 托管并反代 `/api`（`/api/events` 已关闭 `proxy_buffering`）；
+- 数据持久化：PostgreSQL 数据在 `pgdata` 卷，运行数据（工作区、生成图片、Mermaid 缓存）在 `server_data` 卷（容器内 `/app/data`）。
+
+```bash
+cd deploy/docker
+cp .env.example .env
+# 编辑 .env：至少修改 JWT_SECRET（openssl rand -hex 32）和 POSTGRES_PASSWORD
+docker compose up -d --build
+docker compose ps
+```
+
+启动后访问 `http://<服务器IP>:${WEB_PORT}`（默认 `8080`），使用 `admin/admin` 首次登录并按“首次管理员强制改密”完成改密。
+
+常用运维命令：
+
+```bash
+cd deploy/docker
+docker compose logs -f server      # 查看服务端日志（含 prisma db push / seed / 启动过程）
+docker compose restart server      # 重启服务端
+docker compose down                # 停止（保留数据卷）
+docker compose up -d --build       # 更新代码后重新构建并启动
+
+# 备份 / 恢复运行数据卷
+docker run --rm -v docker_server_data:/data -v "$PWD":/backup alpine \
+  tar -czf /backup/server_data-$(date +%F).tgz -C /data .
+docker exec -t $(docker compose ps -q postgres) pg_dump -U yibiao yibiao_web > backup-$(date +%F).sql
+```
+
+可选环境变量（写入 `deploy/docker/.env`）：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `WEB_PORT` | `8080` | 宿主机映射到 Nginx 容器的端口 |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `yibiao` / `yibiao` / `yibiao_web` | PostgreSQL 账号与库名 |
+| `JWT_SECRET` | 无（必填） | 至少 32 个随机字符 |
+| `YIBIAO_RENDER_CONCURRENCY` | `2` | 配图 / Mermaid 同时渲染任务数上限 |
+| `YIBIAO_RENDER_IDLE_TTL_MS` | `120000` | 无渲染任务后 Chromium 空闲回收时间（毫秒） |
+
+> 容器内默认以 root 运行且镜像内已安装 Chromium，无需再设置 `YIBIAO_CHROMIUM_EXECUTABLE`；如需更换浏览器可自行挂载并设置该变量。
+
 ## 后端
 
 ```bash

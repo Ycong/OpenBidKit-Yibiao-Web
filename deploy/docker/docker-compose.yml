@@ -1,0 +1,59 @@
+# 在 deploy/docker 目录下使用：
+#   cp .env.example .env    # 修改 JWT_SECRET / 数据库密码 / 对外端口
+#   docker compose up -d --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-yibiao}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-yibiao}
+      POSTGRES_DB: ${POSTGRES_DB:-yibiao_web}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-yibiao} -d ${POSTGRES_DB:-yibiao_web}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  server:
+    build:
+      context: ../..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-yibiao}:${POSTGRES_PASSWORD:-yibiao}@postgres:5432/${POSTGRES_DB:-yibiao_web}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required (at least 32 random characters)}
+      HOST: 0.0.0.0
+      PORT: 3000
+      YIBIAO_DATA_DIR: /app/data
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      YIBIAO_RENDER_CONCURRENCY: ${YIBIAO_RENDER_CONCURRENCY:-2}
+      YIBIAO_RENDER_IDLE_TTL_MS: ${YIBIAO_RENDER_IDLE_TTL_MS:-120000}
+    volumes:
+      - server_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/system-settings').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 40s
+      retries: 10
+
+  web:
+    build:
+      context: ../..
+      dockerfile: client/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  server_data:
