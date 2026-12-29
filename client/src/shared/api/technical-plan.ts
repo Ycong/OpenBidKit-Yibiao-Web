@@ -83,11 +83,25 @@ export const technicalPlanApi = {
     // 含 AI 语义分类（通读模版正文），耗时可能超过默认 30s，单独放宽超时。
     return http.post<BidTemplateExtractResult>('/technical-plan/bid-template/extract', {}, { timeout: 300000 }).then((r) => r.data);
   },
-  saveBidTemplateFields(values: unknown[]): Promise<{ ok: boolean; filled: boolean; fieldCount: number }> {
-    return http.post<{ ok: boolean; filled: boolean; fieldCount: number }>('/technical-plan/bid-template/fields', { values }).then((r) => r.data);
+  saveBidTemplateFields(values: unknown[], ruleTables: BidTemplateRuleTableFill[] = []): Promise<{ ok: boolean; filled: boolean; fieldCount: number }> {
+    return http.post<{ ok: boolean; filled: boolean; fieldCount: number }>('/technical-plan/bid-template/fields', { values, ruleTables }).then((r) => r.data);
   },
   getBidTemplateLayout(): Promise<{ ok: boolean; layout: BidTemplateLayout }> {
     return http.get<{ ok: boolean; layout: BidTemplateLayout }>('/technical-plan/bid-template/layout').then((r) => r.data);
+  },
+  getBidTemplateAttachments(): Promise<{ ok: boolean; attachments: BidTemplateAttachment[] }> {
+    return http.get<{ ok: boolean; attachments: BidTemplateAttachment[] }>('/technical-plan/bid-template/attachments').then((r) => r.data);
+  },
+  uploadBidTemplateAttachment(file: File): Promise<{ ok: boolean; attachment: BidTemplateAttachment }> {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    return http.post<{ ok: boolean; attachment: BidTemplateAttachment }>('/technical-plan/bid-template/attachments', fd).then((r) => r.data);
+  },
+  getBidTemplateAssetImages(): Promise<{ ok: boolean; images: BidTemplateAssetImage[] }> {
+    return http.get<{ ok: boolean; images: BidTemplateAssetImage[] }>('/technical-plan/bid-template/asset-images').then((r) => r.data);
+  },
+  importBidTemplateAttachmentFromAsset(payload: { library: string; itemId: string; fileId: string; certId?: string }): Promise<{ ok: boolean; attachment: BidTemplateAttachment }> {
+    return http.post<{ ok: boolean; attachment: BidTemplateAttachment }>('/technical-plan/bid-template/attachments/from-asset', payload).then((r) => r.data);
   },
   generateBusinessTables(payload: { itemId?: string; itemIds?: string[] } = {}): Promise<BusinessTablesGenerateResult> {
     return http.post<BusinessTablesGenerateResult>('/technical-plan/business-tables/generate', payload).then((r) => r.data);
@@ -188,6 +202,38 @@ export interface BidTemplateLayout {
   version?: number;
   base_size: number;
   blocks: BidTemplateLayoutBlock[];
+}
+
+/** 商务模板附件图片：path 为工作区相对路径，直接用于 fill-template-fields 的 image。 */
+export interface BidTemplateAttachment {
+  name: string;
+  path: string;
+  size: number;
+}
+
+/** 资信库中可供商务模板附件选择的图片。 */
+export interface BidTemplateAssetImage {
+  id: string;
+  library: 'company' | 'personnel';
+  libraryLabel: string;
+  group: string;
+  label: string;
+  name: string;
+  itemId: string;
+  certId?: string;
+  fileId: string;
+  /** 带鉴权拉取缩略图的接口路径。 */
+  fileUrl: string;
+}
+
+/** 规则表回填结构（fill-template-fields 的 rule_tables，RuleTableWriter 契约）。 */
+export interface BidTemplateRuleTableFill {
+  field_ids: string[];
+  rows: Array<{
+    from?: number;
+    like?: number;
+    cells?: Array<{ column: number; value: string }>;
+  }>;
 }
 
 export interface BidTemplateExtractResult {

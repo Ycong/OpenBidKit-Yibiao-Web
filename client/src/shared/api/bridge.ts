@@ -106,8 +106,12 @@ interface WebBridge {
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     getBidTemplate: () => Promise<import('./technical-plan').BidTemplateState>;
     extractBidTemplate: () => Promise<import('./technical-plan').BidTemplateExtractResult>;
-    saveBidTemplateFields: (values: unknown[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number }>;
+    saveBidTemplateFields: (values: unknown[], ruleTables?: import('./technical-plan').BidTemplateRuleTableFill[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number }>;
     getBidTemplateLayout: () => Promise<{ ok: boolean; layout: import('./technical-plan').BidTemplateLayout }>;
+    getBidTemplateAttachments: () => Promise<{ ok: boolean; attachments: import('./technical-plan').BidTemplateAttachment[] }>;
+    uploadBidTemplateAttachment: (file: File) => Promise<{ ok: boolean; attachment: import('./technical-plan').BidTemplateAttachment }>;
+    getBidTemplateAssetImages: () => Promise<{ ok: boolean; images: import('./technical-plan').BidTemplateAssetImage[] }>;
+    importBidTemplateAttachmentFromAsset: (payload: { library: string; itemId: string; fileId: string; certId?: string }) => Promise<{ ok: boolean; attachment: import('./technical-plan').BidTemplateAttachment }>;
     generateBusinessTables: (payload?: { itemId?: string; itemIds?: string[] }) => Promise<import('./technical-plan').BusinessTablesGenerateResult>;
   };
   knowledgeBase: {
@@ -359,8 +363,12 @@ export function installWebBridge(): void {
       clear: () => technicalPlanApi.clear(),
       getBidTemplate: () => technicalPlanApi.getBidTemplate(),
       extractBidTemplate: () => technicalPlanApi.extractBidTemplate(),
-      saveBidTemplateFields: (values) => technicalPlanApi.saveBidTemplateFields(values),
+      saveBidTemplateFields: (values, ruleTables) => technicalPlanApi.saveBidTemplateFields(values, ruleTables),
       getBidTemplateLayout: () => technicalPlanApi.getBidTemplateLayout(),
+      getBidTemplateAttachments: () => technicalPlanApi.getBidTemplateAttachments(),
+      uploadBidTemplateAttachment: (file) => technicalPlanApi.uploadBidTemplateAttachment(file),
+      getBidTemplateAssetImages: () => technicalPlanApi.getBidTemplateAssetImages(),
+      importBidTemplateAttachmentFromAsset: (payload) => technicalPlanApi.importBidTemplateAttachmentFromAsset(payload),
       generateBusinessTables: (payload) => technicalPlanApi.generateBusinessTables(payload),
     },
 

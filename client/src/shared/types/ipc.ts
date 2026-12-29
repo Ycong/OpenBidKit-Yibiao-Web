@@ -6,7 +6,7 @@ import type { RejectionCheckWorkspaceState, RejectionDocumentRole } from '../../
 import type { BidAnalysisMode, BidAnalysisTaskState, BidSectionMode, ContentGenerationOptions, ContentGenerationPlanState, ContentGenerationRuntimeState, ContentGenerationSectionState, DetectedBidSection, GlobalFactGroupState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanStep, TechnicalPlanWorkflowKind } from '../../features/technical-plan/types';
 import type { ExportFormatConfig, ExportTemplateRecord } from './exportFormat';
 import type { OutlineData, OutlineExpansionMode, OutlineMode } from './outline';
-import type { BidTemplateLayout } from '../api/technical-plan';
+import type { BidTemplateAssetImage, BidTemplateAttachment, BidTemplateLayout, BidTemplateRuleTableFill } from '../api/technical-plan';
 
 export interface TaskEvent<TState = unknown, TRejectionCheckState = unknown, TDuplicateCheckState = unknown> {
   task: unknown;
@@ -497,8 +497,12 @@ export interface YibiaoBridge {
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     getBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; aiGroupCount?: number; positionCount?: number; removalCount?: number; repeatCount?: number; tableExpansionCount?: number } | null; fields: { version?: number; chapters?: Array<Record<string, unknown>>; fields?: Array<{ id: string; name: string; subject?: string; section?: string; fill_by?: string; signature?: boolean; instruction?: string; kind?: string; options?: string[]; table_id?: string; row?: number; entry?: boolean; context?: string }> } | null; candidates?: unknown[]; values?: Record<string, unknown> | null; hasFilled: boolean }>;
     extractBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; aiGroupCount?: number; positionCount?: number; removalCount?: number; repeatCount?: number; tableExpansionCount?: number } | null; fieldCount: number; candidateCount?: number; classificationSource?: 'ai' | 'local' | 'none'; candidates: unknown[] }>;
-    saveBidTemplateFields: (values: unknown[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number }>;
+    saveBidTemplateFields: (values: unknown[], ruleTables?: BidTemplateRuleTableFill[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number }>;
     getBidTemplateLayout: () => Promise<{ ok: boolean; layout: BidTemplateLayout }>;
+    getBidTemplateAttachments: () => Promise<{ ok: boolean; attachments: BidTemplateAttachment[] }>;
+    uploadBidTemplateAttachment: (file: File) => Promise<{ ok: boolean; attachment: BidTemplateAttachment }>;
+    getBidTemplateAssetImages: () => Promise<{ ok: boolean; images: BidTemplateAssetImage[] }>;
+    importBidTemplateAttachmentFromAsset: (payload: { library: string; itemId: string; fileId: string; certId?: string }) => Promise<{ ok: boolean; attachment: BidTemplateAttachment }>;
     generateBusinessTables: (payload?: { itemId?: string; itemIds?: string[] }) => Promise<{ ok: boolean; generated: Array<{ id: string; title: string; contentMode: string; content: string }>; warnings: string[]; state: TechnicalPlanState }>;
   };
   duplicateCheck: {

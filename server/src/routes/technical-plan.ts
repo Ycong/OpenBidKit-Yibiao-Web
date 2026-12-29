@@ -2,6 +2,7 @@
 // RPC 风格 POST：每条写路由返回完整 TechnicalPlanState（select-bid-section/clear 多一层 envelope）。
 // 移植自 client/electron/ipc/technicalPlanIpc.cjs 的 1:1 透传契约。
 import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fastify';
+import fs from 'node:fs';
 import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
 import { getAiService } from '../ai/service';
@@ -14,6 +15,7 @@ import {
   type BusinessTableContext,
 } from '../technical-plan/businessTables';
 import { collectParsedImports } from '../document/multipart';
+import { collectAssetParts } from '../asset-library/multipart';
 
 export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
   const prisma = (app as unknown as { prisma: PrismaClient }).prisma;
@@ -103,7 +105,8 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     const bidTemplate = createBidTemplateService({ prisma });
     try {
       const values = (bodyOf(req)?.values ?? []) as unknown[];
-      return await bidTemplate.saveBidTemplateFields(projectId, values);
+      const ruleTables = (bodyOf(req)?.ruleTables ?? []) as unknown[];
+      return await bidTemplate.saveBidTemplateFields(projectId, values, ruleTables);
     } catch (error) {
       const message = (error as Error).message || '商务模板字段回填失败';
       req.log.warn({ err: error, projectId }, 'bid-template fields failed');
@@ -120,6 +123,72 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     } catch (error) {
       const message = (error as Error).message || '读取商务模板版式失败';
       req.log.warn({ err: error, projectId }, 'bid-template layout failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  // 商务模板附件：上传图片 / 列出已上传图片 / 带鉴权读取图片 / 资信库选图。
+  app.get('/technical-plan/bid-template/attachments', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const bidTemplate = createBidTemplateService({ prisma });
+    try {
+      return { ok: true, ...(await bidTemplate.listBidTemplateAttachments(projectId)) };
+    } catch (error) {
+      const message = (error as Error).message || '读取商务模板附件失败';
+      req.log.warn({ err: error, projectId }, 'bid-template attachments list failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  app.post('/technical-plan/bid-template/attachments', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    try {
+      const { files } = await collectAssetParts(req);
+      const file = files[0];
+      if (!file) return reply.code(400).send({ error: '请选择要上传的图片文件。' });
+      const bidTemplate = createBidTemplateService({ prisma });
+      return { ok: true, ...(await bidTemplate.saveBidTemplateAttachment(projectId, { filename: file.filename, buffer: file.buffer })) };
+    } catch (error) {
+      const message = (error as Error).message || '上传商务模板附件失败';
+      req.log.warn({ err: error, projectId }, 'bid-template attachment upload failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  app.get('/technical-plan/bid-template/attachments/:name', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const { name } = (req as FastifyRequest & { params: { name: string } }).params;
+    try {
+      const bidTemplate = createBidTemplateService({ prisma });
+      const { absPath, mimeType } = await bidTemplate.resolveBidTemplateAttachment(projectId, name);
+      reply.header('Content-Type', mimeType);
+      return reply.send(fs.createReadStream(absPath));
+    } catch (error) {
+      const message = (error as Error).message || '读取商务模板附件失败';
+      req.log.warn({ err: error, projectId, name }, 'bid-template attachment read failed');
+      return reply.code(404).send({ error: message });
+    }
+  });
+
+  app.get('/technical-plan/bid-template/asset-images', async (req, reply) => {
+    const bidTemplate = createBidTemplateService({ prisma });
+    try {
+      return { ok: true, ...(await bidTemplate.listBidTemplateAssetImages()) };
+    } catch (error) {
+      const message = (error as Error).message || '读取资信库图片失败';
+      req.log.warn({ err: error }, 'bid-template asset images failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  app.post('/technical-plan/bid-template/attachments/from-asset', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const bidTemplate = createBidTemplateService({ prisma });
+    try {
+      return { ok: true, ...(await bidTemplate.importBidTemplateAttachmentFromAsset(projectId, bodyOf(req) || {})) };
+    } catch (error) {
+      const message = (error as Error).message || '导入资信库图片失败';
+      req.log.warn({ err: error, projectId }, 'bid-template attachment import failed');
       return reply.code(400).send({ error: message });
     }
   });

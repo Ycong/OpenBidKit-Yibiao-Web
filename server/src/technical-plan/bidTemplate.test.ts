@@ -229,3 +229,84 @@ test('readBidTemplateLayout: 最终底稿不存在时给出重新抽取提示', 
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+const fakeOpenXml = {
+  executablePath: '/fake/openxmlhelper',
+  isAvailable: () => true,
+} as unknown as OpenXmlHelperService;
+
+test('bidTemplate 附件: 图片写入工作区附件目录，可列出并解析为预览路径', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bid-attachment-'));
+  const previous = process.env.YIBIAO_DATA_DIR;
+  process.env.YIBIAO_DATA_DIR = dataDir;
+  try {
+    const svc = createBidTemplateService({ prisma: {} as never, openXml: fakeOpenXml });
+    const saved = await svc.saveBidTemplateAttachment(3, { filename: '营业执照.png', buffer: Buffer.from([1, 2, 3]) });
+    assert.match(saved.attachment.path, /^technical-plan\/bid-template\/attachments\/\d+-[0-9a-f]{8}-营业执照\.png$/);
+    assert.equal(saved.attachment.name, '营业执照.png');
+    const list = await svc.listBidTemplateAttachments(3);
+    assert.equal(list.attachments.length, 1);
+    assert.equal(list.attachments[0].size, 3);
+    const resolved = await svc.resolveBidTemplateAttachment(3, list.attachments[0].name);
+    assert.equal(resolved.mimeType, 'image/png');
+    assert.equal(fs.readFileSync(resolved.absPath).length, 3);
+  } finally {
+    if (previous === undefined) delete process.env.YIBIAO_DATA_DIR;
+    else process.env.YIBIAO_DATA_DIR = previous;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('bidTemplate 附件: 非图片扩展名拒绝上传', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bid-attachment-'));
+  const previous = process.env.YIBIAO_DATA_DIR;
+  process.env.YIBIAO_DATA_DIR = dataDir;
+  try {
+    const svc = createBidTemplateService({ prisma: {} as never, openXml: fakeOpenXml });
+    await assert.rejects(
+      () => svc.saveBidTemplateAttachment(3, { filename: '脚本.sh', buffer: Buffer.from('x') }),
+      /仅支持上传图片/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.YIBIAO_DATA_DIR;
+    else process.env.YIBIAO_DATA_DIR = previous;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('saveBidTemplateFields: 普通字段与规则表分别落入 values / rule_tables', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bid-rule-table-'));
+  const previous = process.env.YIBIAO_DATA_DIR;
+  process.env.YIBIAO_DATA_DIR = dataDir;
+  try {
+    const projectId = 5;
+    const dir = path.join(dataDir, String(projectId), 'workspace', 'technical-plan', 'bid-template');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'template-final.docx'), 'docx');
+    fs.writeFileSync(path.join(dir, 'fields.json'), JSON.stringify({
+      fields: [
+        { id: 'f0001', name: '页码', fill_by: 'rule', kind: 'text' },
+        { id: 'f0002', name: '投标人名称', fill_by: 'manual', kind: 'text' },
+      ],
+    }));
+    let captured: Record<string, unknown> | null = null;
+    const openXml = {
+      executablePath: '/fake/openxmlhelper',
+      isAvailable: () => true,
+      fillTemplateFields: async (_workspaceDir: string, request: Record<string, unknown>) => {
+        captured = request;
+        return { ok: true };
+      },
+    } as unknown as OpenXmlHelperService;
+    const svc = createBidTemplateService({ prisma: {} as never, openXml });
+    const ruleTables = [{ field_ids: ['f0001'], rows: [{ from: 2, cells: [{ column: 2, value: '{{页码文字:5}}' }] }] }];
+    await svc.saveBidTemplateFields(projectId, [{ id: 'f0002', value: '某公司' }], ruleTables);
+    assert.ok(captured);
+    assert.deepEqual((captured as Record<string, unknown>).values, [{ id: 'f0002', value: '某公司' }]);
+    assert.deepEqual((captured as Record<string, unknown>).rule_tables, ruleTables);
+  } finally {
+    if (previous === undefined) delete process.env.YIBIAO_DATA_DIR;
+    else process.env.YIBIAO_DATA_DIR = previous;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

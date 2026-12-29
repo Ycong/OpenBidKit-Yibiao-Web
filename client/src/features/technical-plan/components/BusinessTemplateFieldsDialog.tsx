@@ -3,8 +3,10 @@
 // 保存后由服务端 fill-template-fields 回填生成 template-filled.docx，整本导出自动使用。
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useState } from 'react';
-import type { BidTemplateFieldDefinition, BidTemplateLayout } from '../../../shared/api/technical-plan';
+import type { BidTemplateAssetImage, BidTemplateFieldDefinition, BidTemplateLayout, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
+import BusinessTemplateAttachmentField from './BusinessTemplateAttachmentField';
 import BusinessTemplateLayoutPreview from './BusinessTemplateLayoutPreview';
+import BusinessTemplateRuleTables, { buildRuleTableFills, collectRuleTables } from './BusinessTemplateRuleTables';
 
 interface BusinessTemplateFieldsDialogProps {
   open: boolean;
@@ -13,7 +15,7 @@ interface BusinessTemplateFieldsDialogProps {
   values?: Record<string, unknown> | null;
   hasFilled?: boolean;
   saving?: boolean;
-  onSave: (values: Array<Record<string, unknown>>) => Promise<void> | void;
+  onSave: (values: Array<Record<string, unknown>>, ruleTables?: BidTemplateRuleTableFill[]) => Promise<void> | void;
 }
 
 interface FieldDraft {
@@ -56,6 +58,9 @@ export default function BusinessTemplateFieldsDialog({
   const [layout, setLayout] = useState<BidTemplateLayout | null>(null);
   const [layoutLoading, setLayoutLoading] = useState(false);
   const [layoutError, setLayoutError] = useState('');
+  const [assetImages, setAssetImages] = useState<BidTemplateAssetImage[]>([]);
+  const [assetsLoading, setAssetsLoading] = useState(false);
+  const [assetsError, setAssetsError] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -96,9 +101,41 @@ export default function BusinessTemplateFieldsDialog({
     };
   }, [open, fields]);
 
+  // 打开对话框时读取资信库图片列表，供附件字段选图；失败不影响手动上传。
+  useEffect(() => {
+    if (!open) return;
+    setAssetImages([]);
+    setAssetsError('');
+    const api = window.yibiao?.technicalPlan;
+    if (!api?.getBidTemplateAssetImages) {
+      setAssetsError('当前环境不支持读取资信库图片。');
+      return;
+    }
+    let cancelled = false;
+    setAssetsLoading(true);
+    api.getBidTemplateAssetImages()
+      .then((result) => {
+        if (cancelled) return;
+        setAssetImages(result?.images || []);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setAssetsError(error instanceof Error ? error.message : '读取资信库图片失败');
+      })
+      .finally(() => {
+        if (!cancelled) setAssetsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, fields]);
+
+  const ruleTables = useMemo(() => collectRuleTables(layout, fields), [layout, fields]);
+  const ruleTableFieldIds = useMemo(() => new Set(ruleTables.flatMap((table) => table.fieldIds)), [ruleTables]);
+  const tableSlotFields = useMemo(() => fields.filter((field) => resolveFieldKind(field) === 'table'), [fields]);
   const editableFields = useMemo(
-    () => fields.filter((field) => resolveFieldKind(field) !== 'table'),
-    [fields],
+    () => fields.filter((field) => resolveFieldKind(field) !== 'table' && !ruleTableFieldIds.has(field.id)),
+    [fields, ruleTableFieldIds],
   );
 
   const filteredFields = useMemo(() => {
@@ -137,7 +174,11 @@ export default function BusinessTemplateFieldsDialog({
     return list;
   };
 
-  const filledCount = useMemo(() => buildValues().length, [drafts, editableFields]);
+  const filledRuleCellCount = useMemo(
+    () => buildRuleTableFills(ruleTables, drafts).reduce((sum, table) => sum + (table.rows || []).reduce((rowSum, row) => rowSum + (row.cells?.length || 0), 0), 0),
+    [ruleTables, drafts],
+  );
+  const filledCount = useMemo(() => buildValues().length + filledRuleCellCount, [drafts, editableFields, filledRuleCellCount]);
 
   const updateDraft = (id: string, patch: Partial<FieldDraft>) => {
     setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] || { text: '', selected: [], option: '', image: '' }), ...patch } }));
@@ -155,8 +196,9 @@ export default function BusinessTemplateFieldsDialog({
 
   const handleSave = async () => {
     const payload = buildValues();
-    if (!payload.length) return;
-    await onSave(payload);
+    const ruleFills = buildRuleTableFills(ruleTables, drafts);
+    if (!payload.length && !ruleFills.length) return;
+    await onSave(payload, ruleFills);
   };
 
   return (
@@ -176,14 +218,14 @@ export default function BusinessTemplateFieldsDialog({
                 {hasFilled ? '已回填 Word' : '未回填'}
               </span>
               <span className="outline-coverage-status-pill is-repaired">
-                已填 {filledCount} / {editableFields.length}
+                已填 {filledCount} / {editableFields.length + ruleTableFieldIds.size}
               </span>
             </div>
           </div>
 
           <div className="outline-coverage-source-card">
             <span>字段来自商务模板抽取：系统按模板原文候选自动生成字段清单（桌面版的语义分类由本地规则替代）。</span>
-            <p>文字字段直接填写；勾选项可多选；择一字段从模板选项中选一项；附件字段填写工作区内的图片相对路径。</p>
+            <p>文字字段直接填写；勾选项可多选；择一字段从模板选项中选一项；附件字段可上传本地图片或从资信库选图。</p>
             <div className="business-template-view-switch" role="tablist" aria-label="商务模板查看方式">
               <button
                 type="button"
@@ -220,19 +262,35 @@ export default function BusinessTemplateFieldsDialog({
             ) : (
               <div className="business-template-preview-state">暂无版式数据，请重新抽取商务模板。</div>
             )
-          ) : editableFields.length > 0 ? (
+          ) : editableFields.length > 0 || ruleTables.length > 0 || tableSlotFields.length > 0 ? (
             <div className="business-template-fields">
-              <div className="business-template-fields-toolbar">
-                <input
-                  type="search"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  placeholder="搜索字段名称、章节或原句"
-                  aria-label="搜索模板字段"
+              {ruleTables.length > 0 && (
+                <BusinessTemplateRuleTables
+                  tables={ruleTables}
+                  fields={fields}
+                  drafts={drafts}
+                  disabled={saving}
+                  onDraftChange={(id, patch) => updateDraft(id, patch)}
                 />
-              </div>
-              {groups.length ? (
-                groups.map(([section, list]) => (
+              )}
+              {tableSlotFields.length > 0 && (
+                <div className="business-template-rule-table-notice">
+                  以下规则表格位置需由规则和页码自动编制生成，当前版本暂不支持在此填写：{tableSlotFields.map((field) => field.name).join('、')}。
+                </div>
+              )}
+              {editableFields.length > 0 && (
+                <>
+                  <div className="business-template-fields-toolbar">
+                    <input
+                      type="search"
+                      value={keyword}
+                      onChange={(event) => setKeyword(event.target.value)}
+                      placeholder="搜索字段名称、章节或原句"
+                      aria-label="搜索模板字段"
+                    />
+                  </div>
+                  {groups.length ? (
+                    groups.map(([section, list]) => (
                   <section className="business-template-group" key={section}>
                     <h3>{section}</h3>
                     <div className="business-template-group-body">
@@ -272,11 +330,14 @@ export default function BusinessTemplateFieldsDialog({
                                   ))}
                                 </select>
                               ) : kind === 'attachment' ? (
-                                <input
-                                  type="text"
+                                <BusinessTemplateAttachmentField
+                                  fieldName={field.name}
                                   value={draft.image}
-                                  onChange={(event) => updateDraft(field.id, { image: event.target.value })}
-                                  placeholder="工作区相对路径，如 asset-library/营业执照.png"
+                                  disabled={saving}
+                                  assetImages={assetImages}
+                                  assetsLoading={assetsLoading}
+                                  assetsError={assetsError}
+                                  onChange={(path) => updateDraft(field.id, { image: path })}
                                 />
                               ) : (
                                 <input
@@ -292,9 +353,11 @@ export default function BusinessTemplateFieldsDialog({
                       })}
                     </div>
                   </section>
-                ))
-              ) : (
-                <div className="business-template-fields-empty">没有匹配的字段</div>
+                    ))
+                  ) : (
+                    <div className="business-template-fields-empty">没有匹配的字段</div>
+                  )}
+                </>
               )}
             </div>
           ) : (

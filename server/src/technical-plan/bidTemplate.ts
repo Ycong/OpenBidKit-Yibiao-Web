@@ -9,8 +9,11 @@
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
-import { createWorkspacePaths } from '../document/paths';
+import { createWorkspacePaths, getAssetFilePath, getPersonnelCertFile } from '../document/paths';
+import { createAssetLibraryStore } from '../asset-library/store';
+import { createPersonnelStore } from '../personnel/store';
 import { createTechnicalPlanStore } from './store';
 import {
   collectOutlineLeaves,
@@ -74,6 +77,54 @@ export const BID_TEMPLATE_TEXT_NAME = 'template-text.txt';
 export const BID_TEMPLATE_PREVIEW_NAME = 'template-preview.txt';
 /** 槽位分类结果（AI 或本地兜底）落盘，便于复现与排查。 */
 export const BID_TEMPLATE_CLASSIFICATION_NAME = 'classification.json';
+export const BID_TEMPLATE_ATTACHMENTS_DIR_NAME = 'attachments';
+const ATTACHMENT_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
+const ATTACHMENT_IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+};
+
+/** 已上传到工作区的商务模板附件图片。 */
+export interface BidTemplateAttachment {
+  /** 原始文件名（上传）或存储文件名（列表）。 */
+  name: string;
+  /** 工作区相对路径，直接用于 fill-template-fields 的 image。 */
+  path: string;
+  size: number;
+}
+
+/** 资信库（公司资质库 / 人员资质库）中可供商务模板附件选择的图片。 */
+export interface BidTemplateAssetImage {
+  id: string;
+  library: 'company' | 'personnel';
+  libraryLabel: string;
+  group: string;
+  label: string;
+  name: string;
+  itemId: string;
+  certId?: string;
+  fileId: string;
+  /** 客户端带鉴权拉取缩略图的接口路径。 */
+  fileUrl: string;
+}
+
+/** 规则表回填：清单表给出本表全部规则字段与要原地填写/新增的行（RuleTableWriter 契约）。 */
+export interface BidTemplateRuleTableFill {
+  field_ids: string[];
+  rows: Array<{
+    from?: number;
+    like?: number;
+    cells?: Array<{ column: number; value: string }>;
+  }>;
+}
+
+function isAttachmentImage(filename: string): boolean {
+  return ATTACHMENT_IMAGE_EXTS.has(path.extname(filename).toLowerCase());
+}
 
 /** 相对 workspace 的商务模板目录。 */
 export function bidTemplateRelativeDir(): string {
@@ -429,6 +480,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       textAbs: path.join(dir, BID_TEMPLATE_TEXT_NAME),
       previewAbs: path.join(dir, BID_TEMPLATE_PREVIEW_NAME),
       classificationAbs: path.join(dir, BID_TEMPLATE_CLASSIFICATION_NAME),
+      attachmentsDir: path.join(dir, BID_TEMPLATE_ATTACHMENTS_DIR_NAME),
+      attachmentsRelativeDir: bidTemplateRelativePath(BID_TEMPLATE_ATTACHMENTS_DIR_NAME),
     };
   }
 
@@ -625,8 +678,150 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     return { layout };
   }
 
-  /** 保存字段值并回填生成 template-filled.docx（values 需为 C# fill-template-fields 的字段值形状）。 */
-  async function saveBidTemplateFields(projectId: number, values: unknown[]): Promise<{ ok: true; filled: boolean; fieldCount: number }> {
+  /** 把图片字节写入工作区附件目录，返回 fill-template-fields 可直接使用的工作区相对路径。 */
+  async function storeAttachment(files: ReturnType<typeof pathsFor>, originalName: string, buffer: Buffer): Promise<BidTemplateAttachment> {
+    const original = path.basename(String(originalName || '').trim());
+    const ext = path.extname(original).toLowerCase();
+    if (!isAttachmentImage(original)) {
+      throw new Error('仅支持上传图片作为商务模板附件（PNG / JPG / JPEG / GIF / WEBP / BMP）。');
+    }
+    if (!buffer.length) throw new Error('上传的图片内容为空。');
+    await fs.mkdir(files.attachmentsDir, { recursive: true });
+    const safe = original.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || `image${ext}`;
+    const storedName = `${Date.now()}-${randomUUID().slice(0, 8)}-${safe.slice(0, 80)}`;
+    await fs.writeFile(path.join(files.attachmentsDir, storedName), buffer);
+    return { name: original, path: `${files.attachmentsRelativeDir}/${storedName}`, size: buffer.length };
+  }
+
+  /** 上传图片到当前项目的商务模板附件目录。 */
+  async function saveBidTemplateAttachment(projectId: number, upload: { filename: string; buffer: Buffer }): Promise<{ attachment: BidTemplateAttachment }> {
+    const attachment = await storeAttachment(pathsFor(projectId), upload.filename, upload.buffer);
+    return { attachment };
+  }
+
+  /** 列出当前项目已上传的商务模板附件图片。 */
+  async function listBidTemplateAttachments(projectId: number): Promise<{ attachments: BidTemplateAttachment[] }> {
+    const files = pathsFor(projectId);
+    let names: string[] = [];
+    try {
+      names = await fs.readdir(files.attachmentsDir);
+    } catch {
+      names = [];
+    }
+    const attachments: BidTemplateAttachment[] = [];
+    for (const name of names.filter(isAttachmentImage).sort()) {
+      try {
+        const stat = await fs.stat(path.join(files.attachmentsDir, name));
+        if (stat.isFile()) {
+          attachments.push({ name, path: `${files.attachmentsRelativeDir}/${name}`, size: stat.size });
+        }
+      } catch {
+        // 文件在列表期间被删除时跳过。
+      }
+    }
+    return { attachments };
+  }
+
+  /** 解析已上传附件文件的绝对路径与 MIME（用于对话框内带鉴权预览）。 */
+  async function resolveBidTemplateAttachment(projectId: number, name: string): Promise<{ absPath: string; mimeType: string }> {
+    const safeName = path.basename(String(name || ''));
+    if (safeName !== String(name || '') || !isAttachmentImage(safeName)) {
+      throw new Error('附件图片不存在。');
+    }
+    const absPath = path.join(pathsFor(projectId).attachmentsDir, safeName);
+    try {
+      await fs.access(absPath);
+    } catch {
+      throw new Error('附件图片不存在。');
+    }
+    return { absPath, mimeType: ATTACHMENT_IMAGE_MIME[path.extname(safeName).toLowerCase()] || 'application/octet-stream' };
+  }
+
+  /** 列出资信库（公司资质 + 人员资质）中的全部图片，供商务模板附件选图。 */
+  async function listBidTemplateAssetImages(): Promise<{ images: BidTemplateAssetImage[] }> {
+    const images: BidTemplateAssetImage[] = [];
+    const assetStore = createAssetLibraryStore(deps.prisma);
+    const companyItems = await assetStore.listItems('company');
+    for (const item of companyItems) {
+      for (const file of item.files || []) {
+        if (!isAttachmentImage(file.originalName)) continue;
+        images.push({
+          id: `company:${item.id}:${file.fileId}`,
+          library: 'company',
+          libraryLabel: '公司资质',
+          group: item.name,
+          label: item.name,
+          name: file.originalName,
+          itemId: item.id,
+          fileId: file.fileId,
+          fileUrl: `/asset-library/company/${encodeURIComponent(item.id)}/files/${encodeURIComponent(file.fileId)}`,
+        });
+      }
+    }
+    const personnelStore = createPersonnelStore(deps.prisma);
+    const profiles = await personnelStore.listProfiles();
+    for (const profile of profiles) {
+      for (const cert of profile.certificates || []) {
+        for (const file of cert.files || []) {
+          if (!isAttachmentImage(file.originalName)) continue;
+          images.push({
+            id: `personnel:${profile.id}:${cert.id}:${file.fileId}`,
+            library: 'personnel',
+            libraryLabel: '人员资质',
+            group: profile.name,
+            label: cert.certName,
+            name: file.originalName,
+            itemId: profile.id,
+            certId: cert.id,
+            fileId: file.fileId,
+            fileUrl: `/personnel/${encodeURIComponent(profile.id)}/certificates/${encodeURIComponent(cert.id)}/files/${encodeURIComponent(file.fileId)}`,
+          });
+        }
+      }
+    }
+    return { images };
+  }
+
+  /** 把资信库图片复制进当前项目的工作区附件目录（fill-template-fields 只接受工作区相对路径）。 */
+  async function importBidTemplateAttachmentFromAsset(projectId: number, request: Record<string, unknown>): Promise<{ attachment: BidTemplateAttachment }> {
+    const library = String(request.library || '').trim();
+    const itemId = String(request.itemId || '').trim();
+    const fileId = String(request.fileId || '').trim();
+    if (!itemId || !fileId || (library !== 'company' && library !== 'personnel')) {
+      throw new Error('资信库图片来源参数不完整。');
+    }
+    let sourceAbs = '';
+    let originalName = '';
+    if (library === 'company') {
+      const item = await createAssetLibraryStore(deps.prisma).getItem('company', itemId);
+      const meta = item?.files.find((file) => file.fileId === fileId);
+      if (!meta) throw new Error('资信库图片不存在或已被删除。');
+      originalName = meta.originalName;
+      sourceAbs = getAssetFilePath(undefined, 'company', itemId, fileId, meta.ext);
+    } else {
+      const certId = String(request.certId || '').trim();
+      if (!certId) throw new Error('人员资质图片来源参数不完整。');
+      const cert = await createPersonnelStore(deps.prisma).getCertificate(itemId, certId);
+      const meta = cert?.files.find((file) => file.fileId === fileId);
+      if (!meta) throw new Error('资信库图片不存在或已被删除。');
+      originalName = meta.originalName;
+      sourceAbs = getPersonnelCertFile(undefined, itemId, certId, fileId, meta.ext);
+    }
+    if (!isAttachmentImage(originalName)) {
+      throw new Error('仅支持选择图片作为商务模板附件（PNG / JPG / JPEG / GIF / WEBP / BMP）。');
+    }
+    let buffer: Buffer;
+    try {
+      buffer = await fs.readFile(sourceAbs);
+    } catch {
+      throw new Error('资信库图片文件不存在或无法读取，请重新上传到资信库。');
+    }
+    const attachment = await storeAttachment(pathsFor(projectId), originalName, buffer);
+    return { attachment };
+  }
+
+  /** 保存字段值并回填生成 template-filled.docx（values 需为 C# fill-template-fields 的字段值形状；ruleTables 走 rule_tables 规则表回填）。 */
+  async function saveBidTemplateFields(projectId: number, values: unknown[], ruleTables: unknown[] = []): Promise<{ ok: true; filled: boolean; fieldCount: number }> {
     assertHelperAvailable(service);
     const files = pathsFor(projectId);
     const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
@@ -657,10 +852,13 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       else value.value = String(item.value ?? '').trim();
       return value;
     });
+    const normalizedRuleTables = (Array.isArray(ruleTables) ? ruleTables : [])
+      .filter((item) => item && typeof item === 'object') as BidTemplateRuleTableFill[];
     await service.fillTemplateFields(files.workspaceDir, {
       input: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
       output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
       values: payload,
+      ...(normalizedRuleTables.length ? { rule_tables: normalizedRuleTables } : {}),
     });
     const valueMap: Record<string, unknown> = {};
     for (const item of normalized) valueMap[String(item.id || '').trim()] = item;
@@ -723,6 +921,11 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     readBidTemplateState,
     readBidTemplateLayout,
     saveBidTemplateFields,
+    saveBidTemplateAttachment,
+    listBidTemplateAttachments,
+    resolveBidTemplateAttachment,
+    listBidTemplateAssetImages,
+    importBidTemplateAttachmentFromAsset,
     resolveBidTemplateForExport,
   };
 }

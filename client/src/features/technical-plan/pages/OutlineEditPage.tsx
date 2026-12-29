@@ -4,7 +4,7 @@ import type { CSSProperties, DragEvent } from 'react';
 import { useToast } from '../../../shared/ui';
 import { useConfirmAction } from '../hooks/useConfirmAction';
 import BusinessTemplateFieldsDialog from '../components/BusinessTemplateFieldsDialog';
-import type { BidTemplateFieldDefinition, BidTemplateMetaInfo } from '../../../shared/api/technical-plan';
+import type { BidTemplateFieldDefinition, BidTemplateMetaInfo, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
 import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
 import type { KnowledgeBaseIndex, KnowledgeDocument } from '../../knowledge-base/types';
 import type {
@@ -600,12 +600,12 @@ function OutlineEditPage({
     }
   };
 
-  const saveBidTemplateFields = async (values: Array<Record<string, unknown>>) => {
+  const saveBidTemplateFields = async (values: Array<Record<string, unknown>>, ruleTables: BidTemplateRuleTableFill[] = []) => {
     if (bidTemplateFieldsSaving) return;
     try {
       setBidTemplateFieldsSaving(true);
-      const result = await window.yibiao?.technicalPlan.saveBidTemplateFields(values);
-      showToast(`已回填 ${result?.fieldCount || values.length} 个字段，整本导出将使用填写后的商务模板`, 'success');
+      await window.yibiao?.technicalPlan.saveBidTemplateFields(values, ruleTables);
+      showToast(`已回填 ${values.length} 个字段${ruleTables.length ? `、${ruleTables.length} 张规则表` : ''}，整本导出将使用填写后的商务模板`, 'success');
       setBidTemplateFieldsOpen(false);
       await loadBidTemplateState();
     } catch (error) {
