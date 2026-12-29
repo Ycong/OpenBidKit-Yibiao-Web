@@ -10,6 +10,7 @@ export type SectionId =
   | 'knowledge-base'
   | 'document-knowledge-base'
   | 'image-knowledge-base'
+  | 'credential-library'
   | 'tool-asset-library'
   | 'company-qualification-library'
   | 'personnel-qualification-library'

@@ -5,7 +5,8 @@ import type { PrismaClient, Prisma } from '@prisma/client';
 import fs from 'node:fs/promises';
 import { getAssetItemDir } from '../document/paths';
 
-export type AssetLibrary = 'tool' | 'company' | 'personnel';
+// 路由白名单只暴露 tool/company/personnel；project/other 为资信库（业绩、其他资料）复用的库标识。
+export type AssetLibrary = 'tool' | 'company' | 'personnel' | 'project' | 'other';
 export const ASSET_LIBRARIES: AssetLibrary[] = ['tool', 'company', 'personnel'];
 export const EXPIRY_WINDOW_DAYS = 30;
 
@@ -15,6 +16,10 @@ export interface AssetFileMeta {
   mimeType: string;
   size: number;
   ext: string;
+  /** 资信库分类图片字段（如 certificateImages / projectContract）；普通资产库文件为空。 */
+  fieldKey?: string;
+  customName?: string;
+  sortOrder?: number;
 }
 
 export interface AssetItem {
@@ -23,6 +28,8 @@ export interface AssetItem {
   name: string;
   notes: string;
   files: AssetFileMeta[];
+  /** 资信库结构化字段；普通资产库恒为空对象。 */
+  details: Record<string, unknown>;
   expiryDate: string | null;
   tags: string[];
   createdAt: string;
@@ -45,6 +52,7 @@ function rowToItem(row: {
   name: string;
   notes: string;
   files: unknown;
+  details?: unknown;
   expiryDate: Date | null;
   tags: string[];
   createdAt: Date;
@@ -57,6 +65,9 @@ function rowToItem(row: {
     name: row.name,
     notes: row.notes ?? '',
     files,
+    details: row.details && typeof row.details === 'object' && !Array.isArray(row.details)
+      ? (row.details as Record<string, unknown>)
+      : {},
     expiryDate: toIso(row.expiryDate),
     tags: row.tags ?? [],
     createdAt: row.createdAt.toISOString(),
@@ -84,6 +95,7 @@ export interface CreateAssetInput {
   expiryDate?: string | null;
   tags?: string[];
   files?: AssetFileMeta[];
+  details?: Record<string, unknown>;
 }
 
 export interface UpdateAssetInput {
@@ -92,6 +104,7 @@ export interface UpdateAssetInput {
   expiryDate?: string | null;
   tags?: string[];
   files?: AssetFileMeta[];
+  details?: Record<string, unknown>;
 }
 
 export function createAssetLibraryStore(prisma: PrismaClient) {
@@ -147,6 +160,7 @@ export function createAssetLibraryStore(prisma: PrismaClient) {
         name: input.name.trim(),
         notes: input.notes?.trim() ?? '',
         files: (input.files ?? []) as unknown as Prisma.InputJsonValue,
+        details: (input.details ?? {}) as unknown as Prisma.InputJsonValue,
         expiryDate: input.expiryDate ? new Date(input.expiryDate) : null,
         tags: input.tags ?? [],
       },
@@ -160,6 +174,7 @@ export function createAssetLibraryStore(prisma: PrismaClient) {
     if (patch.notes !== undefined) data.notes = patch.notes.trim();
     if (patch.tags !== undefined) data.tags = patch.tags;
     if (patch.files !== undefined) data.files = patch.files as unknown as Prisma.InputJsonValue;
+    if (patch.details !== undefined) data.details = patch.details as unknown as Prisma.InputJsonValue;
     if (patch.expiryDate !== undefined) {
       data.expiryDate = patch.expiryDate ? new Date(patch.expiryDate) : null;
     }

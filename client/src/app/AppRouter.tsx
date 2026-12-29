@@ -18,6 +18,7 @@ import DuplicateCheckPage from '../features/duplicate-check/pages/DuplicateCheck
 import KnowledgeBasePage from '../features/knowledge-base/pages/KnowledgeBasePage';
 import ImageKnowledgeBasePage from '../features/knowledge-base/pages/ImageKnowledgeBasePage';
 import AssetLibraryPage from '../features/asset-library/pages/AssetLibraryPage';
+import CredentialLibraryPage from '../features/credential-library/pages/CredentialLibraryPage';
 import PersonnelLibraryPage from '../features/personnel/pages/PersonnelLibraryPage';
 import RejectionCheckPage from '../features/rejection-check/pages/RejectionCheckPage';
 import BlindCheckPage from '../features/blind-check/pages/BlindCheckPage';
@@ -86,6 +87,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <KnowledgeBasePage />;
     case 'image-knowledge-base':
       return <ImageKnowledgeBasePage onBack={() => onSectionChange('knowledge-base')} />;
+    case 'credential-library':
+      return <CredentialLibraryPage />;
     case 'tool-asset-library':
       return <AssetLibraryPage library="tool" />;
     case 'company-qualification-library':

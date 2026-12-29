@@ -567,6 +567,9 @@ model AssetItem {
   name       String
   notes      String    @default("")
   files      Json      @default("[]")
+  // 资信库扩展：公司资质/业绩/其他资料的桌面端结构化字段（证书编号与有效期范围、业绩明细等）。
+  // 工具库与旧公司资质记录保持为空对象，读取时按未见处理。
+  details    Json?
   expiryDate DateTime?
   tags       String[]  @default([])
   createdAt  DateTime  @default(now())
@@ -590,6 +593,17 @@ model PersonnelProfile {
   position     String   @default("")
   phone        String   @default("")
   notes        String   @default("")
+  // 资信库扩展（对齐桌面 credential_library_employees，全部可选）：人员档案详情与身份证有效期。
+  idNumber          String @default("")
+  professionalTitle String @default("")
+  gender            String @default("")
+  education         String @default("")
+  school            String @default("")
+  major             String @default("")
+  introduction      String @default("")
+  idValidityMode    String @default("")
+  idValidFrom       String @default("")
+  idValidTo         String @default("")
   tags         String[] @default([])
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -613,6 +627,73 @@ model PersonnelCertificate {
 
   @@index([profileId, expiryDate])
   @@map("personnel_certificates")
+}
+
+// =============================================================================
+// credential_profile / credential_images —— 资信库（公司共享，单企业单例 + 分类原图）。
+// 桌面 credential_library_profile 的单行（固定 id=1）；证书/业绩/其他资料复用 asset_items，
+// 员工复用 personnel_profiles/personnel_certificates；本表仅存企业档案字段与档案/员工图片索引。
+// =============================================================================
+
+model CredentialProfile {
+  id                              Int      @id @default(1)
+  companyName                     String   @default("")
+  unifiedSocialCreditCode         String   @default("")
+  phone                           String   @default("")
+  email                           String   @default("")
+  legalRepresentative             String   @default("")
+  registeredCapital               String   @default("")
+  operatingPeriodStart            String   @default("")
+  operatingPeriodEnd              String   @default("")
+  address                         String   @default("")
+  businessScope                   String   @default("")
+  industry                        String   @default("")
+  companyType                     String   @default("")
+  insuredEmployeeCount            String   @default("")
+  postalCode                      String   @default("")
+  fax                             String   @default("")
+  legalRepresentativeIdNumber     String   @default("")
+  lastYearEmployeeCount           String   @default("")
+  lastYearRevenue                 String   @default("")
+  lastYearTotalAssets             String   @default("")
+  companyIntro                    String   @default("")
+  taxCertificateDate              String   @default("")
+  taxCertificateNote              String   @default("")
+  auditReportDate                 String   @default("")
+  auditReportNote                 String   @default("")
+  socialSecurityCertificateDate   String   @default("")
+  socialSecurityCertificateNote   String   @default("")
+  bankAccountName                 String   @default("")
+  bankAccountNumber               String   @default("")
+  bankName                        String   @default("")
+  bankRoutingNumber               String   @default("")
+  watermarkEnabled                Boolean  @default(false)
+  watermarkContent                String   @default("")
+  createdAt                       DateTime @default(now())
+  updatedAt                       DateTime @updatedAt
+
+  @@map("credential_profile")
+}
+
+// 资信库分类图片：ownerType=profile（单企业）| employee（PersonnelProfile.id）。
+// 证书/业绩/其他资料的图片继续复用 asset_items.files（元数据追加 fieldKey/customName/sortOrder），
+// 这样公司资质库等既有页面与接口保持不变。
+model CredentialImage {
+  id           String   @id @default(cuid())
+  ownerType    String
+  ownerId      String
+  fieldKey     String
+  fileId       String
+  originalName String
+  mimeType     String   @default("")
+  size         Int      @default(0)
+  ext          String   @default("")
+  customName   String   @default("")
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([ownerType, ownerId, fieldKey])
+  @@map("credential_images")
 }
 
 // =============================================================================

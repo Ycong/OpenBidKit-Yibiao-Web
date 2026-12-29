@@ -30,6 +30,13 @@ import {
   type KnowledgeItem,
 } from '../utils/globalFactsHelpers';
 import { buildBidSectionContextHint } from '../utils/bidAnalysis';
+import {
+  buildCredentialFacts,
+  formatCredentialFactsForPrompt,
+  hasCredentialFacts,
+  selectCredentialFactSections,
+} from '../../credential-library/facts';
+import { loadCredentialSnapshot } from '../../credential-library/store';
 
 interface TechnicalPlanWorkspaceStore {
   loadTechnicalPlan(): Promise<Record<string, unknown>>;
@@ -115,6 +122,27 @@ export const runGlobalFactsGenerationTask: TaskRunner = async (ctx) => {
     hasSelectedSection: storedPlan.bidSectionMode === 'multiple' && Boolean(selectedSectionId),
   });
 
+  // 资信库注入（对齐桌面 globalFactsTaskV2）：默认带入全部有内容的类别，前端可用 credential_sections 指定本次引用项。
+  let credentialFactsText = '';
+  try {
+    const credentialSnapshot = await loadCredentialSnapshot(ctx.prisma);
+    const allCredentialFacts = buildCredentialFacts(credentialSnapshot);
+    const payload = (ctx.payload || {}) as Record<string, unknown>;
+    const selectedSections = Array.isArray(payload.credential_sections)
+      ? payload.credential_sections.map((item) => String(item))
+      : undefined;
+    const credentialFacts = selectCredentialFactSections(allCredentialFacts, selectedSections);
+    if (hasCredentialFacts(credentialFacts)) {
+      credentialFactsText = formatCredentialFactsForPrompt(credentialFacts);
+      await log(`已读取资信库可引用事实：${Object.keys(credentialFacts).join('、')}。`, 12);
+    } else if (Object.keys(allCredentialFacts).length) {
+      await log('本次未选择引用资信库事实，按无资信库资料处理。', 12);
+    }
+  } catch (error) {
+    // 资信库只是增强资料：读取失败不阻断全局事实生成，并在日志中明确提示。
+    await log(`读取资信库失败，本次跳过资信事实注入：${error instanceof Error ? error.message : String(error)}`, 12);
+  }
+
   const baseContext: BaseContext = {
     projectOverview: String(storedPlan.projectOverview || ''),
     outlineData,
@@ -122,6 +150,7 @@ export const runGlobalFactsGenerationTask: TaskRunner = async (ctx) => {
     knowledgeItems,
     sectionHint,
     isExpansionWorkflow,
+    credentialFactsText,
   };
   const requireDuration = sourceRequiresDurationFact(`${tenderMarkdown}\n${baseContext.projectOverview}`);
 

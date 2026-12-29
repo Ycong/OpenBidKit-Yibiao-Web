@@ -27,6 +27,7 @@ const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>>
   'knowledge-base': ArchiveIcon,
   'document-knowledge-base': ArchiveIcon,
   'image-knowledge-base': DocumentIcon,
+  'credential-library': ShieldIcon,
   'tool-asset-library': ArchiveIcon,
   'company-qualification-library': ShieldIcon,
   'personnel-qualification-library': BriefcaseIcon,

@@ -15,6 +15,7 @@ import { knowledgeBaseRoutes } from './routes/knowledge-base';
 import { knowledgeImageRoutes } from './routes/knowledge-images';
 import { assetLibraryRoutes } from './routes/asset-library';
 import { personnelRoutes } from './routes/personnel';
+import { credentialLibraryRoutes } from './routes/credential-library';
 import { duplicateCheckRoutes } from './routes/duplicate-check';
 import { rejectionCheckRoutes } from './routes/rejection-check';
 import { blindCheckRoutes } from './routes/blind-check';
@@ -184,6 +185,7 @@ await app.register(
       await kbApp.register(knowledgeImageRoutes, { prefix: '/api' });
       await kbApp.register(assetLibraryRoutes, { prefix: '/api' });
       await kbApp.register(personnelRoutes, { prefix: '/api' });
+      await kbApp.register(credentialLibraryRoutes, { prefix: '/api' });
     });
 
     // 管理员专属：用户管理（注册审批/停用/编辑/删除）+ 提示词管理（编辑招标/废标 prompt）。

@@ -11,9 +11,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
-import { createWorkspacePaths, getAssetFilePath, getPersonnelCertFile } from '../document/paths';
+import {
+  createWorkspacePaths,
+  getAssetFilePath,
+  getCredentialImageFile,
+  getPersonnelCertFile,
+} from '../document/paths';
 import { createAssetLibraryStore } from '../asset-library/store';
 import { createPersonnelStore } from '../personnel/store';
+import { CREDENTIAL_IMAGE_FIELD_LABELS } from '../credential-library/store';
 import { createTechnicalPlanStore } from './store';
 import {
   collectOutlineLeaves,
@@ -106,7 +112,7 @@ export interface BidTemplateAttachment {
 /** 资信库（公司资质库 / 人员资质库）中可供商务模板附件选择的图片。 */
 export interface BidTemplateAssetImage {
   id: string;
-  library: 'company' | 'personnel';
+  library: string;
   libraryLabel: string;
   group: string;
   label: string;
@@ -843,7 +849,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     return { absPath, mimeType: ATTACHMENT_IMAGE_MIME[path.extname(safeName).toLowerCase()] || 'application/octet-stream' };
   }
 
-  /** 列出资信库（公司资质 + 人员资质）中的全部图片，供商务模板附件选图。 */
+  /** 列出资信库（公司资质 + 人员资质 + 资信库企业/人员/业绩/其他分类图片）中的全部图片，供商务模板附件选图。 */
   async function listBidTemplateAssetImages(): Promise<{ images: BidTemplateAssetImage[] }> {
     const images: BidTemplateAssetImage[] = [];
     const assetStore = createAssetLibraryStore(deps.prisma);
@@ -885,6 +891,54 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         }
       }
     }
+    // 资信库企业档案 / 员工分类图片（credential_images）。
+    const credentialImages = await deps.prisma.credentialImage.findMany({
+      orderBy: [{ ownerType: 'asc' }, { ownerId: 'asc' }, { fieldKey: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    const personnelNames = new Map(profiles.map((profile) => [profile.id, profile.name]));
+    for (const row of credentialImages) {
+      const isProfile = row.ownerType === 'profile';
+      const isEmployee = row.ownerType === 'employee';
+      if (!isProfile && !isEmployee) continue;
+      images.push({
+        id: `${row.ownerType}:${row.id}`,
+        library: isProfile ? 'credential-profile' : 'credential-employee',
+        libraryLabel: '资信库',
+        group: isProfile ? '企业档案' : (personnelNames.get(row.ownerId) || '员工档案'),
+        label: CREDENTIAL_IMAGE_FIELD_LABELS[row.fieldKey] || row.fieldKey,
+        name: row.customName || row.originalName,
+        itemId: isProfile ? '1' : row.ownerId,
+        fileId: row.id,
+        fileUrl: `/credential-library/images/${encodeURIComponent(row.id)}/file`,
+      });
+    }
+    // 资信库证书 / 业绩 / 其他资料复用 asset_items 的图片（字段元数据含 fieldKey）。
+    const credentialLibraries: Array<{
+      library: 'company' | 'project' | 'other';
+      libraryLabel: string;
+    }> = [
+      { library: 'project', libraryLabel: '资信库业绩' },
+      { library: 'other', libraryLabel: '资信库其他资料' },
+    ];
+    for (const entry of credentialLibraries) {
+      const items = await assetStore.listItems(entry.library);
+      for (const item of items) {
+        for (const file of item.files || []) {
+          if (!isAttachmentImage(file.originalName)) continue;
+          images.push({
+            id: `${entry.library}:${item.id}:${file.fileId}`,
+            library: entry.library,
+            libraryLabel: entry.libraryLabel,
+            group: item.name,
+            label: CREDENTIAL_IMAGE_FIELD_LABELS[file.fieldKey || ''] || item.name,
+            name: file.customName || file.originalName,
+            itemId: item.id,
+            fileId: file.fileId,
+            fileUrl: `/credential-library/assets/${entry.library}/${encodeURIComponent(item.id)}/files/${encodeURIComponent(file.fileId)}`,
+          });
+        }
+      }
+    }
     return { images };
   }
 
@@ -893,7 +947,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     const library = String(request.library || '').trim();
     const itemId = String(request.itemId || '').trim();
     const fileId = String(request.fileId || '').trim();
-    if (!itemId || !fileId || (library !== 'company' && library !== 'personnel')) {
+    const supportedLibraries = ['company', 'personnel', 'project', 'other', 'credential-profile', 'credential-employee'];
+    if (!itemId || !fileId || !supportedLibraries.includes(library)) {
       throw new Error('资信库图片来源参数不完整。');
     }
     let sourceAbs = '';
@@ -904,6 +959,18 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       if (!meta) throw new Error('资信库图片不存在或已被删除。');
       originalName = meta.originalName;
       sourceAbs = getAssetFilePath(undefined, 'company', itemId, fileId, meta.ext);
+    } else if (library === 'project' || library === 'other') {
+      const item = await createAssetLibraryStore(deps.prisma).getItem(library, itemId);
+      const meta = item?.files.find((file) => file.fileId === fileId);
+      if (!meta) throw new Error('资信库图片不存在或已被删除。');
+      originalName = meta.originalName;
+      sourceAbs = getAssetFilePath(undefined, library, itemId, fileId, meta.ext);
+    } else if (library === 'credential-profile' || library === 'credential-employee') {
+      const row = await deps.prisma.credentialImage.findUnique({ where: { id: fileId } });
+      const expectedOwner = library === 'credential-profile' ? 'profile' : 'employee';
+      if (!row || row.ownerType !== expectedOwner) throw new Error('资信库图片不存在或已被删除。');
+      originalName = row.originalName;
+      sourceAbs = getCredentialImageFile(undefined, row.fileId, row.ext);
     } else {
       const certId = String(request.certId || '').trim();
       if (!certId) throw new Error('人员资质图片来源参数不完整。');
