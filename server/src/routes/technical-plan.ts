@@ -78,7 +78,19 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     const projectId = Number(getProjectId(req));
     const bidTemplate = createBidTemplateService({ prisma });
     try {
-      return await bidTemplate.extractBidTemplate(projectId);
+      // AI 语义分类：用项目所有者配置包装 requestJson；AI 不可用或失败时服务内部自动回退本地确定性分类。
+      let requestJson: ((request: Record<string, unknown>) => Promise<unknown>) | undefined;
+      try {
+        const project = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
+        if (project) {
+          const config = await buildMerged(prisma, project.ownerId);
+          const ai = getAiService();
+          requestJson = (request) => ai.requestJson({ ...config, __sseProjectId: projectId }, request);
+        }
+      } catch (error) {
+        req.log.warn({ err: error, projectId }, 'bid-template ai config unavailable, fallback to local classification');
+      }
+      return await bidTemplate.extractBidTemplate(projectId, { requestJson });
     } catch (error) {
       const message = (error as Error).message || '商务模板抽取失败';
       req.log.warn({ err: error, projectId }, 'bid-template extract failed');

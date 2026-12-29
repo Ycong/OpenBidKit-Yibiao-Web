@@ -120,8 +120,8 @@ export interface OpenXmlHelperService {
   scanTemplateFields(workspaceDir: string, input: string, options?: { signal?: AbortSignal }): Promise<{ payload: Record<string, unknown>; templateText: string }>;
   /** 以空白底稿为基准写入字段值（fill-template-fields），输出到 output 相对路径。 */
   fillTemplateFields(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<RunJobResult>;
-  /** 按候选分类把模板源文件转成带字段内容控件的最终模板（apply-template-fields），并写出字段清单。 */
-  applyTemplateFields(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<RunJobResult>;
+  /** 按候选分类把模板源文件转成带字段内容控件的最终模板（apply-template-fields），并写出字段清单；附带效果正文 previewText。 */
+  applyTemplateFields(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<RunJobResult & { previewText?: string }>;
   createRestrictedHtmlDocx(
     workspaceDir: string,
     html: string,
@@ -353,7 +353,7 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
     workspaceDir: string,
     request: Record<string, unknown>,
     applyOptions: { signal?: AbortSignal } = {},
-  ): Promise<RunJobResult> {
+  ): Promise<RunJobResult & { previewText?: string }> {
     assertAvailable();
     let result: RunJobResult | null = null;
     activeJobCount += 1;
@@ -364,7 +364,14 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
         timeoutMs: TEMPLATE_PREVIEW_TIMEOUT_MS,
         signal: applyOptions.signal,
       });
-      return result;
+      // 效果正文在任务目录清理前读出，供调用方落盘/排查。
+      let previewText: string | undefined;
+      try {
+        previewText = fs.readFileSync(path.join(String(result.jobDir || ''), 'template-preview.txt'), 'utf8');
+      } catch {
+        previewText = undefined;
+      }
+      return previewText !== undefined ? { ...result, previewText } : result;
     } finally {
       if (result) await removeDirQuietly(String(result.jobDir || ''));
       activeJobCount -= 1;

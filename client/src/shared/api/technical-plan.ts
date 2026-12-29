@@ -80,7 +80,8 @@ export const technicalPlanApi = {
     return http.get<BidTemplateState>('/technical-plan/bid-template').then((r) => r.data);
   },
   extractBidTemplate(): Promise<BidTemplateExtractResult> {
-    return http.post<BidTemplateExtractResult>('/technical-plan/bid-template/extract', {}).then((r) => r.data);
+    // 含 AI 语义分类（通读模版正文），耗时可能超过默认 30s，单独放宽超时。
+    return http.post<BidTemplateExtractResult>('/technical-plan/bid-template/extract', {}, { timeout: 300000 }).then((r) => r.data);
   },
   saveBidTemplateFields(values: unknown[]): Promise<{ ok: boolean; filled: boolean; fieldCount: number }> {
     return http.post<{ ok: boolean; filled: boolean; fieldCount: number }>('/technical-plan/bid-template/fields', { values }).then((r) => r.data);
@@ -119,9 +120,23 @@ export interface BidTemplateFieldsDefinition {
   fields?: BidTemplateFieldDefinition[];
 }
 
+export interface BidTemplateMetaInfo {
+  chapters?: Array<{ id?: string; title?: string; auto_fill?: boolean; rule_page?: boolean; start_block?: number; end_block?: number }>;
+  warnings?: string[];
+  extractedAt?: string;
+  fieldCount?: number;
+  candidateCount?: number;
+  classificationSource?: 'ai' | 'local' | 'none';
+  aiGroupCount?: number;
+  positionCount?: number;
+  removalCount?: number;
+  repeatCount?: number;
+  tableExpansionCount?: number;
+}
+
 export interface BidTemplateState {
   ok: boolean;
-  meta: { chapters?: Array<{ id?: string; title?: string; auto_fill?: boolean; rule_page?: boolean; start_block?: number; end_block?: number }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number } | null;
+  meta: BidTemplateMetaInfo | null;
   fields: BidTemplateFieldsDefinition | null;
   candidates?: unknown[];
   values?: Record<string, unknown> | null;
@@ -133,5 +148,6 @@ export interface BidTemplateExtractResult {
   meta: BidTemplateState['meta'];
   fieldCount: number;
   candidateCount?: number;
+  classificationSource?: 'ai' | 'local' | 'none';
   candidates: unknown[];
 }

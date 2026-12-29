@@ -4,7 +4,7 @@ import type { CSSProperties, DragEvent } from 'react';
 import { useToast } from '../../../shared/ui';
 import { useConfirmAction } from '../hooks/useConfirmAction';
 import BusinessTemplateFieldsDialog from '../components/BusinessTemplateFieldsDialog';
-import type { BidTemplateFieldDefinition } from '../../../shared/api/technical-plan';
+import type { BidTemplateFieldDefinition, BidTemplateMetaInfo } from '../../../shared/api/technical-plan';
 import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
 import type { KnowledgeBaseIndex, KnowledgeDocument } from '../../knowledge-base/types';
 import type {
@@ -394,7 +394,7 @@ function OutlineEditPage({
   const [dropTarget, setDropTarget] = useState<DropTargetState | null>(null);
   const [coverageDialogOpen, setCoverageDialogOpen] = useState(false);
   const [activeCoverageIndex, setActiveCoverageIndex] = useState<number | null>(null);
-  const [bidTemplateMeta, setBidTemplateMeta] = useState<{ chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number } | null>(null);
+  const [bidTemplateMeta, setBidTemplateMeta] = useState<BidTemplateMetaInfo | null>(null);
   const [bidTemplateBusy, setBidTemplateBusy] = useState(false);
   const [bidTemplateFields, setBidTemplateFields] = useState<BidTemplateFieldDefinition[]>([]);
   const [bidTemplateValues, setBidTemplateValues] = useState<Record<string, unknown> | null>(null);
@@ -577,7 +577,22 @@ function OutlineEditPage({
       await loadBidTemplateState();
       const chapterCount = result?.meta?.chapters?.length || 0;
       const warningCount = result?.meta?.warnings?.length || 0;
-      showToast(`商务模板已抽取：${chapterCount} 个章节，扫描候选 ${result?.candidateCount ?? 0} 个，生成可填字段 ${result?.fieldCount || 0} 个${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
+      const source = result?.classificationSource || result?.meta?.classificationSource;
+      const sourceLabel = source === 'ai'
+        ? `AI 语义分类${result?.meta?.aiGroupCount && result.meta.aiGroupCount > 1 ? `（${result.meta.aiGroupCount} 组）` : ''}`
+        : source === 'local'
+          ? '本地规则分类'
+          : '';
+      const extras: string[] = [];
+      const positionCount = result?.meta?.positionCount || 0;
+      const removalCount = result?.meta?.removalCount || 0;
+      const repeatCount = result?.meta?.repeatCount || 0;
+      const tableExpansionCount = result?.meta?.tableExpansionCount || 0;
+      if (positionCount) extras.push(`补充槽位 ${positionCount}`);
+      if (removalCount) extras.push(`清理格式文字 ${removalCount}`);
+      if (repeatCount) extras.push(`重复条目 ${repeatCount}`);
+      if (tableExpansionCount) extras.push(`动态扩行 ${tableExpansionCount}`);
+      showToast(`商务模板已抽取：${chapterCount} 个章节，扫描候选 ${result?.candidateCount ?? 0} 个，生成可填字段 ${result?.fieldCount || 0} 个${sourceLabel ? `（${sourceLabel}）` : ''}${extras.length ? `，${extras.join('、')}` : ''}${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '商务模板抽取失败', 'error');
     } finally {

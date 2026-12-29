@@ -22,6 +22,41 @@ import {
   type ListBlocksSource,
   type OpenXmlHelperService,
 } from '../openxml/service';
+import {
+  buildLocalClassification,
+  classifyBidTemplate,
+  expandTemplateClassification,
+  hasClassificationContent,
+  type BidTemplateCandidate,
+  type BidTemplateChapterMeta,
+  type BidTemplateClassification,
+  type BidTemplateFieldGroup,
+  type BidTemplatePosition,
+  type BidTemplateRemoval,
+  type BidTemplateRepeat,
+  type BidTemplateHeading,
+  type BidTemplateTableExpansion,
+  type TemplateFieldSelection,
+} from './bidTemplateClassification';
+import type { BidTemplatePromptContext } from './bidTemplatePrompt';
+
+export {
+  buildTemplateFieldSelections,
+  deriveTemplateFieldName,
+  cleanFieldName,
+} from './bidTemplateClassification';
+export type {
+  BidTemplateCandidate,
+  BidTemplateChapterMeta,
+  BidTemplateClassification,
+  BidTemplateFieldGroup,
+  BidTemplatePosition,
+  BidTemplateRemoval,
+  BidTemplateRepeat,
+  BidTemplateHeading,
+  BidTemplateTableExpansion,
+  TemplateFieldSelection,
+} from './bidTemplateClassification';
 
 export const BID_TEMPLATE_DIR_NAME = 'bid-template';
 export const BID_TEMPLATE_SOURCE_NAME = 'template-source.docx';
@@ -32,6 +67,12 @@ export const BID_TEMPLATE_FIELDS_NAME = 'fields.json';
 export const BID_TEMPLATE_VALUES_NAME = 'field-values.json';
 export const BID_TEMPLATE_FILLED_NAME = 'template-filled.docx';
 export const BID_TEMPLATE_META_NAME = 'meta.json';
+/** scan-template-fields 产出的带定位号模版正文（供 AI 分类与排查）。 */
+export const BID_TEMPLATE_TEXT_NAME = 'template-text.txt';
+/** apply-template-fields 产出的效果正文（供排查/预览）。 */
+export const BID_TEMPLATE_PREVIEW_NAME = 'template-preview.txt';
+/** 槽位分类结果（AI 或本地兜底）落盘，便于复现与排查。 */
+export const BID_TEMPLATE_CLASSIFICATION_NAME = 'classification.json';
 
 /** 相对 workspace 的商务模板目录。 */
 export function bidTemplateRelativeDir(): string {
@@ -60,19 +101,6 @@ export interface LocatedBidTemplateChapter {
   rule_page?: boolean;
 }
 
-export interface BidTemplateChapterMeta {
-  id: string;
-  title: string;
-  auto_fill: boolean;
-  rule_page?: boolean;
-  /** 章节在招标原件中的原始纸张方向；C# 缺省时沿用模板底稿末尾分节方向。 */
-  orientation?: 'portrait' | 'landscape';
-  /** 章节标题段：true 表示标题段带标题书签，false 表示本章没有标题段、导出时按目录标题插入一段。 */
-  heading?: boolean;
-  start_block: number;
-  end_block: number;
-}
-
 export interface BidTemplateMeta {
   version: 1;
   extractedAt: string;
@@ -83,23 +111,15 @@ export interface BidTemplateMeta {
   fieldCount?: number;
   /** 扫描到的候选字段数。 */
   candidateCount?: number;
-}
-
-/** scan-template-fields 产出的候选字段（只保留 Web 端用到的字段）。 */
-export interface BidTemplateCandidate {
-  candidate_id?: string;
-  kind?: string;
-  text?: string;
-  context?: string;
-  suggested_name?: string;
-  context_id?: string;
-  chapter_id?: string;
-  /** 候选所在段落路径（如 body/2:p），用于识别同段重复候选。 */
-  location?: string;
-  table_id?: string;
-  row_number?: number;
-  column_number?: number;
-  options?: string[];
+  /** 槽位分类来源：ai = AI 语义分类，local = 本地确定性分类，none = 无可分类内容。 */
+  classificationSource?: 'ai' | 'local' | 'none';
+  /** AI 语义分类成功分组数。 */
+  aiGroupCount?: number;
+  /** 补充槽位/清理/重复条目/动态扩行数量（AI 分类产出）。 */
+  positionCount?: number;
+  removalCount?: number;
+  repeatCount?: number;
+  tableExpansionCount?: number;
 }
 
 /** apply-template-fields 产出的最终字段定义（fields.json）。 */
@@ -133,14 +153,6 @@ export interface BidTemplateFieldFillValue {
   option?: string;
   image?: string;
   blank?: boolean;
-}
-
-export interface TemplateFieldSelection {
-  candidate_id: string;
-  name: string;
-  subject: string;
-  fill_by: 'ai' | 'manual' | 'rule';
-  instruction?: string;
 }
 
 const TITLE_PREFIX_PATTERNS: RegExp[] = [
@@ -313,101 +325,6 @@ export function collectTemplateOutlineLeaves(outline: unknown): BidTemplateOutli
     .filter((leaf) => leaf.id && leaf.title);
 }
 
-/** 扫描候选里可作为最终字段的类型（与 C# TemplateFieldKinds 对应）。 */
-const FIELD_CANDIDATE_KINDS = new Set<string>([
-  'existing-content-control',
-  'text-placeholder',
-  'underlined-space',
-  'hint-placeholder',
-  'blank-gap',
-  'after-label',
-  'empty-table-cell',
-  'checkbox-group',
-  'attachment-slot',
-  'attachment-note',
-]);
-
-/** 仅由桌面 Agent 生成的位置/格式类候选：Web 简化版直接忽略，保持原文不变。 */
-const NON_FIELD_CANDIDATE_KINDS = new Set<string>(['table-slot', 'format-text', 'heading-number']);
-
-function cleanFieldName(value: unknown): string {
-  return String(value ?? '')
-    .replace(/[【】[\]▣▢□■＿_]+/g, '')
-    .replace(/^[\s：:、，,。.;；\-—]+|[\s：:、，,。.;；\-—]+$/g, '')
-    .trim();
-}
-
-/** 从候选的 suggested_name 或上下文原句推导字段名称。 */
-export function deriveTemplateFieldName(candidate: BidTemplateCandidate, index: number): string {
-  const suggested = cleanFieldName(candidate.suggested_name);
-  if (suggested) return suggested.slice(0, 40);
-  const context = String(candidate.context || '');
-  const markerIndex = context.search(/【/);
-  const prefix = markerIndex > 0 ? cleanFieldName(context.slice(0, markerIndex)) : '';
-  if (prefix) return prefix.slice(0, 24);
-  const cleaned = cleanFieldName(context.replace(/【[^】]*】/g, ''));
-  if (cleaned) return cleaned.slice(0, 24);
-  return `字段${index + 1}`;
-}
-
-/**
- * 把扫描候选确定性地分类为 apply-template-fields 的 fields / ignored_candidate_ids。
- * 桌面版由 Agent 语义分类；Web 简化版按候选类型直接归类：字段类候选生成同名去重的字段，
- * 位置/格式类候选忽略。每个候选必须且只能归入一类，否则 apply-template-fields 会拒绝。
- */
-export function buildTemplateFieldSelections(
-  candidates: BidTemplateCandidate[],
-  chapters: BidTemplateChapterMeta[] = [],
-): { fields: TemplateFieldSelection[]; ignored_candidate_ids: string[]; warnings: string[] } {
-  const chapterById = new Map(chapters.map((chapter) => [String(chapter.id || ''), chapter]));
-  const usedNames = new Map<string, number>();
-  const fields: TemplateFieldSelection[] = [];
-  const ignored: string[] = [];
-  const warnings: string[] = [];
-  const seen = new Set<string>();
-  // 同一段落里已有具体空位候选（下划线/占位符/空单元格等）时，段落末尾的 after-label 是重复候选，直接忽略。
-  const blankNamesByLocation = new Map<string, Set<string>>();
-  for (const candidate of candidates) {
-    const kind = String(candidate?.kind || '').trim();
-    if (kind === 'after-label' || NON_FIELD_CANDIDATE_KINDS.has(kind)) continue;
-    const location = String(candidate?.location || '').trim();
-    if (!location) continue;
-    const name = cleanFieldName(candidate?.suggested_name);
-    if (!name) continue;
-    if (!blankNamesByLocation.has(location)) blankNamesByLocation.set(location, new Set());
-    blankNamesByLocation.get(location)!.add(name);
-  }
-  candidates.forEach((candidate, index) => {
-    const id = String(candidate?.candidate_id || '').trim();
-    if (!id || seen.has(id)) return;
-    seen.add(id);
-    const kind = String(candidate.kind || '').trim();
-    if (NON_FIELD_CANDIDATE_KINDS.has(kind) || (kind && !FIELD_CANDIDATE_KINDS.has(kind))) {
-      ignored.push(id);
-      return;
-    }
-    if (kind === 'after-label') {
-      const location = String(candidate.location || '').trim();
-      const sameName = blankNamesByLocation.get(location)?.has(cleanFieldName(candidate.suggested_name));
-      if (sameName) {
-        ignored.push(id);
-        return;
-      }
-    }
-    const baseName = deriveTemplateFieldName(candidate, index);
-    const count = usedNames.get(baseName) || 0;
-    usedNames.set(baseName, count + 1);
-    const name = count === 0 ? baseName : `${baseName}（${count + 1}）`;
-    const chapter = candidate.chapter_id ? chapterById.get(String(candidate.chapter_id)) : undefined;
-    const subject = cleanFieldName(chapter?.title) || '投标文件';
-    // 自动填写章节的字段标为 ai（不附加签章标记）；非自动填写章节标为 manual。
-    const fillBy: TemplateFieldSelection['fill_by'] = chapter && chapter.auto_fill === false ? 'manual' : 'ai';
-    fields.push({ candidate_id: id, name, subject, fill_by: fillBy });
-  });
-  if (!fields.length && candidates.length) warnings.push('模板候选字段均无法生成可填字段');
-  return { fields, ignored_candidate_ids: ignored, warnings };
-}
-
 function readJsonFile<T>(filePath: string, fallback: T): T {
   try {
     return JSON.parse(fsSync.readFileSync(filePath, 'utf8')) as T;
@@ -440,6 +357,11 @@ export interface BidTemplateServiceDeps {
   openXml?: OpenXmlHelperService;
 }
 
+export interface ExtractBidTemplateOptions {
+  /** 调用 AI 的 JSON 接口（Web 端由路由用项目所有者配置包装）；缺省时只用本地确定性分类。 */
+  requestJson?: (request: Record<string, unknown>) => Promise<unknown>;
+}
+
 export interface ExtractBidTemplateResult {
   ok: true;
   meta: BidTemplateMeta;
@@ -447,7 +369,42 @@ export interface ExtractBidTemplateResult {
   fieldCount: number;
   /** 扫描候选字段数。 */
   candidateCount: number;
+  /** 槽位分类来源：ai = AI 语义分类，local = 本地确定性分类，none = 无可分类内容。 */
+  classificationSource: 'ai' | 'local' | 'none';
   candidates: unknown[];
+}
+
+/** 从技术方案状态提取 AI 分类所需的项目背景（概述、响应文件要求、全局事实、目录）。 */
+function buildPromptContext(plan: unknown, outline: unknown[]): BidTemplatePromptContext {
+  const state = (plan || {}) as Record<string, unknown>;
+  const tasks = (state.bidAnalysisTasks || {}) as Record<string, unknown>;
+  const responseRequirements = tasks.responseFileRequirements as unknown;
+  const responseText = typeof responseRequirements === 'string'
+    ? responseRequirements
+    : String((responseRequirements as { content?: unknown } | null | undefined)?.content || '');
+  let globalFactsText = '';
+  if (Array.isArray(state.globalFacts)) {
+    globalFactsText = (state.globalFacts as unknown[])
+      .map((group) => {
+        if (!group || typeof group !== 'object') return '';
+        const record = group as Record<string, unknown>;
+        const title = String(record.title || record.id || '');
+        const content = typeof record.content === 'string' ? record.content : JSON.stringify(record.content || '');
+        return title ? `${title}：${content}` : content;
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  return {
+    projectOverview: String(state.projectOverview || ''),
+    responseFileRequirements: responseText,
+    globalFacts: globalFactsText,
+    outline: collectTemplateOutlineLeaves(outline).map((leaf) => ({
+      id: leaf.id,
+      title: leaf.title,
+      contentMode: leaf.contentMode,
+    })),
+  };
 }
 
 export function createBidTemplateService(deps: BidTemplateServiceDeps) {
@@ -468,11 +425,14 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       valuesAbs: path.join(dir, BID_TEMPLATE_VALUES_NAME),
       filledAbs: path.join(dir, BID_TEMPLATE_FILLED_NAME),
       metaAbs: path.join(dir, BID_TEMPLATE_META_NAME),
+      textAbs: path.join(dir, BID_TEMPLATE_TEXT_NAME),
+      previewAbs: path.join(dir, BID_TEMPLATE_PREVIEW_NAME),
+      classificationAbs: path.join(dir, BID_TEMPLATE_CLASSIFICATION_NAME),
     };
   }
 
-  /** 抽取商务模板：定位章节 → extract-chapters → scan-template-fields → 落盘元数据与候选字段。 */
-  async function extractBidTemplate(projectId: number): Promise<ExtractBidTemplateResult> {
+  /** 抽取商务模板：定位章节 → extract-chapters → scan-template-fields → AI/本地槽位分类 → apply-template-fields。 */
+  async function extractBidTemplate(projectId: number, options: ExtractBidTemplateOptions = {}): Promise<ExtractBidTemplateResult> {
     assertHelperAvailable(service);
     const plan = await store.loadTechnicalPlan(projectId);
     const outline = (plan.outlineData as { outline?: unknown[] } | null)?.outline || [];
@@ -520,46 +480,91 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         end_block: chapter.endBlock,
       }));
 
-    // 章节调整后旧的候选、字段定义、填写值与回填结果全部作废。
+    // 章节调整后旧的候选、字段定义、填写值、槽位分类与回填结果全部作废。
     await Promise.all([
       fs.rm(files.candidatesAbs, { force: true }),
       fs.rm(files.fieldsAbs, { force: true }),
       fs.rm(files.valuesAbs, { force: true }),
       fs.rm(files.finalAbs, { force: true }),
       fs.rm(files.filledAbs, { force: true }),
+      fs.rm(files.textAbs, { force: true }),
+      fs.rm(files.previewAbs, { force: true }),
+      fs.rm(files.classificationAbs, { force: true }),
     ]).catch(() => undefined);
 
-    // 扫描候选字段 → 生成字段分类 → apply-template-fields 生成带内容控件的最终模板与字段清单。
+    // 扫描候选字段与模版正文 → AI 语义分类（失败回退本地确定性分类）→ apply-template-fields 生成带内容控件的最终模板与字段清单。
     // 扫描/生成失败不阻断模板抽取（仍可整本导出原样商务章节）。
     let candidates: BidTemplateCandidate[] = [];
+    let templateText = '';
     let fieldCount = 0;
     const warnings = [...located.warnings];
     try {
       const scanned = await service.scanTemplateFields(workspaceDir, outputRel);
       const rawCandidates = (scanned.payload as { candidates?: unknown }).candidates;
       candidates = Array.isArray(rawCandidates) ? (rawCandidates as BidTemplateCandidate[]) : [];
+      templateText = scanned.templateText || '';
       await fs.writeFile(files.candidatesAbs, JSON.stringify({ ...scanned.payload, scannedAt: new Date().toISOString() }, null, 2), 'utf8');
+      if (templateText) await fs.writeFile(files.textAbs, templateText, 'utf8');
     } catch (error) {
       warnings.push(`模板字段扫描失败：${error instanceof Error ? error.message : String(error)}`);
     }
 
-    if (candidates.length) {
-      try {
-        const selections = buildTemplateFieldSelections(candidates, chapters);
-        warnings.push(...selections.warnings);
-        await service.applyTemplateFields(workspaceDir, {
+    const classified = await classifyBidTemplate({
+      templateText,
+      candidates,
+      chapters,
+      context: buildPromptContext(plan, outline),
+      requestJson: options.requestJson,
+      logTitle: `商务模板字段分类-${projectId}`,
+    });
+    warnings.push(...classified.warnings);
+    let classification = classified.classification;
+    let classificationSource = classified.source;
+    let aiGroupCount = classified.aiGroups;
+
+    if (hasClassificationContent(classification)) {
+      const applyOnce = async (target: BidTemplateClassification): Promise<number> => {
+        const request = expandTemplateClassification(target);
+        const result = await service.applyTemplateFields(workspaceDir, {
           input: outputRel,
           output: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
           fields_output: bidTemplateRelativePath(BID_TEMPLATE_FIELDS_NAME),
-          fields: selections.fields,
-          ignored_candidate_ids: selections.ignored_candidate_ids,
+          ...request,
         });
+        if (result.previewText) await fs.writeFile(files.previewAbs, result.previewText, 'utf8').catch(() => undefined);
         const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
-        fieldCount = Array.isArray(definitions?.fields) ? definitions!.fields!.length : selections.fields.length;
+        return Array.isArray(definitions?.fields) ? definitions!.fields!.length : request.fields.length;
+      };
+      try {
+        fieldCount = await applyOnce(classification);
       } catch (error) {
-        warnings.push(`模板字段生成失败：${error instanceof Error ? error.message : String(error)}`);
+        const message = error instanceof Error ? error.message : String(error);
+        // AI 分类可能写出 C# 拒绝的锚点/重叠等，失败时回退本地确定性分类保证模板可用。
+        if (classified.source === 'ai' && candidates.length) {
+          warnings.push(`AI 槽位分类写入失败，已回退本地规则分类：${message}`);
+          const fallback = buildLocalClassification(candidates, chapters);
+          warnings.push(...fallback.warnings);
+          classification = fallback;
+          classificationSource = 'local';
+          aiGroupCount = 0;
+          try {
+            fieldCount = await applyOnce(fallback);
+          } catch (fallbackError) {
+            warnings.push(`模板字段生成失败：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`);
+          }
+        } else {
+          warnings.push(`模板字段生成失败：${message}`);
+        }
       }
     }
+
+    await fs.writeFile(files.classificationAbs, JSON.stringify({
+      source: classificationSource,
+      aiGroupCount,
+      ...expandTemplateClassification(classification),
+      warnings: classification.warnings,
+      savedAt: new Date().toISOString(),
+    }, null, 2), 'utf8').catch(() => undefined);
 
     const meta: BidTemplateMeta = {
       version: 1,
@@ -569,9 +574,15 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       warnings,
       fieldCount,
       candidateCount: candidates.length,
+      classificationSource,
+      aiGroupCount,
+      positionCount: classification.positions.length,
+      removalCount: classification.removals.length,
+      repeatCount: classification.repeats.length,
+      tableExpansionCount: classification.table_expansions.length,
     };
     await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8');
-    return { ok: true, meta, fieldCount, candidateCount: candidates.length, candidates };
+    return { ok: true, meta, fieldCount, candidateCount: candidates.length, classificationSource, candidates };
   }
 
   async function readBidTemplateState(projectId: number): Promise<{
