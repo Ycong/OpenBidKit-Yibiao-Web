@@ -148,6 +148,7 @@ export interface BidTemplateMetaInfo {
   candidateCount?: number;
   classificationSource?: 'ai' | 'local' | 'none';
   aiGroupCount?: number;
+  aiRepairRounds?: number;
   positionCount?: number;
   removalCount?: number;
   repeatCount?: number;

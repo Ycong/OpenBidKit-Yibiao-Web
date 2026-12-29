@@ -7,6 +7,7 @@ import {
   groupTemplateBlocks,
   mergeTemplateClassifications,
   normalizeTemplateClassification,
+  repairBidTemplateClassification,
   type BidTemplateCandidate,
   type BidTemplateChapterMeta,
   type BidTemplateClassification,
@@ -266,4 +267,52 @@ test('classifyBidTemplate: AI 返回 JSON（含代码块围栏）走 AI 分类�
   const local = await classifyBidTemplate({ templateText, candidates, chapters });
   assert.equal(local.source, 'local');
   assert.equal(local.aiGroups, 0);
+});
+
+test('repairBidTemplateClassification: 回传校验错误与上一轮分类，重新输出规范化结果', async () => {
+  const previous: BidTemplateClassification = {
+    fields: [{ name: '投标人名称', subject: '投标人', fill_by: 'manual', candidate_ids: ['c1'] }],
+    ignored_candidate_ids: ['c2', 'c3', 'c4', 'c20', 'c10', 'c11'],
+    positions: [],
+    removals: [],
+    headings: [],
+    repeats: [],
+    table_expansions: [],
+    warnings: [],
+  };
+  const raw = {
+    fields: [
+      { name: '投标人名称', subject: '投标人', fill_by: 'manual', candidate_ids: ['c1', 'c2'] },
+      { name: '项目名称', subject: '本项目', fill_by: 'ai', candidate_ids: ['c4'] },
+    ],
+    ignored_candidate_ids: ['c3', 'c20', 'c10', 'c11'],
+    positions: [],
+    removals: [],
+    headings: [],
+    repeats: [],
+    table_expansions: [],
+  };
+  let captured: Record<string, unknown> | null = null;
+  const result = await repairBidTemplateClassification({
+    templateText,
+    candidates,
+    chapters,
+    previous,
+    error: '同名字段「投标人名称」的 fill_by 不一致',
+    round: 1,
+    logTitle: '测试分类',
+    requestJson: async (request) => {
+      captured = request;
+      return `\`\`\`json\n${JSON.stringify(raw)}\n\`\`\``;
+    },
+  });
+  assert.ok(captured);
+  const request = captured as { messages: Array<{ role: string; content: string }>; logTitle: string };
+  const last = request.messages[request.messages.length - 1];
+  assert.equal(last.role, 'user');
+  assert.match(last.content, /同名字段「投标人名称」的 fill_by 不一致/);
+  assert.match(last.content, /"name": "投标人名称"/);
+  assert.equal(request.logTitle, '测试分类-修复第1轮');
+  assert.deepEqual(result.classification.fields.map((field) => field.name), ['投标人名称', '项目名称']);
+  assert.deepEqual(result.classification.fields[0].candidate_ids, ['c1', 'c2']);
 });

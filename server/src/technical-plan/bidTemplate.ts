@@ -29,6 +29,7 @@ import {
 import {
   buildLocalClassification,
   classifyBidTemplate,
+  repairBidTemplateClassification,
   expandTemplateClassification,
   hasClassificationContent,
   type BidTemplateCandidate,
@@ -177,6 +178,8 @@ export interface BidTemplateMeta {
   classificationSource?: 'ai' | 'local' | 'none';
   /** AI 语义分类成功分组数。 */
   aiGroupCount?: number;
+  /** AI 分类被 C# 拒绝后的多轮修复轮数（最多 2 轮，0 表示未触发）。 */
+  aiRepairRounds?: number;
   /** 补充槽位/清理/重复条目/动态扩行数量（AI 分类产出）。 */
   positionCount?: number;
   removalCount?: number;
@@ -645,6 +648,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     let classification = classified.classification;
     let classificationSource = classified.source;
     let aiGroupCount = classified.aiGroups;
+    let aiRepairRounds = 0;
 
     if (hasClassificationContent(classification)) {
       const applyOnce = async (target: BidTemplateClassification): Promise<number> => {
@@ -662,22 +666,52 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       try {
         fieldCount = await applyOnce(classification);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        // AI 分类可能写出 C# 拒绝的锚点/重叠等，失败时回退本地确定性分类保证模板可用。
-        if (classified.source === 'ai' && candidates.length) {
-          warnings.push(`AI 槽位分类写入失败，已回退本地规则分类：${message}`);
-          const fallback = buildLocalClassification(candidates, chapters);
-          warnings.push(...fallback.warnings);
-          classification = fallback;
-          classificationSource = 'local';
-          aiGroupCount = 0;
-          try {
-            fieldCount = await applyOnce(fallback);
-          } catch (fallbackError) {
-            warnings.push(`模板字段生成失败：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`);
+        let message = error instanceof Error ? error.message : String(error);
+        let applied = false;
+        // AI 分类被 C# 拒绝时，把校验错误与上一轮分类回传 AI 修复，最多 2 轮。
+        if (classified.source === 'ai' && options.requestJson && candidates.length) {
+          for (let round = 1; round <= 2; round += 1) {
+            aiRepairRounds = round;
+            try {
+              const repair = await repairBidTemplateClassification({
+                templateText,
+                candidates,
+                chapters,
+                previous: classification,
+                error: message,
+                context: buildPromptContext(plan, outline),
+                requestJson: options.requestJson,
+                round,
+                logTitle: `商务模板字段分类-${projectId}`,
+              });
+              if (repair.warnings.length) warnings.push(...repair.warnings.map((item) => `AI 槽位修复第 ${round} 轮：${item}`));
+              classification = repair.classification;
+              fieldCount = await applyOnce(classification);
+              applied = true;
+              break;
+            } catch (repairError) {
+              message = repairError instanceof Error ? repairError.message : String(repairError);
+              warnings.push(`AI 槽位分类修复第 ${round} 轮仍失败：${message}`);
+            }
           }
-        } else {
-          warnings.push(`模板字段生成失败：${message}`);
+        }
+        if (!applied) {
+          // 修复（或非 AI 分类）仍失败时回退本地确定性分类保证模板可用。
+          if (classified.source === 'ai' && candidates.length) {
+            warnings.push(`AI 槽位分类写入失败，已回退本地规则分类：${message}`);
+            const fallback = buildLocalClassification(candidates, chapters);
+            warnings.push(...fallback.warnings);
+            classification = fallback;
+            classificationSource = 'local';
+            aiGroupCount = 0;
+            try {
+              fieldCount = await applyOnce(fallback);
+            } catch (fallbackError) {
+              warnings.push(`模板字段生成失败：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`);
+            }
+          } else {
+            warnings.push(`模板字段生成失败：${message}`);
+          }
         }
       }
     }
@@ -700,6 +734,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       candidateCount: candidates.length,
       classificationSource,
       aiGroupCount,
+      ...(aiRepairRounds ? { aiRepairRounds } : {}),
       positionCount: classification.positions.length,
       removalCount: classification.removals.length,
       repeatCount: classification.repeats.length,

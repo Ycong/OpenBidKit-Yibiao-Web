@@ -25,6 +25,8 @@ const PING_TIMEOUT_MS = 15000;
 const TEMPLATE_PREVIEW_TIMEOUT_MS = 120000;
 const WHOLE_DOCUMENT_TIMEOUT_MS = 30 * 60 * 1000;
 const FILL_TOC_TIMEOUT_MS = 10 * 60 * 1000;
+const GEN_CHARTS_TIMEOUT_MS = 20 * 60 * 1000;
+const BLIND_CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 const TEMPLATE_PREVIEW_FILE = 'preview.docx';
 
 /** 解析 OpenXmlHelper 可执行文件路径：env 优先，其次容器/仓库/测试机常见位置。 */
@@ -115,6 +117,18 @@ export interface TemplateLayoutFile {
   blocks: Array<Record<string, unknown>>;
 }
 
+/** append-generated-chapters 写出的生成章节范围与字段定义。 */
+export interface GeneratedChaptersFile {
+  chapters?: Array<{ id: string; start_block: number; end_block: number }>;
+  fields?: Array<Record<string, unknown>>;
+}
+
+/** 暗标检查类 job（blind-check-inspect/fix/edit/dump）统一返回报告与原始结果。 */
+export interface BlindCheckJobResult {
+  report: Record<string, unknown>;
+  result: RunJobResult;
+}
+
 export interface OpenXmlHelperService {
   readonly executablePath: string;
   isAvailable(): boolean;
@@ -149,6 +163,26 @@ export interface OpenXmlHelperService {
     args: { input: string; startBlock: number; endBlock: number },
     options?: { signal?: AbortSignal },
   ): Promise<Buffer>;
+  /** 把生成的商务章节追加到提取底稿末尾（append-generated-chapters），返回章节块范围与字段定义。 */
+  appendGeneratedChapters(
+    workspaceDir: string,
+    request: Record<string, unknown>,
+    options?: { signal?: AbortSignal },
+  ): Promise<RunJobResult & { chapters: NonNullable<GeneratedChaptersFile['chapters']>; fields: NonNullable<GeneratedChaptersFile['fields']> }>;
+  /** 把受限 HTML 插入 Word 的指定块级内容控件（insert-body-html，原地改写 input 文件）。 */
+  insertBodyHtml(
+    workspaceDir: string,
+    request: { input: string; target_id: string; image_max_width_percent: number; html: string },
+    options?: { signal?: AbortSignal },
+  ): Promise<RunJobResult & { imageWarnings: unknown[] }>;
+  /** 暗标检查（blind-check-inspect），返回检查报告。 */
+  blindCheckInspect(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<BlindCheckJobResult>;
+  /** 暗标一键修复（blind-check-fix），返回修复报告（含修复后复查结果）。 */
+  blindCheckFix(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<BlindCheckJobResult>;
+  /** 暗标文字级复核修改（blind-check-edit），原地改写目标文档。 */
+  blindCheckEdit(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<BlindCheckJobResult>;
+  /** 导出标书结构化 dump，供暗标复核定位（blind-check-dump）。 */
+  blindCheckDump(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<BlindCheckJobResult>;
   close(): Promise<void>;
 }
 
@@ -537,6 +571,94 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
     }
   }
 
+  async function appendGeneratedChapters(
+    workspaceDir: string,
+    request: Record<string, unknown>,
+    genOptions: { signal?: AbortSignal } = {},
+  ): Promise<RunJobResult & { chapters: NonNullable<GeneratedChaptersFile['chapters']>; fields: NonNullable<GeneratedChaptersFile['fields']> }> {
+    assertAvailable();
+    let result: RunJobResult | null = null;
+    activeJobCount += 1;
+    try {
+      result = await runnersFor(workspaceDir).main.runJob({
+        action: 'append-generated-chapters',
+        request,
+        timeoutMs: GEN_CHARTS_TIMEOUT_MS,
+        signal: genOptions.signal,
+      });
+      const jobDir = String(result.jobDir || '');
+      const parsed = JSON.parse(fs.readFileSync(path.join(jobDir, 'generated-chapters.json'), 'utf8')) as GeneratedChaptersFile;
+      return { ...result, chapters: parsed.chapters || [], fields: parsed.fields || [] };
+    } finally {
+      if (result) await removeDirQuietly(String(result.jobDir || ''));
+      activeJobCount -= 1;
+    }
+  }
+
+  async function insertBodyHtml(
+    workspaceDir: string,
+    request: { input: string; target_id: string; image_max_width_percent: number; html: string },
+    insertOptions: { signal?: AbortSignal } = {},
+  ): Promise<RunJobResult & { imageWarnings: unknown[] }> {
+    assertAvailable();
+    let result: RunJobResult | null = null;
+    activeJobCount += 1;
+    try {
+      result = await runnersFor(workspaceDir).main.runJob({
+        action: 'insert-body-html',
+        request,
+        timeoutMs: TEMPLATE_PREVIEW_TIMEOUT_MS,
+        signal: insertOptions.signal,
+      });
+      return { ...result, imageWarnings: Array.isArray(result.imageWarnings) ? result.imageWarnings : [] };
+    } finally {
+      if (result) await removeDirQuietly(String(result.jobDir || ''));
+      activeJobCount -= 1;
+    }
+  }
+
+  async function runBlindCheckJob(
+    workspaceDir: string,
+    action: 'blind-check-inspect' | 'blind-check-fix' | 'blind-check-edit' | 'blind-check-dump',
+    outputName: string,
+    request: Record<string, unknown>,
+    checkOptions: { signal?: AbortSignal } = {},
+  ): Promise<BlindCheckJobResult> {
+    assertAvailable();
+    let result: RunJobResult | null = null;
+    activeJobCount += 1;
+    try {
+      result = await runnersFor(workspaceDir).main.runJob({
+        action,
+        request,
+        timeoutMs: BLIND_CHECK_TIMEOUT_MS,
+        signal: checkOptions.signal,
+      });
+      const jobDir = String(result.jobDir || '');
+      const report = JSON.parse(fs.readFileSync(path.join(jobDir, outputName), 'utf8')) as Record<string, unknown>;
+      return { report, result };
+    } finally {
+      if (result) await removeDirQuietly(String(result.jobDir || ''));
+      activeJobCount -= 1;
+    }
+  }
+
+  function blindCheckInspect(workspaceDir: string, request: Record<string, unknown>, options: { signal?: AbortSignal } = {}): Promise<BlindCheckJobResult> {
+    return runBlindCheckJob(workspaceDir, 'blind-check-inspect', 'blind-check-result.json', request, options);
+  }
+
+  function blindCheckFix(workspaceDir: string, request: Record<string, unknown>, options: { signal?: AbortSignal } = {}): Promise<BlindCheckJobResult> {
+    return runBlindCheckJob(workspaceDir, 'blind-check-fix', 'blind-check-fix-result.json', request, options);
+  }
+
+  function blindCheckEdit(workspaceDir: string, request: Record<string, unknown>, options: { signal?: AbortSignal } = {}): Promise<BlindCheckJobResult> {
+    return runBlindCheckJob(workspaceDir, 'blind-check-edit', 'blind-check-edit-result.json', request, options);
+  }
+
+  function blindCheckDump(workspaceDir: string, request: Record<string, unknown>, options: { signal?: AbortSignal } = {}): Promise<BlindCheckJobResult> {
+    return runBlindCheckJob(workspaceDir, 'blind-check-dump', 'blind-check-dump.json', request, options);
+  }
+
   function hasActiveJobs(workspaceDir?: string): boolean {
     if (workspaceDir) {
       const runners = runnersByWorkspace.get(path.resolve(workspaceDir));
@@ -565,6 +687,12 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
     createRestrictedHtmlDocx,
     fillTocPageNumbers,
     createTemplateChapterDocx,
+    appendGeneratedChapters,
+    insertBodyHtml,
+    blindCheckInspect,
+    blindCheckFix,
+    blindCheckEdit,
+    blindCheckDump,
     close,
   };
 }

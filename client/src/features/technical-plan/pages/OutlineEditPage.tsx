@@ -591,6 +591,8 @@ function OutlineEditPage({
       const removalCount = result?.meta?.removalCount || 0;
       const repeatCount = result?.meta?.repeatCount || 0;
       const tableExpansionCount = result?.meta?.tableExpansionCount || 0;
+      const repairRounds = result?.meta?.aiRepairRounds || 0;
+      if (repairRounds) extras.push(`AI 校验修复 ${repairRounds} 轮`);
       if (positionCount) extras.push(`补充槽位 ${positionCount}`);
       if (removalCount) extras.push(`清理格式文字 ${removalCount}`);
       if (repeatCount) extras.push(`重复条目 ${repeatCount}`);

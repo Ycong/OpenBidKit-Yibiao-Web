@@ -915,3 +915,57 @@ export async function classifyBidTemplate(input: ClassifyBidTemplateInput): Prom
     aiGroups,
   };
 }
+
+export interface RepairBidTemplateClassificationInput {
+  templateText: string;
+  candidates: BidTemplateCandidate[];
+  chapters: BidTemplateChapterMeta[];
+  /** 上一轮合并后的完整分类（已被 apply-template-fields 拒绝）。 */
+  previous: BidTemplateClassification;
+  /** C# apply-template-fields 返回的校验错误，原样回传 AI 作为修复依据。 */
+  error: string;
+  context?: BidTemplatePromptContext;
+  requestJson: (request: Record<string, unknown>) => Promise<unknown>;
+  /** 第几轮修复（1 起）。 */
+  round: number;
+  logTitle?: string;
+}
+
+/**
+ * AI 分类多轮修复：把 Open XML 助手的校验错误与上一轮完整分类回传 AI，要求重新输出整份分类 JSON。
+ * 返回规范化后的分类；调用方负责再次 apply-template-fields，失败可继续下一轮或回退本地分类。
+ */
+export async function repairBidTemplateClassification(
+  input: RepairBidTemplateClassificationInput,
+): Promise<{ classification: BidTemplateClassification; warnings: string[] }> {
+  const baseMessages = buildBidTemplateClassificationMessages({
+    templateText: input.templateText,
+    candidates: input.candidates,
+    chapters: input.chapters,
+    context: input.context,
+  });
+  const repairInstruction = [
+    '上一次输出的槽位分类被 Open XML 助手校验拒绝，请修正后重新输出完整的槽位分类 JSON。',
+    `校验错误：${String(input.error || '').trim() || '未知校验错误'}`,
+    '',
+    '上一次分类结果（JSON）：',
+    '```json',
+    JSON.stringify(input.previous, null, 2),
+    '```',
+    '',
+    '修正要求：',
+    '1. 必须重新输出完整对象：fields、ignored_candidate_ids、positions、removals、headings、repeats、table_expansions；',
+    '2. 每个扫描候选必须且只能归入 fields 或 ignored_candidate_ids，不得遗漏或重复；',
+    '3. fill_by="rule" 只能用于 rule_page 章节的表格单元格或表格位置；table-slot 候选只能是 rule；',
+    '4. positions 的 id 不得与候选 id 冲突，且必须被某个字段引用；',
+    '5. 同名字段的 subject/fill_by/instruction 必须一致且类型一致；parts 仅用于附件位置且至少两项不重名；',
+    '6. 只输出 JSON 对象，不要 Markdown 围栏、解释或前后缀。',
+  ].join('\n');
+  const raw = await input.requestJson({
+    messages: [...baseMessages, { role: 'user', content: repairInstruction }],
+    temperature: 0.1,
+    logTitle: `${input.logTitle || '商务模板字段分类'}-修复第${input.round}轮`,
+  });
+  const normalized = normalizeTemplateClassification(parseJsonObject(raw), input.candidates, input.chapters);
+  return { classification: normalized.classification, warnings: normalized.warnings };
+}
