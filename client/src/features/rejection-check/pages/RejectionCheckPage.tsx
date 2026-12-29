@@ -1,8 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Switch from '@radix-ui/react-switch';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FloatingToolbar, isLibreOfficeRequiredMessage, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { FloatingToolbar, isLibreOfficeRequiredMessage, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
+import { hasExportableRejectionResults } from '../exportState';
 import type {
   LogicCheckFinding,
   LogicCheckResultState,
@@ -571,6 +572,7 @@ function RejectionCheckPage() {
   const [checkOptions, setCheckOptions] = useState<RejectionCheckOptions>(defaultCheckOptions);
   const [draftCheckOptions, setDraftCheckOptions] = useState<RejectionCheckOptions>(defaultCheckOptions);
   const [checkConfigDialogOpen, setCheckConfigDialogOpen] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [busy, setBusy] = useState<'technical-plan' | 'tender-upload' | 'bid-upload' | null>(null);
   const hydratedRef = useRef(false);
   const autoStartedSignatureRef = useRef('');
@@ -644,6 +646,16 @@ function RejectionCheckPage() {
   const logicCheckRunning = logicCheckResult.status === 'running';
   const backgroundCheckRunning = checkTask?.status === 'running';
   const checkRunning = rejectionCheckRunning || typoCheckRunning || logicCheckRunning || backgroundCheckRunning;
+  const hasExportableCurrentResult = useMemo(
+    () => hasExportableRejectionResults({
+      rejectionCheckResult,
+      typoCheckResult,
+      logicCheckResult,
+      rejectionInputSignature: currentRejectionCheckInputSignature,
+      bidSignature,
+    }),
+    [bidSignature, currentRejectionCheckInputSignature, logicCheckResult, rejectionCheckResult, typoCheckResult],
+  );
   const customCheckItemsDisabled = extractionRunning || checkRunning;
   const hasStaleRejectionCheckResult = Boolean(
     currentRejectionCheckInputSignature
@@ -964,6 +976,34 @@ function RejectionCheckPage() {
         showToast(error instanceof Error ? error.message : '清空废标项检查缓存失败', 'error');
       });
   }
+
+  const exportCheckResultsExcel = async () => {
+    const exporter = window.yibiao?.rejectionCheck?.exportExcel;
+    if (typeof exporter !== 'function') {
+      showToast('废标检查结果导出接口尚未加载，请重启应用后重试', 'error');
+      return;
+    }
+    setExportingExcel(true);
+    try {
+      const { blob, fileName } = await exporter({
+        rejectionInputSignature: currentRejectionCheckInputSignature,
+        bidSignature,
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      showToast('废标检查结果已开始下载', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '废标检查结果导出失败', 'error');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
 
   function openCheckConfigDialog() {
     setDraftCheckOptions(checkOptions);
@@ -1549,6 +1589,22 @@ function RejectionCheckPage() {
   }
 
   const toolbarGroups: FloatingToolbarGroup[] = [
+    ...(step === 'results' ? [{
+      id: 'rejection-check-export',
+      actions: [{
+        id: 'export-excel',
+        label: exportingExcel ? '导出中...' : '导出 Excel',
+        icon: <ToolbarDocumentIcon />,
+        variant: 'success' as const,
+        disabled: checkRunning || exportingExcel || !hasExportableCurrentResult,
+        tooltip: checkRunning
+          ? '请等待当前检查结束后再导出'
+          : !hasExportableCurrentResult
+            ? '没有当前检查输入对应的可导出结果'
+            : '导出当前废标项、错别字和逻辑问题',
+        onClick: () => { void exportCheckResultsExcel(); },
+      }],
+    }] : []),
     {
       id: 'rejection-check-reset',
       actions: [

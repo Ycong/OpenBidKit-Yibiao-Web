@@ -7,6 +7,7 @@
 // startRejectionItemsExtraction/startRejectionCheck（LLM 检查流水线）不在本命名空间——
 // 前两者 P4 文件上传，后两者 P6 任务引擎，bridge 侧不定义（可选链 no-op）。
 import { http } from './http';
+import { downloadXlsx } from './download';
 
 // workspace state 形状复杂且渲染器已从 features/rejection-check/types.ts 持权威类型，此处用宽松返回。
 export type RejectionCheckWorkspaceState = Record<string, unknown>;
@@ -29,6 +30,8 @@ export interface RejectionCheckRemoveDocumentPayload {
 }
 
 export type RejectionCheckUiStatePayload = Record<string, unknown>;
+
+const EXPORT_TIMEOUT = 120000;
 
 export const rejectionCheckApi = {
   loadState(): Promise<RejectionCheckWorkspaceState> {
@@ -55,5 +58,12 @@ export const rejectionCheckApi = {
   },
   importTenderFromTechnicalPlan(): Promise<RejectionCheckImportResult> {
     return http.post<RejectionCheckImportResult>('/rejection-check/import-tender-from-technical-plan').then((r) => r.data);
+  },
+  // 导出当前废标/错别字/逻辑检查结果 Excel：两类签名分别校验对应结果。
+  async exportExcel(payload: { rejectionInputSignature: string; bidSignature: string }): Promise<{ blob: Blob; fileName: string }> {
+    return downloadXlsx(
+      http.get<Blob>('/rejection-check/export-excel', { params: payload, responseType: 'blob', timeout: EXPORT_TIMEOUT }),
+      '废标检查结果.xlsx',
+    );
   },
 };

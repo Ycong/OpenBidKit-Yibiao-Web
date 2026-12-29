@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fast
 import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
 import { createRejectionCheckStore } from '../rejection-check/store';
+import { createRejectionExcelExport } from '../check-result-export/service';
 import { collectParsedImports } from '../document/multipart';
 
 export async function rejectionCheckRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
@@ -31,6 +32,34 @@ export async function rejectionCheckRoutes(app: FastifyInstance, _opts: FastifyP
 
   // POST /rejection-check/clear → {success,message,state}
   app.post('/rejection-check/clear', async (req) => store.clearRejectionCheck(getProjectId(req)));
+
+  // GET /rejection-check/export-excel?rejectionInputSignature=<...>&bidSignature=<...> → 当前检查结果 xlsx 附件
+  // 移植桌面 rejection-check:export-excel：废标项结果按 rejectionInputSignature 校验，
+  // 错别字/逻辑结果按 bidSignature 校验；无当前可导出结果时返回 422 JSON {success:false,message}。
+  app.get('/rejection-check/export-excel', async (req, reply) => {
+    try {
+      const query = (req.query ?? {}) as { rejectionInputSignature?: string; bidSignature?: string };
+      const state = await store.loadRejectionCheck(getProjectId(req));
+      const result = createRejectionExcelExport(state, {
+        rejectionInputSignature: query.rejectionInputSignature,
+        bidSignature: query.bidSignature,
+      });
+      if (!result.success || !result.buffer || !result.fileName) {
+        return reply.code(422).send({ success: false, message: result.message });
+      }
+      return reply
+        .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`)
+        .header('Content-Length', String(result.buffer.length))
+        .header('Cache-Control', 'no-store')
+        .send(result.buffer);
+    } catch (error) {
+      return reply.code(500).send({
+        success: false,
+        message: error instanceof Error ? error.message : '废标检查结果导出失败',
+      });
+    }
+  });
 
   // 文件导入（multipart）：bridge 侧 pickFiles(role) → FormData 上传，role 从 query 取（tender/bid）。
   // tender：多文件合并；bid：按 fileName+contentHash 去重追加。返回 {success,message,state}。

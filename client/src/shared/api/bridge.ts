@@ -139,6 +139,7 @@ interface WebBridge {
     saveUiState: (payload: DuplicateCheckUiStatePayload) => Promise<DuplicateCheckWorkspaceState>;
     updateState: (partial: Record<string, unknown>) => Promise<DuplicateCheckWorkspaceState>;
     clear: () => Promise<DuplicateCheckClearResult>;
+    exportExcel: (request: { signature: string }) => Promise<{ blob: Blob; fileName: string }>;
   };
   rejectionCheck: {
     loadState: () => Promise<RejectionCheckWorkspaceState>;
@@ -148,6 +149,7 @@ interface WebBridge {
     saveUiState: (payload: Record<string, unknown>) => Promise<RejectionCheckWorkspaceState>;
     updateState: (partial: Record<string, unknown>) => Promise<RejectionCheckWorkspaceState>;
     clear: () => Promise<RejectionCheckClearResult>;
+    exportExcel: (request: { rejectionInputSignature: string; bidSignature: string }) => Promise<{ blob: Blob; fileName: string }>;
   };
   file: {
     selectDuplicateCheckFiles: (options?: { multiple?: boolean }) => Promise<FileSelectionResult>;
@@ -414,6 +416,7 @@ export function installWebBridge(): void {
       saveUiState: (payload) => duplicateCheckApi.saveUiState(payload),
       updateState: (partial) => duplicateCheckApi.updateState(partial),
       clear: () => duplicateCheckApi.clear(),
+      exportExcel: (request) => duplicateCheckApi.exportExcel(request.signature),
     },
 
     // rejectionCheck 命名空间：废标项检查工作区状态读写（PG-backed，按用户隔离）。
@@ -435,6 +438,7 @@ export function installWebBridge(): void {
       saveUiState: (payload) => rejectionCheckApi.saveUiState(payload),
       updateState: (partial) => rejectionCheckApi.updateState(partial),
       clear: () => rejectionCheckApi.clear(),
+      exportExcel: (request) => rejectionCheckApi.exportExcel(request),
     },
   };
 }

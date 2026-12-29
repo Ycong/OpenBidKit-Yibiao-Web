@@ -6,6 +6,7 @@
 // （见 bridge.ts 的 file.selectDuplicateCheckFiles），底层调本模块 selectFiles；
 // tasks.startDuplicateAnalysis（查重流水线）属 P6 任务引擎，bridge 侧不定义（可选链 no-op）。
 import { http } from './http';
+import { downloadXlsx } from './download';
 
 // workspace state 形状复杂且渲染器已从 shared/types/bid.ts 持权威类型，此处用宽松返回。
 export type DuplicateCheckWorkspaceState = Record<string, unknown>;
@@ -45,6 +46,8 @@ export interface FileSelectionResult {
   files?: LocalFileSelection[];
 }
 
+const EXPORT_TIMEOUT = 120000;
+
 export const duplicateCheckApi = {
   loadState(): Promise<DuplicateCheckWorkspaceState> {
     return http.get<DuplicateCheckWorkspaceState>('/duplicate-check/state').then((r) => r.data);
@@ -65,5 +68,12 @@ export const duplicateCheckApi = {
     const fd = new FormData();
     files.forEach((f) => fd.append('files', f, f.name));
     return http.post<FileSelectionResult>('/duplicate-check/select-files', fd).then((r) => r.data);
+  },
+  // 导出当前查重结果 Excel：signature 为当前文件集合签名（与服务端分析签名一致才导出）。
+  async exportExcel(signature: string): Promise<{ blob: Blob; fileName: string }> {
+    return downloadXlsx(
+      http.get<Blob>('/duplicate-check/export-excel', { params: { signature }, responseType: 'blob', timeout: EXPORT_TIMEOUT }),
+      '标书查重结果.xlsx',
+    );
   },
 };

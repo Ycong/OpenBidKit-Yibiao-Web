@@ -11,6 +11,7 @@ import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fast
 import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
 import { createDuplicateCheckStore } from '../duplicate-check/store';
+import { createDuplicateExcelExport } from '../check-result-export/service';
 import { createWorkspacePaths } from '../document/paths';
 import { collectRawUploads } from '../document/multipart';
 
@@ -54,6 +55,31 @@ export async function duplicateCheckRoutes(app: FastifyInstance, _opts: FastifyP
 
   // POST /duplicate-check/clear → {success,message,state}
   app.post('/duplicate-check/clear', async (req) => store.clearDuplicateCheck(getProjectId(req)));
+
+  // GET /duplicate-check/export-excel?signature=<当前文件集合签名> → 当前查重结果 xlsx 附件
+  // 移植桌面 duplicate-check:export-excel：只导出与 signature 一致的分析结果；
+  // 无当前可导出结果时返回 422 JSON {success:false,message}。
+  app.get('/duplicate-check/export-excel', async (req, reply) => {
+    try {
+      const query = (req.query ?? {}) as { signature?: string };
+      const state = await store.loadDuplicateCheck(getProjectId(req));
+      const result = createDuplicateExcelExport(state, { signature: query.signature });
+      if (!result.success || !result.buffer || !result.fileName) {
+        return reply.code(422).send({ success: false, message: result.message });
+      }
+      return reply
+        .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`)
+        .header('Content-Length', String(result.buffer.length))
+        .header('Cache-Control', 'no-store')
+        .send(result.buffer);
+    } catch (error) {
+      return reply.code(500).send({
+        success: false,
+        message: error instanceof Error ? error.message : '标书查重结果导出失败',
+      });
+    }
+  });
 
   // POST /duplicate-check/select-files (multipart) → {success,message,files}
   // 选文件 → 服务端按内容 sha1 命名落盘到 duplicate-check/sources/，返回桌面 LocalFileSelection 形状。

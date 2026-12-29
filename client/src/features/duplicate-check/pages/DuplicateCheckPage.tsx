@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FloatingToolbar, isLibreOfficeRequiredMessage, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { FloatingToolbar, isLibreOfficeRequiredMessage, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
 import type { DuplicateAnalysisStatus, DuplicateAnalysisTabId, DuplicateCheckStep, DuplicateCheckTaskState, DuplicateCheckWorkspaceState, DuplicateContentAnalysisState, DuplicateImageAnalysisState, DuplicateMetadataAnalysisState, DuplicateOutlineAnalysisState, LocalFileSelection } from '../../../shared/types';
+import { hasExportableDuplicateResults } from '../exportState';
 
 const guideItems = [
   '同设备、同用户、同一个 WPS 账号、时间相近等问题，一秒锁定。',
@@ -606,6 +607,7 @@ function DuplicateCheckPage() {
   const [imageAnalysis, setImageAnalysis] = useState<DuplicateImageAnalysisState | undefined>();
   const [analysisTask, setAnalysisTask] = useState<DuplicateCheckTaskState | undefined>();
   const [startingAnalysis, setStartingAnalysis] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [busy, setBusy] = useState<'tender' | 'bid' | null>(null);
   const startedMetadataSignatureRef = useRef<string | null>(null);
   const currentAnalysisSignatureRef = useRef('');
@@ -710,6 +712,16 @@ function DuplicateCheckPage() {
     const files: LocalFileSelection[] = [...tenderFiles, ...bidFiles];
     return createDuplicateCheckSignature(files);
   }, [bidFiles, tenderFiles]);
+  const hasExportableCurrentResult = useMemo(
+    () => hasExportableDuplicateResults({
+      metadataAnalysis,
+      outlineAnalysis,
+      contentAnalysis,
+      imageAnalysis,
+      signature: currentAnalysisSignature,
+    }),
+    [contentAnalysis, currentAnalysisSignature, imageAnalysis, metadataAnalysis, outlineAnalysis],
+  );
 
   useEffect(() => {
     currentAnalysisSignatureRef.current = currentAnalysisSignature;
@@ -859,6 +871,31 @@ function DuplicateCheckPage() {
       });
   };
 
+  const exportDuplicateResultsExcel = async () => {
+    const exporter = window.yibiao?.duplicateCheck?.exportExcel;
+    if (typeof exporter !== 'function') {
+      showToast('标书查重结果导出接口尚未加载，请重启应用后重试', 'error');
+      return;
+    }
+    setExportingExcel(true);
+    try {
+      const { blob, fileName } = await exporter({ signature: currentAnalysisSignature });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      showToast('标书查重结果已开始下载', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '标书查重结果导出失败', 'error');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   const switchStep = (nextStep: DuplicateCheckStep) => {
     setStep(nextStep);
   };
@@ -870,6 +907,22 @@ function DuplicateCheckPage() {
   };
 
   const toolbarGroups: FloatingToolbarGroup[] = [
+    ...(step === 'analysis' ? [{
+      id: 'duplicate-check-export',
+      actions: [{
+        id: 'export-excel',
+        label: exportingExcel ? '导出中...' : '导出 Excel',
+        icon: <ToolbarDocumentIcon />,
+        variant: 'success' as const,
+        disabled: isAnalysisRunning || exportingExcel || !hasExportableCurrentResult,
+        tooltip: isAnalysisRunning
+          ? '请等待当前查重任务结束后再导出'
+          : !hasExportableCurrentResult
+            ? '没有当前文件集合对应的可导出结果'
+            : '导出当前元数据、目录、正文和图片查重结果',
+        onClick: () => { void exportDuplicateResultsExcel(); },
+      }],
+    }] : []),
     {
       id: 'duplicate-check-reset',
       actions: [
