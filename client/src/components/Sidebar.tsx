@@ -8,6 +8,7 @@ import { useAuth } from '../shared/api/auth';
 import { deleteProject, type Project } from '../shared/api/projects';
 import { useToast } from '../shared/ui';
 import BlockCreateProjectDialog from './BlockCreateProjectDialog';
+import { useRemoteContentUnread } from '../shared/api/useRemoteContentUnread';
 
 interface SidebarProps {
   activeSection: SectionId;
@@ -51,6 +52,11 @@ const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>>
   'docs-usage': DocumentIcon,
   'docs-config': DocumentIcon,
   faq: ChatBubbleIcon,
+  'service-center': ChatBubbleIcon,
+  notices: ChatBubbleIcon,
+  changelogs: DocumentIcon,
+  'featured-resources': ArchiveIcon,
+  'plugin-guide': FlaskIcon,
   'user-management': UserIcon,
   'prompt-management': PromptIcon,
 };
@@ -59,6 +65,7 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
   const [collapsed, setCollapsed] = useState(false);
   const { showToast } = useToast();
   const { user } = useAuth();
+  const { noticeUnread, changelogUnread } = useRemoteContentUnread();
   const menuItems = getAppMenuItems(developerMode, user?.role, user?.modules);
   const activeParent = getParentMenuItemBySection(activeSection, developerMode);
 
@@ -99,6 +106,7 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
         {menuItems.map((item) => {
           const Icon = navigationIcons[item.id];
           const isActive = item.id === activeSection || activeParent?.id === item.id;
+          const hasUnread = item.id === 'service-center' && (noticeUnread || changelogUnread);
           const button = (
             <button
               key={item.id}
@@ -115,6 +123,7 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
                 <strong>{item.label}</strong>
                 <small>{item.description}</small>
               </span>
+              {hasUnread ? <span className="nav-unread-dot" aria-label="有未读公告或更新日志" /> : null}
             </button>
           );
 
