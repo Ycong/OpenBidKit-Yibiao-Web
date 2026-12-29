@@ -1840,9 +1840,28 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       .filter(Boolean);
   }
 
+  /** 招标原件来源清单（含是否保留 Word 原件、PDF 文字层与转 Word 失败原因），供商务模板状态展示。 */
+  async function listTenderSourceFiles(projectId: number): Promise<Array<{
+    id: string;
+    fileName: string;
+    sourceDocxPath?: string;
+    sourceDocxError?: string;
+    pdfHasTextLayer?: boolean;
+  }>> {
+    const meta = await ensureMetaRow(projectId);
+    return loadTenderSourceFiles(meta).map((file) => ({
+      id: String(file.id || ''),
+      fileName: String(file.fileName || '招标文件'),
+      ...(file.sourceDocxPath ? { sourceDocxPath: String(file.sourceDocxPath) } : {}),
+      ...(file.sourceDocxError ? { sourceDocxError: String(file.sourceDocxError) } : {}),
+      ...(typeof file.pdfHasTextLayer === 'boolean' ? { pdfHasTextLayer: file.pdfHasTextLayer } : {}),
+    })).filter((file) => file.id);
+  }
+
   return {
     loadTechnicalPlan,
     listTenderSourceDocxRelativePaths,
+    listTenderSourceFiles,
     updateTechnicalPlan,
     updateStep,
     setWorkflowKind,

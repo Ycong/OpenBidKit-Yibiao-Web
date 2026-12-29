@@ -6,11 +6,14 @@
 // repeats / table_expansions）；填写取值由后续「填写商务模板字段」对话框完成，不在本阶段输出 fill。
 
 import type { BidTemplateCandidate, BidTemplateChapterMeta } from './bidTemplateClassification';
+import { buildBidTemplateSpecialGuides } from './bidTemplateGuides';
 
 export interface BidTemplatePromptContext {
   projectOverview?: string;
   responseFileRequirements?: string;
   globalFacts?: string;
+  /** 资信库事实（公司基本信息/资质/员工/业绩），用于字段命名与证据来源判断。 */
+  credentialFacts?: string;
   outline?: Array<{ id: string; title: string; contentMode?: string }>;
 }
 
@@ -80,6 +83,8 @@ function summarizeContext(context: BidTemplatePromptContext | undefined): string
   if (requirements) sections.push(`【响应文件要求】\n${requirements.slice(0, 3500)}`);
   const facts = String(context.globalFacts || '').trim();
   if (facts) sections.push(`【全局事实】\n${facts.slice(0, 2500)}`);
+  const credentialFacts = String(context.credentialFacts || '').trim();
+  if (credentialFacts) sections.push(`【企业资信库事实（字段命名与附件证据只能引用这些真实记录）】\n${credentialFacts.slice(0, 3500)}`);
   const outline = Array.isArray(context.outline) ? context.outline.filter((item) => item && item.title) : [];
   if (outline.length) {
     sections.push(`【投标目录】\n${outline.slice(0, 120).map((item) => `${item.id} ${item.title}${item.contentMode ? `（${item.contentMode}）` : ''}`).join('\n')}`);
@@ -124,9 +129,13 @@ export function buildBidTemplateClassificationMessages(
     title: chapter.title,
     auto_fill: chapter.auto_fill !== false,
     ...(chapter.rule_page ? { rule_page: true } : {}),
+    ...(chapter.content_mode ? { content_mode: chapter.content_mode } : {}),
+    ...(chapter.rule_basis ? { rule_basis: chapter.rule_basis } : {}),
+    ...(chapter.source ? { source: chapter.source } : {}),
   }));
   const contextText = summarizeContext(context);
   const groupNote = groupCount && groupCount > 1 ? `（第 ${groupIndex || 1}/${groupCount} 组章节）` : '';
+  const specialGuides = buildBidTemplateSpecialGuides(chapters);
   const user = [
     `请通读下面的投标文件商务章节模版正文${groupNote}与初始候选，一次性完成「语义挖槽与格式说明清理」，输出槽位分类 JSON。`,
     '本阶段只做槽位分类（不输出填写取值）；所有输入材料已直接附在下方，无需调用工具或读取文件。',
@@ -150,6 +159,7 @@ export function buildBidTemplateClassificationMessages(
     '',
     guide,
     '',
+    ...(specialGuides ? [specialGuides, ''] : []),
     '## 输出 JSON 结构（只输出一个 JSON 对象，禁止 Markdown 代码块、注释与额外文字；禁止未声明属性与空字符串 ""）',
     '```json',
     JSON.stringify({

@@ -19,7 +19,8 @@ import {
 } from '../document/paths';
 import { createAssetLibraryStore } from '../asset-library/store';
 import { createPersonnelStore } from '../personnel/store';
-import { CREDENTIAL_IMAGE_FIELD_LABELS } from '../credential-library/store';
+import { CREDENTIAL_IMAGE_FIELD_LABELS, loadCredentialSnapshot } from '../credential-library/store';
+import { buildCredentialFacts, formatCredentialFactsForPrompt, hasCredentialFacts } from '../credential-library/facts';
 import { createTechnicalPlanStore } from './store';
 import {
   collectOutlineLeaves,
@@ -54,6 +55,25 @@ import {
   collectRuleTableSpecs,
   generateRuleTablesWithRepair,
 } from './bidTemplateRuleTables';
+import { isBidTemplateAutoFillMode } from './bidTemplateGuides';
+import {
+  BID_TEMPLATE_ATTACHMENT_MAX_FILES,
+  BID_TEMPLATE_ATTACHMENT_EXTS,
+  formatBidTemplateValidationErrors,
+  normalizeBidTemplateFieldValues,
+  reconcileEvidenceBindings,
+  validateBidTemplateAttachmentImage,
+  type BidTemplateEvidenceBinding,
+} from './bidTemplateValidation';
+
+export type { BidTemplateEvidenceBinding } from './bidTemplateValidation';
+export {
+  BID_TEMPLATE_ATTACHMENT_MAX_BYTES,
+  BID_TEMPLATE_ATTACHMENT_MAX_DIMENSION,
+  BID_TEMPLATE_ATTACHMENT_MAX_FILES,
+  validateBidTemplateAttachmentImage,
+  readImageDimensions,
+} from './bidTemplateValidation';
 
 export {
   buildTemplateFieldSelections,
@@ -90,7 +110,9 @@ export const BID_TEMPLATE_PREVIEW_NAME = 'template-preview.txt';
 export const BID_TEMPLATE_CLASSIFICATION_NAME = 'classification.json';
 export const BID_TEMPLATE_RULE_TABLES_NAME = 'rule-tables.json';
 export const BID_TEMPLATE_ATTACHMENTS_DIR_NAME = 'attachments';
-const ATTACHMENT_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
+/** 字段与资信库图片的绑定关系（证据溯源；与此前人工上传的附件互不影响）。 */
+export const BID_TEMPLATE_EVIDENCE_NAME = 'evidence.json';
+const ATTACHMENT_IMAGE_EXTS = BID_TEMPLATE_ATTACHMENT_EXTS;
 const ATTACHMENT_IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -124,6 +146,15 @@ export interface BidTemplateAssetImage {
   fileUrl: string;
 }
 
+/** 当前项目可用的招标原件（供界面展示原件份数与抽取状态）。 */
+export interface BidTemplateTenderSource {
+  id: string;
+  fileName: string;
+  sourceDocxPath?: string;
+  sourceDocxError?: string;
+  pdfHasTextLayer?: boolean;
+}
+
 /** 规则表回填：清单表给出 field_ids，表格位置给出 slot；规则/数值形状遵循 RuleTableWriter 契约。 */
 export interface BidTemplateRuleTableFill {
   field_ids?: string[];
@@ -155,6 +186,7 @@ export interface BidTemplateOutlineLeaf {
   title: string;
   description?: string;
   contentMode?: string;
+  ruleBasis?: string;
 }
 
 // extract-chapters 请求字段：StartBlock/EndBlock/Source/SourceTitle 走默认 camelCase，
@@ -167,6 +199,9 @@ export interface LocatedBidTemplateChapter {
   endBlock: number;
   auto_fill: boolean;
   rule_page?: boolean;
+  /** 仅用于 Web 侧合并元数据，不发送给 C# extract-chapters。 */
+  content_mode?: string;
+  rule_basis?: string;
 }
 
 export interface BidTemplateMeta {
@@ -281,10 +316,11 @@ interface BlockCandidate {
   score: number;
 }
 
-function findBestBlock(leaf: BidTemplateOutlineLeaf, sources: ListBlocksSource[]): BlockCandidate | null {
-  let best: BlockCandidate | null = null;
+function findBestBlocks(leaf: BidTemplateOutlineLeaf, sources: ListBlocksSource[]): BlockCandidate[] {
+  const candidates: BlockCandidate[] = [];
   for (let sourceIndex = 0; sourceIndex < sources.length; sourceIndex += 1) {
     const blocks = sources[sourceIndex]?.blocks || [];
+    let sourceBest: BlockCandidate | null = null;
     for (let position = 0; position < blocks.length; position += 1) {
       const block = blocks[position];
       if (block.empty || block.kind !== 'paragraph') continue;
@@ -294,10 +330,12 @@ function findBestBlock(leaf: BidTemplateOutlineLeaf, sources: ListBlocksSource[]
       if (!score && leaf.description) score = Math.min(titleScore(leaf.description, text), 40);
       if (score < MIN_TITLE_SCORE) continue;
       if (block.heading) score += 8;
-      if (score > (best?.score || 0)) best = { sourceIndex, blockIndex: position, score };
+      if (score > (sourceBest?.score || 0)) sourceBest = { sourceIndex, blockIndex: position, score };
     }
+    if (sourceBest) candidates.push(sourceBest);
   }
-  return best;
+  // 分数相同时按原件上传顺序取较早的一份，保证多原件定位结果确定。
+  return candidates.sort((a, b) => b.score - a.score || a.sourceIndex - b.sourceIndex);
 }
 
 function isHeadingBefore(blocks: ListBlocksSource['blocks'], index: number, startLevel: number): boolean {
@@ -323,10 +361,17 @@ export function locateChaptersInBlocks(
   const hits: Array<{ leaf: BidTemplateOutlineLeaf; hit: BlockCandidate }> = [];
   const usedStarts = new Map<string, string>();
   for (const leaf of leaves) {
-    const hit = findBestBlock(leaf, sources);
+    const matches = findBestBlocks(leaf, sources);
+    const hit = matches[0] || null;
     if (!hit) {
       warnings.push(`未在招标原件中定位到章节《${leaf.title}》`);
       continue;
+    }
+    const alternatives = matches.slice(1);
+    if (alternatives.length) {
+      const chosen = sources[hit.sourceIndex].path;
+      const others = alternatives.map((item) => sources[item.sourceIndex].path);
+      warnings.push(`章节《${leaf.title}》在多份招标原件中均命中，已选用《${path.basename(chosen)}》（其余：${others.map((item) => path.basename(item)).join('、')}）`);
     }
     const sourcePath = sources[hit.sourceIndex].path;
     const key = `${sourcePath}#${hit.blockIndex}`;
@@ -370,8 +415,12 @@ export function locateChaptersInBlocks(
       source: source.path,
       startBlock: hit.blockIndex,
       endBlock,
-      auto_fill: contentMode === 'template-fill',
+      // 对齐桌面 isAutoFillTemplateMode：通用模板、投标函、政策声明、产品配置、节能清单、规则页码均自动填写；
+      // 人工填写与报价/开标类由商务表格/人工流程处理。
+      auto_fill: isBidTemplateAutoFillMode(contentMode),
       ...(contentMode === 'rule-page' ? { rule_page: true } : {}),
+      ...(contentMode ? { content_mode: contentMode } : {}),
+      ...(leaf.ruleBasis ? { rule_basis: leaf.ruleBasis } : {}),
     });
   }
   return { chapters, warnings };
@@ -391,6 +440,7 @@ export function collectTemplateOutlineLeaves(outline: unknown): BidTemplateOutli
       title: String(item.title || ''),
       description: String(item.description || ''),
       contentMode: String(item.contentMode ?? item.content_mode ?? ''),
+      ruleBasis: String(item.ruleBasis ?? item.rule_basis ?? ''),
     }))
     .filter((leaf) => leaf.id && leaf.title);
 }
@@ -503,7 +553,7 @@ export interface ExtractBidTemplateResult {
 }
 
 /** 从技术方案状态提取 AI 分类所需的项目背景（概述、响应文件要求、全局事实、目录）。 */
-function buildPromptContext(plan: unknown, outline: unknown[]): BidTemplatePromptContext {
+function buildPromptContext(plan: unknown, outline: unknown[], credentialFacts?: string): BidTemplatePromptContext {
   const state = (plan || {}) as Record<string, unknown>;
   const tasks = (state.bidAnalysisTasks || {}) as Record<string, unknown>;
   const responseRequirements = tasks.responseFileRequirements as unknown;
@@ -527,6 +577,7 @@ function buildPromptContext(plan: unknown, outline: unknown[]): BidTemplatePromp
     projectOverview: String(state.projectOverview || ''),
     responseFileRequirements: responseText,
     globalFacts: globalFactsText,
+    ...(credentialFacts ? { credentialFacts } : {}),
     outline: collectTemplateOutlineLeaves(outline).map((leaf) => ({
       id: leaf.id,
       title: leaf.title,
@@ -559,7 +610,32 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       attachmentsDir: path.join(dir, BID_TEMPLATE_ATTACHMENTS_DIR_NAME),
       attachmentsRelativeDir: bidTemplateRelativePath(BID_TEMPLATE_ATTACHMENTS_DIR_NAME),
       ruleTablesAbs: path.join(dir, BID_TEMPLATE_RULE_TABLES_NAME),
+      evidenceAbs: path.join(dir, BID_TEMPLATE_EVIDENCE_NAME),
     };
+  }
+
+  /** 资信库事实文本（供分类/规则表提示词引用真实企业、人员、资质、业绩；读取失败时静默留空）。 */
+  async function readCredentialFactText(): Promise<string> {
+    try {
+      const snapshot = await loadCredentialSnapshot(deps.prisma);
+      const facts = buildCredentialFacts(snapshot);
+      return hasCredentialFacts(facts) ? formatCredentialFactsForPrompt(facts) : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function readEvidenceBindings(files: ReturnType<typeof pathsFor>): BidTemplateEvidenceBinding[] {
+    const stored = readJsonFile<{ bindings?: BidTemplateEvidenceBinding[] } | BidTemplateEvidenceBinding[] | null>(files.evidenceAbs, null);
+    const list = Array.isArray(stored) ? stored : Array.isArray(stored?.bindings) ? stored!.bindings! : [];
+    return list.filter((binding) => binding && typeof binding === 'object' && binding.fieldId && binding.path);
+  }
+
+  async function writeEvidenceBindings(files: ReturnType<typeof pathsFor>, bindings: BidTemplateEvidenceBinding[]): Promise<void> {
+    await fs.writeFile(files.evidenceAbs, JSON.stringify({
+      bindings,
+      savedAt: new Date().toISOString(),
+    }, null, 2), 'utf8');
   }
 
   /** 抽取商务模板：定位章节 → extract-chapters → scan-template-fields → AI/本地槽位分类 → apply-template-fields。 */
@@ -585,28 +661,54 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       throw new Error(`未能在大纲与招标原件之间定位商务章节：${located.warnings.slice(0, 3).join('；') || '无匹配章节'}`);
     }
     const outputRel = bidTemplateRelativePath(BID_TEMPLATE_SOURCE_NAME);
+    // 只把 C# extract-chapters 认识的字段放进去；content_mode/rule_basis 留在 Web 侧合并进章节元数据。
+    const requestChapters = located.chapters.map((chapter) => ({
+      id: chapter.id,
+      title: chapter.title,
+      source: chapter.source,
+      startBlock: chapter.startBlock,
+      endBlock: chapter.endBlock,
+      auto_fill: chapter.auto_fill,
+      ...(chapter.rule_page ? { rule_page: true } : {}),
+    }));
     await service.runJob(workspaceDir, {
       action: 'extract-chapters',
-      request: { sources: docxPaths, chapters: located.chapters, output: outputRel },
+      request: { sources: docxPaths, chapters: requestChapters, output: outputRel },
       timeoutMs: 10 * 60 * 1000,
     });
     const chapterFile = await fs.readFile(files.chaptersAbs, 'utf8').catch(() => '');
     const parsedChapters = chapterFile ? JSON.parse(chapterFile) as { chapters?: BidTemplateChapterMeta[] } : {};
+    const leafById = new Map(leaves.map((leaf) => [leaf.id, leaf]));
+    const locatedById = new Map(located.chapters.map((chapter) => [chapter.id, chapter]));
     const chapters: BidTemplateChapterMeta[] = Array.isArray(parsedChapters.chapters) && parsedChapters.chapters.length
-      ? parsedChapters.chapters.map((chapter) => ({
-        id: String(chapter.id || ''),
-        title: String(chapter.title || ''),
-        auto_fill: chapter.auto_fill !== false,
-        ...(chapter.rule_page ? { rule_page: true } : {}),
-        ...(chapter.orientation === 'landscape' || chapter.orientation === 'portrait' ? { orientation: chapter.orientation } : {}),
-        start_block: Number(chapter.start_block || 0),
-        end_block: Number(chapter.end_block || 0),
-      }))
+      ? parsedChapters.chapters.map((chapter) => {
+        const id = String(chapter.id || '');
+        const leaf = leafById.get(id);
+        const locatedChapter = locatedById.get(id);
+        const contentMode = String(leaf?.contentMode || locatedChapter?.content_mode || '');
+        const ruleBasis = String(leaf?.ruleBasis || locatedChapter?.rule_basis || '');
+        const source = String(locatedChapter?.source || chapter.source || '');
+        return {
+          id,
+          title: String(chapter.title || ''),
+          auto_fill: chapter.auto_fill !== false,
+          ...(chapter.rule_page ? { rule_page: true } : {}),
+          ...(contentMode ? { content_mode: contentMode } : {}),
+          ...(ruleBasis ? { rule_basis: ruleBasis } : {}),
+          ...(source ? { source } : {}),
+          ...(chapter.orientation === 'landscape' || chapter.orientation === 'portrait' ? { orientation: chapter.orientation } : {}),
+          start_block: Number(chapter.start_block || 0),
+          end_block: Number(chapter.end_block || 0),
+        };
+      })
       : located.chapters.map((chapter) => ({
         id: chapter.id,
         title: chapter.title,
         auto_fill: chapter.auto_fill,
         ...(chapter.rule_page ? { rule_page: true } : {}),
+        ...(chapter.content_mode ? { content_mode: chapter.content_mode } : {}),
+        ...(chapter.rule_basis ? { rule_basis: chapter.rule_basis } : {}),
+        ...(chapter.source ? { source: chapter.source } : {}),
         start_block: chapter.startBlock,
         end_block: chapter.endBlock,
       }));
@@ -641,11 +743,13 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       warnings.push(`模板字段扫描失败：${error instanceof Error ? error.message : String(error)}`);
     }
 
+    const credentialFactsText = await readCredentialFactText();
+    const promptContext = buildPromptContext(plan, outline, credentialFactsText);
     const classified = await classifyBidTemplate({
       templateText,
       candidates,
       chapters,
-      context: buildPromptContext(plan, outline),
+      context: promptContext,
       requestJson: options.requestJson,
       logTitle: `商务模板字段分类-${projectId}`,
     });
@@ -684,7 +788,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
                 chapters,
                 previous: classification,
                 error: message,
-                context: buildPromptContext(plan, outline),
+                context: promptContext,
                 requestJson: options.requestJson,
                 round,
                 logTitle: `商务模板字段分类-${projectId}`,
@@ -756,6 +860,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     values: Record<string, unknown> | null;
     ruleTables: BidTemplateRuleTableFill[];
     hasFilled: boolean;
+    tenderSources: BidTemplateTenderSource[];
+    evidenceBindings: BidTemplateEvidenceBinding[];
   }> {
     const files = pathsFor(projectId);
     const meta = readJsonFile<BidTemplateMeta | null>(files.metaAbs, null);
@@ -774,7 +880,13 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch {
       hasFilled = false;
     }
-    return { meta, fields, candidates, values, ruleTables, hasFilled };
+    let tenderSources: BidTemplateTenderSource[] = [];
+    try {
+      tenderSources = await store.listTenderSourceFiles(projectId);
+    } catch {
+      tenderSources = [];
+    }
+    return { meta, fields, candidates, values, ruleTables, hasFilled, tenderSources, evidenceBindings: readEvidenceBindings(files) };
   }
 
   /** 读取最终商务模板的版式（read-template-layout），字段控件以 field_id 标记，供前端按原版式预览。 */
@@ -794,10 +906,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   async function storeAttachment(files: ReturnType<typeof pathsFor>, originalName: string, buffer: Buffer): Promise<BidTemplateAttachment> {
     const original = path.basename(String(originalName || '').trim());
     const ext = path.extname(original).toLowerCase();
-    if (!isAttachmentImage(original)) {
-      throw new Error('仅支持上传图片作为商务模板附件（PNG / JPG / JPEG / GIF / WEBP / BMP）。');
-    }
-    if (!buffer.length) throw new Error('上传的图片内容为空。');
+    validateBidTemplateAttachmentImage(original, buffer);
     await fs.mkdir(files.attachmentsDir, { recursive: true });
     const safe = original.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || `image${ext}`;
     const storedName = `${Date.now()}-${randomUUID().slice(0, 8)}-${safe.slice(0, 80)}`;
@@ -809,6 +918,29 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   async function saveBidTemplateAttachment(projectId: number, upload: { filename: string; buffer: Buffer }): Promise<{ attachment: BidTemplateAttachment }> {
     const attachment = await storeAttachment(pathsFor(projectId), upload.filename, upload.buffer);
     return { attachment };
+  }
+
+  /** 批量上传图片（多图）：逐张校验大小/真实图片头/尺寸上限后写入工作区附件目录。 */
+  async function saveBidTemplateAttachments(
+    projectId: number,
+    uploads: Array<{ filename: string; buffer: Buffer }>,
+  ): Promise<{ attachments: BidTemplateAttachment[] }> {
+    const list = Array.isArray(uploads) ? uploads : [];
+    if (!list.length) throw new Error('请选择要上传的图片文件。');
+    if (list.length > BID_TEMPLATE_ATTACHMENT_MAX_FILES) {
+      throw new Error(`一次最多上传 ${BID_TEMPLATE_ATTACHMENT_MAX_FILES} 张图片。`);
+    }
+    // 先整批校验，避免部分写入后中途失败留下不一致状态。
+    for (const upload of list) {
+      const original = path.basename(String(upload?.filename || '').trim());
+      validateBidTemplateAttachmentImage(original, upload?.buffer as Buffer);
+    }
+    const files = pathsFor(projectId);
+    const attachments: BidTemplateAttachment[] = [];
+    for (const upload of list) {
+      attachments.push(await storeAttachment(files, upload.filename, upload.buffer));
+    }
+    return { attachments };
   }
 
   /** 列出当前项目已上传的商务模板附件图片。 */
@@ -942,43 +1074,72 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     return { images };
   }
 
-  /** 把资信库图片复制进当前项目的工作区附件目录（fill-template-fields 只接受工作区相对路径）。 */
-  async function importBidTemplateAttachmentFromAsset(projectId: number, request: Record<string, unknown>): Promise<{ attachment: BidTemplateAttachment }> {
+  /**
+   * 把资信库图片复制进当前项目的工作区附件目录（fill-template-fields 只接受工作区相对路径）。
+   * 传入 fieldId 时同时记录“字段 ← 资信库来源”的证据绑定（evidence.json），供界面展示与后续核验。
+   */
+  async function importBidTemplateAttachmentFromAsset(
+    projectId: number,
+    request: Record<string, unknown>,
+  ): Promise<{ attachment: BidTemplateAttachment; binding?: BidTemplateEvidenceBinding }> {
     const library = String(request.library || '').trim();
     const itemId = String(request.itemId || '').trim();
     const fileId = String(request.fileId || '').trim();
+    const fieldId = String(request.fieldId || '').trim();
     const supportedLibraries = ['company', 'personnel', 'project', 'other', 'credential-profile', 'credential-employee'];
     if (!itemId || !fileId || !supportedLibraries.includes(library)) {
       throw new Error('资信库图片来源参数不完整。');
     }
     let sourceAbs = '';
     let originalName = '';
+    let libraryLabel = '资信库';
+    let group = '';
+    let label = '';
     if (library === 'company') {
       const item = await createAssetLibraryStore(deps.prisma).getItem('company', itemId);
       const meta = item?.files.find((file) => file.fileId === fileId);
       if (!meta) throw new Error('资信库图片不存在或已被删除。');
       originalName = meta.originalName;
       sourceAbs = getAssetFilePath(undefined, 'company', itemId, fileId, meta.ext);
+      libraryLabel = '公司资质';
+      group = item?.name || '';
+      label = CREDENTIAL_IMAGE_FIELD_LABELS[meta.fieldKey || ''] || item?.name || '';
     } else if (library === 'project' || library === 'other') {
       const item = await createAssetLibraryStore(deps.prisma).getItem(library, itemId);
       const meta = item?.files.find((file) => file.fileId === fileId);
       if (!meta) throw new Error('资信库图片不存在或已被删除。');
       originalName = meta.originalName;
       sourceAbs = getAssetFilePath(undefined, library, itemId, fileId, meta.ext);
+      libraryLabel = library === 'project' ? '资信库业绩' : '资信库其他资料';
+      group = item?.name || '';
+      label = CREDENTIAL_IMAGE_FIELD_LABELS[meta.fieldKey || ''] || item?.name || '';
     } else if (library === 'credential-profile' || library === 'credential-employee') {
       const row = await deps.prisma.credentialImage.findUnique({ where: { id: fileId } });
       const expectedOwner = library === 'credential-profile' ? 'profile' : 'employee';
       if (!row || row.ownerType !== expectedOwner) throw new Error('资信库图片不存在或已被删除。');
       originalName = row.originalName;
       sourceAbs = getCredentialImageFile(undefined, row.fileId, row.ext);
+      libraryLabel = '资信库';
+      label = CREDENTIAL_IMAGE_FIELD_LABELS[row.fieldKey] || row.fieldKey;
+      if (expectedOwner === 'profile') {
+        group = '企业档案';
+      } else {
+        const profiles = await createPersonnelStore(deps.prisma).listProfiles();
+        group = profiles.find((profile) => profile.id === row.ownerId)?.name || '员工档案';
+      }
     } else {
       const certId = String(request.certId || '').trim();
       if (!certId) throw new Error('人员资质图片来源参数不完整。');
-      const cert = await createPersonnelStore(deps.prisma).getCertificate(itemId, certId);
+      const personnelStore = createPersonnelStore(deps.prisma);
+      const cert = await personnelStore.getCertificate(itemId, certId);
       const meta = cert?.files.find((file) => file.fileId === fileId);
       if (!meta) throw new Error('资信库图片不存在或已被删除。');
       originalName = meta.originalName;
       sourceAbs = getPersonnelCertFile(undefined, itemId, certId, fileId, meta.ext);
+      libraryLabel = '人员资质';
+      const profiles = await personnelStore.listProfiles();
+      group = profiles.find((profile) => profile.id === itemId)?.name || '人员资质';
+      label = cert?.certName || '';
     }
     if (!isAttachmentImage(originalName)) {
       throw new Error('仅支持选择图片作为商务模板附件（PNG / JPG / JPEG / GIF / WEBP / BMP）。');
@@ -989,12 +1150,58 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch {
       throw new Error('资信库图片文件不存在或无法读取，请重新上传到资信库。');
     }
-    const attachment = await storeAttachment(pathsFor(projectId), originalName, buffer);
-    return { attachment };
+    const files = pathsFor(projectId);
+    if (fieldId) {
+      const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
+      const field = (definitions?.fields || []).find((item) => String(item.id || '') === fieldId);
+      if (!field) throw new Error('准备绑定证据的模板字段不存在，请先重新抽取商务模板。');
+      if (String(field.kind || 'text') !== 'attachment') {
+        throw new Error(`字段「${field.name}」不是附件字段，不能绑定图片证据。`);
+      }
+    }
+    const attachment = await storeAttachment(files, originalName, buffer);
+    let binding: BidTemplateEvidenceBinding | undefined;
+    if (fieldId) {
+      binding = {
+        fieldId,
+        library,
+        libraryLabel,
+        itemId,
+        fileId,
+        ...(String(request.certId || '').trim() ? { certId: String(request.certId || '').trim() } : {}),
+        ...(group ? { group } : {}),
+        ...(label ? { label } : {}),
+        name: attachment.name,
+        path: attachment.path,
+        boundAt: new Date().toISOString(),
+      };
+      const bindings = readEvidenceBindings(files).filter((item) => item.fieldId !== fieldId);
+      bindings.push(binding);
+      await fs.mkdir(files.dir, { recursive: true });
+      await writeEvidenceBindings(files, bindings);
+    }
+    return { attachment, ...(binding ? { binding } : {}) };
+  }
+
+  /** 当前商务模板字段的资信库证据绑定，以及资信库可用事实大项（界面提示与核验用）。 */
+  async function listBidTemplateEvidence(projectId: number): Promise<{
+    bindings: BidTemplateEvidenceBinding[];
+    credentialFactsSections: string[];
+  }> {
+    const files = pathsFor(projectId);
+    let credentialFactsSections: string[] = [];
+    try {
+      const snapshot = await loadCredentialSnapshot(deps.prisma);
+      const facts = buildCredentialFacts(snapshot);
+      credentialFactsSections = Object.keys(facts);
+    } catch {
+      credentialFactsSections = [];
+    }
+    return { bindings: readEvidenceBindings(files), credentialFactsSections };
   }
 
   /** 保存字段值并回填生成 template-filled.docx（values 需为 C# fill-template-fields 的字段值形状；ruleTables 走 rule_tables 规则表回填）。 */
-  async function saveBidTemplateFields(projectId: number, values: unknown[], ruleTables: unknown[] = []): Promise<{ ok: true; filled: boolean; fieldCount: number }> {
+  async function saveBidTemplateFields(projectId: number, values: unknown[], ruleTables: unknown[] = []): Promise<{ ok: true; filled: boolean; fieldCount: number; warnings: string[] }> {
     assertHelperAvailable(service);
     const files = pathsFor(projectId);
     const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
@@ -1007,16 +1214,28 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch {
       throw new Error('商务模板最终底稿不存在，请重新抽取商务模板。');
     }
-    const knownIds = new Set(fields.map((field) => String(field.id || '')));
-    const normalized = (Array.isArray(values) ? values : [])
-      .filter((item) => item && typeof item === 'object') as Array<Record<string, unknown>>;
-    const unknownIds = normalized
-      .map((item) => String(item.id || '').trim())
-      .filter((id) => !id || !knownIds.has(id));
-    if (unknownIds.length) {
-      throw new Error(`模板字段不存在：${unknownIds.map((id) => id || '（空）').join('、')}`);
+    // 附件存在性与上限检查使用工作区实际文件，避免客户端提交越界路径/不存在文件让 C# 回填半途失败。
+    const attachmentSizes = new Map<string, number>();
+    try {
+      const names = await fs.readdir(files.attachmentsDir);
+      for (const name of names) {
+        try {
+          const stat = await fs.stat(path.join(files.attachmentsDir, name));
+          if (stat.isFile()) attachmentSizes.set(name, stat.size);
+        } catch {
+          // 文件在枚举期间被删除时忽略。
+        }
+      }
+    } catch {
+      // 附件目录尚未创建时视为没有附件。
     }
-    const payload = normalized.map(toFillValue);
+    const validated = normalizeBidTemplateFieldValues(fields, values, (storedName) => {
+      const size = attachmentSizes.get(storedName);
+      return size === undefined ? { exists: false } : { exists: true, size };
+    });
+    const validationError = formatBidTemplateValidationErrors(validated.issues);
+    if (validationError) throw new Error(validationError);
+    const payload = validated.values;
     const normalizedRuleTables = (Array.isArray(ruleTables) ? ruleTables : [])
       .filter((item) => item && typeof item === 'object') as BidTemplateRuleTableFill[];
     const persistedRuleTables = readJsonFile<{ ruleTables?: BidTemplateRuleTableFill[] } | null>(files.ruleTablesAbs, null)?.ruleTables || [];
@@ -1028,12 +1247,18 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       ...(mergedRuleTables.length ? { rule_tables: mergedRuleTables } : {}),
     });
     const valueMap: Record<string, unknown> = {};
-    for (const item of normalized) valueMap[String(item.id || '').trim()] = item;
+    for (const item of payload) valueMap[String(item.id || '').trim()] = item;
     await fs.writeFile(files.valuesAbs, JSON.stringify(valueMap, null, 2), 'utf8');
     if (mergedRuleTables.length) {
       await fs.writeFile(files.ruleTablesAbs, JSON.stringify({ ruleTables: mergedRuleTables, savedAt: new Date().toISOString() }, null, 2), 'utf8');
     }
-    return { ok: true, filled: true, fieldCount: payload.length };
+    // 证据绑定随保存结果校准：改为其他图片、清空或留空后移除失效绑定。
+    const existingBindings = readEvidenceBindings(files);
+    if (existingBindings.length) {
+      const reconciled = reconcileEvidenceBindings(existingBindings, payload as unknown as Array<Record<string, unknown>>);
+      if (reconciled.length !== existingBindings.length) await writeEvidenceBindings(files, reconciled);
+    }
+    return { ok: true, filled: true, fieldCount: payload.length, warnings: validated.warnings };
   }
 
   /** 调用 AI 自动编制规则表（清单表逐行/补行 + table 槽位新建表），写入 rule_tables 并回填 Word。 */
@@ -1081,6 +1306,17 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
       .filter((item) => knownIds.has(String(item.id || '').trim()))
       .map(toFillValue);
+    // 资信库事实与可用证据图片：规则表编制据此核对证明材料页码，缺失时登记 unresolved 而不是编造。
+    const credentialFactsText = await readCredentialFactText();
+    let credentialImagesText = '';
+    try {
+      const images = (await listBidTemplateAssetImages()).images.slice(0, 160);
+      credentialImagesText = images
+        .map((image) => `- ${image.libraryLabel}${image.group ? ` · ${image.group}` : ''}${image.label ? ` · ${image.label}` : ''}${image.name ? `（${image.name}）` : ''}`)
+        .join('\n');
+    } catch {
+      credentialImagesText = '';
+    }
     const generated = await generateRuleTablesWithRepair({
       specs,
       context: {
@@ -1090,6 +1326,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         globalFacts,
         outline,
         tenderMarkdown,
+        credentialFacts: credentialFactsText,
+        credentialImages: credentialImagesText,
       },
       requestJson: options.requestJson,
       fill: async (ruleTables) => {
@@ -1176,10 +1414,12 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     saveBidTemplateFields,
     generateBidTemplateRuleTables,
     saveBidTemplateAttachment,
+    saveBidTemplateAttachments,
     listBidTemplateAttachments,
     resolveBidTemplateAttachment,
     listBidTemplateAssetImages,
     importBidTemplateAttachmentFromAsset,
+    listBidTemplateEvidence,
     resolveBidTemplateForExport,
   };
 }

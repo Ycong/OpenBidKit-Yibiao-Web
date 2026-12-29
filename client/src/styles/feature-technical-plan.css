@@ -5993,3 +5993,98 @@
     max-height: 520px;
   }
 }
+
+/* 商务模板与招标原件状态（目录生成页命令栏内折叠展示） */
+.outline-bid-template-status {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--yb-text-soft);
+}
+
+.outline-bid-template-status > summary {
+  cursor: pointer;
+  color: var(--yb-text);
+}
+
+.outline-bid-template-status-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  background: rgba(246, 248, 252, 0.9);
+  border: 1px solid #e2e8f4;
+  border-radius: 12px;
+}
+
+.outline-bid-template-sources,
+.outline-bid-template-chapters,
+.outline-bid-template-warnings ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.outline-bid-template-chapters {
+  display: grid;
+  gap: 2px;
+}
+
+.outline-bid-template-note {
+  margin: 0;
+  color: #6f7c90;
+}
+
+.outline-bid-template-warnings {
+  color: #9a6700;
+}
+
+/* 商务模板字段：选填留空 */
+.business-template-blank-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #6f7c90;
+  cursor: pointer;
+}
+
+.business-template-field-blank {
+  font-size: 12px;
+  color: #6f7c90;
+}
+
+.business-template-attachment-binding {
+  margin: 0;
+  font-size: 12px;
+  color: #1d6b3a;
+}
+
+.business-template-attachment-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #6f7c90;
+}
+
+.business-template-attachment-pick select {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 12px;
+  border: 1px solid #d9e2f0;
+  border-radius: 8px;
+}
+
+.business-template-attachment-hint {
+  margin: 0;
+  font-size: 11px;
+  color: #8995a8;
+}
+
+.business-template-attachment-notice {
+  margin: 0;
+  font-size: 12px;
+  color: #1d6b3a;
+}

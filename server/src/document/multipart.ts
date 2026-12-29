@@ -15,6 +15,16 @@ export interface CollectedImports {
   officeMissing: boolean;
 }
 
+/**
+ * 上传的 Word 原件字节保留给商务模板提取（对齐桌面 persistTenderSourceDocx）：
+ * 之前只有文字版 PDF 预转的 Word 会落盘，直接上传的 .docx 没有 sourceDocxBytes，
+ * 导致多份 Word 原件无法进入 list-blocks / extract-chapters。
+ */
+export function attachUploadedOriginalBytes<T extends ParsedImport>(doc: T, ext: string, buffer: Buffer): T {
+  if (String(ext || '').toLowerCase() === '.docx') doc.sourceDocxBytes = buffer;
+  return doc;
+}
+
 export async function collectParsedImports(req: FastifyRequest): Promise<CollectedImports> {
   const docs: ParsedImport[] = [];
   const errors: string[] = [];
@@ -33,6 +43,7 @@ export async function collectParsedImports(req: FastifyRequest): Promise<Collect
         ext === '.pdf' ? { onPdfTextLayer: (present) => { pdfHasTextLayer = present; } } : {},
       );
       const doc: ParsedImport = { fileName, ...result };
+      attachUploadedOriginalBytes(doc, ext, buffer);
       if (ext === '.pdf' && pdfHasTextLayer !== undefined) {
         doc.pdfHasTextLayer = pdfHasTextLayer;
         // 文字版 PDF 预转 Word 原件（商务模板提取/抽章依赖 docx 原文结构）。

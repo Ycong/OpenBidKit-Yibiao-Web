@@ -4,7 +4,7 @@ import type { CSSProperties, DragEvent } from 'react';
 import { useToast } from '../../../shared/ui';
 import { useConfirmAction } from '../hooks/useConfirmAction';
 import BusinessTemplateFieldsDialog from '../components/BusinessTemplateFieldsDialog';
-import type { BidTemplateFieldDefinition, BidTemplateMetaInfo, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
+import type { BidTemplateFieldDefinition, BidTemplateMetaInfo, BidTemplateRuleTableFill, BidTemplateTenderSource } from '../../../shared/api/technical-plan';
 import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
 import type { KnowledgeBaseIndex, KnowledgeDocument } from '../../knowledge-base/types';
 import type {
@@ -95,6 +95,19 @@ const outlineModeLabels: Record<OutlineMode, string> = {
   'response-file': '完整投标文件',
   'standalone-technical': '技术文件独立成册',
   'standalone-business': '商务标独立成册',
+};
+const bidTemplateModeLabels: Record<string, string> = {
+  'template-fill': '通用模板填写',
+  'bid-letter': '投标书/投标函',
+  'policy-declaration': '政策类声明函',
+  'product-config-list': '投标产品配置清单',
+  'priced-boq': '已标价工程量清单',
+  'bid-opening-summary': '开标一览表',
+  'itemized-pricing': '开标分项一览表',
+  'energy-eco-list': '节能环保清单',
+  'rule-page': '规则和页码',
+  'manual-fill': '人工填写',
+  'engineering-appendix': '工程附表',
 };
 const outlineModeOptions: Array<{ value: OutlineMode; title: string; description: string }> = [
   {
@@ -402,6 +415,7 @@ function OutlineEditPage({
   const [bidTemplateHasFilled, setBidTemplateHasFilled] = useState(false);
   const [bidTemplateFieldsOpen, setBidTemplateFieldsOpen] = useState(false);
   const [bidTemplateFieldsSaving, setBidTemplateFieldsSaving] = useState(false);
+  const [bidTemplateTenderSources, setBidTemplateTenderSources] = useState<BidTemplateTenderSource[]>([]);
   const [businessTablesBusy, setBusinessTablesBusy] = useState(false);
   const logListRef = useRef<HTMLDivElement | null>(null);
   const sortIdMapRef = useRef<Record<string, string>>({});
@@ -562,12 +576,14 @@ function OutlineEditPage({
       setBidTemplateValues(state?.values || null);
       setBidTemplateRuleTables(Array.isArray(state?.ruleTables) ? state.ruleTables : []);
       setBidTemplateHasFilled(Boolean(state?.hasFilled));
+      setBidTemplateTenderSources(Array.isArray(state?.tenderSources) ? state.tenderSources : []);
     } catch {
       setBidTemplateMeta(null);
       setBidTemplateFields([]);
       setBidTemplateValues(null);
       setBidTemplateRuleTables([]);
       setBidTemplateHasFilled(false);
+      setBidTemplateTenderSources([]);
     }
   };
 
@@ -1351,6 +1367,65 @@ function OutlineEditPage({
           <span className="section-kicker">STEP 03</span>
           <strong>目录生成</strong>
           <p>{isExpansionWorkflow ? `当前成册模式：${outlineModeLabels[outlineMode]}；原方案目录使用方式：${outlineExpansionModeLabels[outlineExpansionMode]}；参考知识库：${referenceKnowledgeDocumentIds.length ? `已选择 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择'}。` : `当前成册模式：${outlineModeLabels[outlineMode]}；参考知识库：${referenceKnowledgeDocumentIds.length ? `已选择 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择'}。`}</p>
+          {(bidTemplateMeta || bidTemplateTenderSources.length > 0) && (
+            <details className="outline-bid-template-status">
+              <summary>
+                商务模板与原件：
+                {bidTemplateMeta
+                  ? `已抽取 ${bidTemplateMeta.chapters?.length || 0} 章 / ${bidTemplateMeta.fieldCount || 0} 个字段${bidTemplateMeta.classificationSource === 'ai' ? ` · AI 语义分类${bidTemplateMeta.aiGroupCount && bidTemplateMeta.aiGroupCount > 1 ? `（${bidTemplateMeta.aiGroupCount} 组）` : ''}${bidTemplateMeta.aiRepairRounds ? ` · 校验修复 ${bidTemplateMeta.aiRepairRounds} 轮` : ''}` : bidTemplateMeta.classificationSource === 'local' ? ' · 本地规则分类' : ''}`
+                  : '尚未抽取'}
+                ；可用 Word 原件 {bidTemplateTenderSources.filter((source) => source.sourceDocxPath).length} / {bidTemplateTenderSources.length} 份
+              </summary>
+              <div className="outline-bid-template-status-body">
+                {bidTemplateTenderSources.length > 0 ? (
+                  <ul className="outline-bid-template-sources">
+                    {bidTemplateTenderSources.map((source) => (
+                      <li key={source.id}>
+                        {source.fileName}：
+                        {source.sourceDocxPath
+                          ? '已保留 Word 原件，可参与多原件定位与抽章'
+                          : source.sourceDocxError
+                            ? `无可用 Word 原件（${source.sourceDocxError}）`
+                            : source.pdfHasTextLayer === false
+                              ? '扫描件 PDF，未检测到文字层，无法提取商务模板'
+                              : '未保留 Word 原件（请上传 Word 或文字版 PDF）'}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="outline-bid-template-note">尚未导入招标文件原件。</p>
+                )}
+                {bidTemplateMeta?.chapters?.length ? (
+                  <ul className="outline-bid-template-chapters">
+                    {bidTemplateMeta.chapters.map((chapter) => (
+                      <li key={chapter.id || chapter.title}>
+                        <strong>{chapter.title}</strong>
+                        {chapter.content_mode && <span> · {bidTemplateModeLabels[chapter.content_mode] || chapter.content_mode}</span>}
+                        {chapter.rule_page && <span> · 规则表</span>}
+                        {chapter.auto_fill === false && <span> · 人工填写</span>}
+                        {chapter.source && <span> · 来源：{chapter.source.split('/').filter(Boolean).pop()}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {bidTemplateMeta?.warnings?.length ? (
+                  <div className="outline-bid-template-warnings">
+                    <strong>抽取提示（{bidTemplateMeta.warnings.length}）</strong>
+                    <ul>
+                      {bidTemplateMeta.warnings.slice(0, 20).map((warning, index) => (
+                        <li key={`${index}-${warning.slice(0, 20)}`}>{warning}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {bidTemplateMeta && (
+                  <p className="outline-bid-template-note">
+                    抽取时按各章节 content_mode 注入专项指南（规则和页码/通用模板填写/投标书/政策声明/产品配置/节能清单等）；多份 Word 原件按标题相似度选定来源并记录告警，可在“重新抽取商务模板”后再查看。
+                  </p>
+                )}
+              </div>
+            </details>
+          )}
         </div>
         <div className="outline-command-actions">
           {(outlineMode !== 'aligned' || bidTemplateMeta) && (

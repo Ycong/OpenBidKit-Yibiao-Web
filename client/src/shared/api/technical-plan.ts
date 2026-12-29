@@ -102,8 +102,8 @@ export const technicalPlanApi = {
     // 含 AI 语义分类（通读模版正文），耗时可能超过默认 30s，单独放宽超时。
     return http.post<BidTemplateExtractResult>('/technical-plan/bid-template/extract', {}, { timeout: 300000 }).then((r) => r.data);
   },
-  saveBidTemplateFields(values: unknown[], ruleTables: BidTemplateRuleTableFill[] = []): Promise<{ ok: boolean; filled: boolean; fieldCount: number }> {
-    return http.post<{ ok: boolean; filled: boolean; fieldCount: number }>('/technical-plan/bid-template/fields', { values, ruleTables }).then((r) => r.data);
+  saveBidTemplateFields(values: unknown[], ruleTables: BidTemplateRuleTableFill[] = []): Promise<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }> {
+    return http.post<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }>('/technical-plan/bid-template/fields', { values, ruleTables }).then((r) => r.data);
   },
   getBidTemplateLayout(): Promise<{ ok: boolean; layout: BidTemplateLayout }> {
     return http.get<{ ok: boolean; layout: BidTemplateLayout }>('/technical-plan/bid-template/layout').then((r) => r.data);
@@ -116,11 +116,19 @@ export const technicalPlanApi = {
     fd.append('file', file, file.name);
     return http.post<{ ok: boolean; attachment: BidTemplateAttachment }>('/technical-plan/bid-template/attachments', fd).then((r) => r.data);
   },
+  uploadBidTemplateAttachments(files: File[]): Promise<{ ok: boolean; attachment?: BidTemplateAttachment; attachments: BidTemplateAttachment[] }> {
+    const fd = new FormData();
+    files.forEach((file) => fd.append('files', file, file.name));
+    return http.post<{ ok: boolean; attachment?: BidTemplateAttachment; attachments: BidTemplateAttachment[] }>('/technical-plan/bid-template/attachments', fd).then((r) => r.data);
+  },
   getBidTemplateAssetImages(): Promise<{ ok: boolean; images: BidTemplateAssetImage[] }> {
     return http.get<{ ok: boolean; images: BidTemplateAssetImage[] }>('/technical-plan/bid-template/asset-images').then((r) => r.data);
   },
-  importBidTemplateAttachmentFromAsset(payload: { library: string; itemId: string; fileId: string; certId?: string }): Promise<{ ok: boolean; attachment: BidTemplateAttachment }> {
-    return http.post<{ ok: boolean; attachment: BidTemplateAttachment }>('/technical-plan/bid-template/attachments/from-asset', payload).then((r) => r.data);
+  importBidTemplateAttachmentFromAsset(payload: { library: string; itemId: string; fileId: string; certId?: string; fieldId?: string }): Promise<{ ok: boolean; attachment: BidTemplateAttachment; binding?: BidTemplateEvidenceBinding }> {
+    return http.post<{ ok: boolean; attachment: BidTemplateAttachment; binding?: BidTemplateEvidenceBinding }>('/technical-plan/bid-template/attachments/from-asset', payload).then((r) => r.data);
+  },
+  getBidTemplateEvidence(): Promise<{ ok: boolean; bindings: BidTemplateEvidenceBinding[]; credentialFactsSections: string[] }> {
+    return http.get<{ ok: boolean; bindings: BidTemplateEvidenceBinding[]; credentialFactsSections: string[] }>('/technical-plan/bid-template/evidence').then((r) => r.data);
   },
   generateBidTemplateRuleTables(): Promise<BidTemplateRuleTablesGenerateResult> {
     return http.post<BidTemplateRuleTablesGenerateResult>('/technical-plan/bid-template/rule-tables/generate', {}, { timeout: 300000 }).then((r) => r.data);
@@ -160,7 +168,7 @@ export interface BidTemplateFieldsDefinition {
 }
 
 export interface BidTemplateMetaInfo {
-  chapters?: Array<{ id?: string; title?: string; auto_fill?: boolean; rule_page?: boolean; start_block?: number; end_block?: number }>;
+  chapters?: Array<{ id?: string; title?: string; auto_fill?: boolean; rule_page?: boolean; content_mode?: string; rule_basis?: string; source?: string; start_block?: number; end_block?: number }>;
   warnings?: string[];
   extractedAt?: string;
   fieldCount?: number;
@@ -182,6 +190,32 @@ export interface BidTemplateState {
   values?: Record<string, unknown> | null;
   ruleTables?: BidTemplateRuleTableFill[] | null;
   hasFilled: boolean;
+  tenderSources?: BidTemplateTenderSource[];
+  evidenceBindings?: BidTemplateEvidenceBinding[];
+}
+
+/** 招标原件来源状态（商务模板抽取前提示可用 Word 原件）。 */
+export interface BidTemplateTenderSource {
+  id: string;
+  fileName: string;
+  sourceDocxPath?: string;
+  sourceDocxError?: string;
+  pdfHasTextLayer?: boolean;
+}
+
+/** 附件字段 ← 资信库图片证据绑定。 */
+export interface BidTemplateEvidenceBinding {
+  fieldId: string;
+  library: string;
+  libraryLabel?: string;
+  itemId: string;
+  fileId: string;
+  certId?: string;
+  group?: string;
+  label?: string;
+  name?: string;
+  path: string;
+  boundAt: string;
 }
 
 /** 商务模板版式片段：文字（可带加粗、下划线）、行内字段、换行或制表位。 */
