@@ -2,8 +2,9 @@
 
 > 记录时间：2026-12-29
 > 桌面版基线：`OpenBidKit_Yibiao` `4ddb5895`（2026-12-29 12:39）
-> Web 版基线：`OpenBidKit-Yibiao-Web` `5feadb1`（2026-12-29）
+> Web 版基线：`OpenBidKit-Yibiao-Web` `1a45612`（2026-12-29）
 > 说明：本清单只列“桌面已有、Web 尚未移植或仅部分移植”的工作；已完成项见文末。桌面仓库持续更新，移植前先 `git fetch` 对照最新提交。
+> 接手开发请看 `docs/HANDOFF-2026-12-29.md`（当前状态、未完成事项做法、环境与踩坑）。
 
 ## 0. 已完成（无需重复）
 
@@ -16,6 +17,9 @@
 - 商务模板抽取 / 字段扫描 / 字段回填的服务端框架与路由、前端“抽取商务模板”入口。
 - 桌面 `297d68e6` 纸张类配置应用于全局：`alt_chrome_assets` 横纵混排装饰资产、`data-yb-cover-page` 封面分节（封面不显示页眉页脚/页码）、`orientation` 章节方向透传、前置页与目录不编号（对齐桌面 `numberOutline`）。
 - 桌面 `4ddb5895` 修复多处签字栏溢出成孤页：已用 `4ddb5895` 源码重编 `openxmlhelper` Linux 二进制（含右对齐缩进清理、落款/注释块 keepNext、封面不插标题、标题去空格匹配、商务章统一段前分页）。
+- 商务表格第一切片（`3409d04`）：`rule-page` / `bid-opening-summary` / `priced-boq` 三类叶子 AI 生成 Markdown 表格 + 整本导出渲染。
+- 商务模板字段生成与回填闭环（`c400d2b`）：`apply-template-fields` + 字段填写对话框 `BusinessTemplateFieldsDialog` + `fill-template-fields` 回填 `template-filled.docx`。
+- 商务模板 AI 语义分类与挖槽拆分（`f768cfe`/`1a45612`）：`bidTemplatePrompt.ts` + `bidTemplateClassification.ts`，支持 `positions`/`removals`/`headings`/`repeats`/`table_expansions`/附件 `parts`，AI 失败回退本地确定性分类。
 
 ## 1. 商务标 / 完整投标文件闭环（P0 剩余最大块）
 
