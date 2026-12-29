@@ -43,7 +43,7 @@
 
 | # | 工作 | 桌面参考 | Web 现状 |
 | --- | --- | --- | --- |
-| 3.1 | 暗标检查与修复（明暗标识别、合规检查、原格式一键修复） | `blindCheck*.cjs`、`blind-check` feature、OpenXmlHelper `blind-check-inspect/fix/edit/dump` | **程序检查 + 自动修复核心已完成（`0f0077f`）**：Web `features/blind-check` 四步页面 + `server/src/blind-check/`（内置预设、项目状态/上传、Chromium 图片颜色抽样与转灰度、`blind-check-inspect/fix` 调用、修复副本下载）；`blindCheck.test.ts` 5 项、真实助手与 HTTP/浏览器验证通过。**剩余**：AI 复核（`blindCheckReview`/agent + `blind-check-dump/edit`）、AI 预设提取（`blindCheckPresetExtraction`）、AI 文字级修复与逐条对账、资信库敏感词（当前仅预设 keywords）、明暗标识别（`bidDarkModeDetection`）、检查/修复进度 SSE 与任务日志。 |
+| 3.1 | 暗标检查与修复（明暗标识别、合规检查、原格式一键修复） | `blindCheck*.cjs`、`blind-check` feature、OpenXmlHelper `blind-check-inspect/fix/edit/dump` | **程序检查 + 自动修复核心与 AI 复核已完成（`0f0077f`/`f620f8a`）**：Web `features/blind-check` 四步页面 + `server/src/blind-check/`；AI 复核（`review.ts`/`reviewAgent.ts`/`runBlindCheckAiReview`/`POST /blind-check/run-review`）把标书 dump、程序检查结果、格式预设和 `technical-plan/tender.md` 交给 Pi Agent，经 Ajv 校验后合并候选判定、AI 补充问题和条款要求，页面展示复核结论、条款对照与最终问题列表；`review.test.ts` 8 项 + `blindCheck.test.ts` 5 项通过，真实 Pi Agent 与测试机页面验证通过（临时项目 14 已删除；详情见 `docs/HANDOFF-2026-12-29.md` §2.1）。**剩余**：AI 预设提取（`blindCheckPresetExtraction`）、AI 文字级修复与逐条对账（`blind-check-dump/edit` + 处理结果/应用修改）、AI 修复与 `apply-edits`/`recheck`、图片画面查看（Web 无 `inspect-image`，相关条款由 Agent 判 unknown，需人工核对）、资信库敏感词（当前仅预设 keywords）、明暗标识别（`bidDarkModeDetection`）、检查/修复/复核进度 SSE 与任务日志。 |
 | 3.2 | 可行性研究报告 | `feasibility-report` feature、`feasibility*.cjs` | 全缺 |
 | 3.3 | 双层 PDF / 离线 OCR | `dual-layer-pdf` feature、`dualLayerPdf/`、`playwright-pdf-worker.cjs`、`ocr-v1` | 全缺（`mutool` 已随镜像打包，OCR 未移植） |
 | 3.4 | 知识库全局检索、图片知识库 | `knowledge-base` feature（2026-09-03 / 2026-08-25） | 仅文档知识库（文件夹/文档/解析/匹配） |
