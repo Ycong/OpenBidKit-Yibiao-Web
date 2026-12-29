@@ -2,7 +2,7 @@
 
 > 记录时间：2026-12-29
 > 桌面版基线：`OpenBidKit_Yibiao` `4ddb5895`（2026-12-29 12:39）
-> Web 版基线：`OpenBidKit-Yibiao-Web` `57928d3`（2026-12-29，接手后追加见 `docs/HANDOFF-2026-12-29.md` §2.1）
+> Web 版基线：`OpenBidKit-Yibiao-Web` `0f0077f`（2026-12-29，接手后追加见 `docs/HANDOFF-2026-12-29.md` §2.1）
 > 说明：本清单只列“桌面已有、Web 尚未移植或仅部分移植”的工作；已完成项见文末。桌面仓库持续更新，移植前先 `git fetch` 对照最新提交。
 > 接手开发请看 `docs/HANDOFF-2026-12-29.md`（当前状态、未完成事项做法、环境与踩坑）。
 
@@ -26,6 +26,7 @@
 - 剩余真实助手 job 接入（`7fc3080`）：`service.ts` 新增 `appendGeneratedChapters`、`insertBodyHtml`、`blindCheckInspect/Fix/Edit/Dump`，测试机真实助手验证通过；核实 `render-business-template` 等 6 个名字是桌面 Electron 编排分支而非 C# job，Web 已由 `rule_tables` + `fill-template-fields` 覆盖。
 - AI 分类两轮校验修复（`7fc3080`）：`apply-template-fields` 失败时把校验错误与上一轮分类回传 AI，最多 2 轮，仍失败才回退本地分类；`meta.aiRepairRounds` 与抽取提示展示修复轮数。
 - 目录与页码引用自动测量（`fe2b35c`/`57928d3`）：Playwright Chromium + `@docx-editor.dev/core@2.15.0` 预打包浏览器 bundle 测量 Word 布局；整本与 toc-only 最多 3 轮修正后经 `fill-toc-page-numbers` 回填目录和 `{{YBPAGE}}` 页码引用；整本组装修复被引用小节 `YIBIAOANCHOR` 锚点标记与默认 `export_format.page`；测试机真实 Chromium + 真实助手全链路验证通过（目录页码、正文引用均正确，无占位）。
+- 暗标检查程序检查与自动修复核心（`0f0077f`）：Web 新增「暗标检查」页面与 `/api/blind-check/*`（项目工作区存储、内置 4 套预设与我的预设编辑、上传/检查/修复/下载）；调用真实助手 `blind-check-inspect/fix`，Chromium Canvas 完成彩色图片抽样与转灰度；真实助手 fixture 检查 19 处（3 高/12 中/4 低）默认修复后 0 处并结构校验通过；彩色图片检查/转灰度验证通过；HTTP 与浏览器全流程通过。剩余：AI 复核、AI 预设提取、AI 文字修复/对账、资信库敏感词、明暗标识别、进度 SSE。
 
 ## 1. 商务标 / 完整投标文件闭环（P0 剩余最大块）
 
@@ -42,7 +43,7 @@
 
 | # | 工作 | 桌面参考 | Web 现状 |
 | --- | --- | --- | --- |
-| 3.1 | 暗标检查与修复（明暗标识别、合规检查、原格式一键修复） | `blindCheck*.cjs`、`blind-check` feature、OpenXmlHelper `blind-check-inspect/fix/edit/dump` | 0 命中，全缺 |
+| 3.1 | 暗标检查与修复（明暗标识别、合规检查、原格式一键修复） | `blindCheck*.cjs`、`blind-check` feature、OpenXmlHelper `blind-check-inspect/fix/edit/dump` | **程序检查 + 自动修复核心已完成（`0f0077f`）**：Web `features/blind-check` 四步页面 + `server/src/blind-check/`（内置预设、项目状态/上传、Chromium 图片颜色抽样与转灰度、`blind-check-inspect/fix` 调用、修复副本下载）；`blindCheck.test.ts` 5 项、真实助手与 HTTP/浏览器验证通过。**剩余**：AI 复核（`blindCheckReview`/agent + `blind-check-dump/edit`）、AI 预设提取（`blindCheckPresetExtraction`）、AI 文字级修复与逐条对账、资信库敏感词（当前仅预设 keywords）、明暗标识别（`bidDarkModeDetection`）、检查/修复进度 SSE 与任务日志。 |
 | 3.2 | 可行性研究报告 | `feasibility-report` feature、`feasibility*.cjs` | 全缺 |
 | 3.3 | 双层 PDF / 离线 OCR | `dual-layer-pdf` feature、`dualLayerPdf/`、`playwright-pdf-worker.cjs`、`ocr-v1` | 全缺（`mutool` 已随镜像打包，OCR 未移植） |
 | 3.4 | 知识库全局检索、图片知识库 | `knowledge-base` feature（2026-09-03 / 2026-08-25） | 仅文档知识库（文件夹/文档/解析/匹配） |
