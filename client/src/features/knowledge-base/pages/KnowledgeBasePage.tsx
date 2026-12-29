@@ -1,7 +1,7 @@
 import { Profiler, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { isLibreOfficeRequiredMessage, MarkdownFullscreenViewer, MarkdownRenderer, useDocumentParseNotice, useToast } from '../../../shared/ui';
-import type { KnowledgeAnalysisSnapshot, KnowledgeBaseIndex, KnowledgeBaseMigrationStatus, KnowledgeDocument, KnowledgeItem } from '../types';
+import type { KnowledgeAnalysisSnapshot, KnowledgeBaseIndex, KnowledgeBaseMigrationStatus, KnowledgeBaseSearchPage, KnowledgeBaseSearchResult, KnowledgeDocument, KnowledgeItem } from '../types';
 
 declare global {
   interface Window {
@@ -292,6 +292,7 @@ function logProfilerRender(
 type KnowledgeViewer = {
   document: KnowledgeDocument;
   mode: 'analysis' | 'items' | 'markdown';
+  targetItemId?: string;
 };
 
 function KnowledgeBasePage() {
@@ -311,6 +312,11 @@ function KnowledgeBasePage() {
   const [batchSize, setBatchSize] = useState(20);
   const [startingMatching, setStartingMatching] = useState(false);
   const [developerMode, setDeveloperMode] = useState(false);
+  const [searchKeyword, setSearchKeyword] = useState('');
+  const [submittedSearchKeyword, setSubmittedSearchKeyword] = useState('');
+  const [searchPage, setSearchPage] = useState<KnowledgeBaseSearchPage | null>(null);
+  const [searchError, setSearchError] = useState('');
+  const [searchLoading, setSearchLoading] = useState(false);
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -324,6 +330,7 @@ function KnowledgeBasePage() {
   const documentParseNoticeIdsRef = useRef(new Set<string>());
   const viewerRequestIdRef = useRef(0);
   const viewerTraceRef = useRef<RenderDebugTrace | null>(null);
+  const searchRequestIdRef = useRef(0);
   const { showToast } = useToast();
   const { showDocumentParseNotice } = useDocumentParseNotice();
 
@@ -796,7 +803,7 @@ function KnowledgeBasePage() {
     return trace;
   };
 
-  const openDocument = async (document: KnowledgeDocument, mode: KnowledgeViewer['mode']) => {
+  const openDocument = async (document: KnowledgeDocument, mode: KnowledgeViewer['mode'], targetItemId?: string) => {
     if (migrationRunning) {
       showToast('知识库迁移中，请稍候', 'info');
       return;
@@ -810,7 +817,7 @@ function KnowledgeBasePage() {
     setViewerLoading(mode !== 'analysis');
     logRenderDebug(trace, 'state:loading-start', { loading: mode !== 'analysis' });
     startTransition(() => {
-      setViewer({ document, mode });
+      setViewer({ document, mode, targetItemId });
       setMarkdownPreview('');
       setItemsPreview([]);
       if (mode === 'analysis') {
@@ -860,6 +867,11 @@ function KnowledgeBasePage() {
           return;
         }
         updateTraceItemsMetrics(trace, nextItems);
+        if (targetItemId && !nextItems.some((item) => item.id === targetItemId)) {
+          showToast('对应知识条目已不存在，请重新检索', 'info');
+          closeViewer();
+          return;
+        }
         if (viewerRequestIdRef.current === requestId) {
           logRenderDebug(trace, 'state:set-items-preview', { itemCount: nextItems.length });
           setItemsPreview(nextItems);
@@ -877,6 +889,55 @@ function KnowledgeBasePage() {
         logRenderDebug(trace, 'state:loading-false');
       }
     }
+  };
+
+  const fetchGlobalSearch = async (keyword: string, page: number) => {
+    const requestId = ++searchRequestIdRef.current;
+    setSearchError('');
+    setSearchLoading(true);
+    try {
+      const result = await window.yibiao?.knowledgeBase.search({ keyword, page });
+      if (searchRequestIdRef.current !== requestId) return;
+      if (result) setSearchPage(result);
+    } catch (error) {
+      if (searchRequestIdRef.current === requestId) {
+        const message = error instanceof Error ? error.message : '知识库检索失败';
+        setSearchError(message);
+        showToast(message, 'error');
+      }
+    } finally {
+      if (searchRequestIdRef.current === requestId) setSearchLoading(false);
+    }
+  };
+
+  const clearGlobalSearch = () => {
+    searchRequestIdRef.current += 1;
+    setSearchKeyword('');
+    setSubmittedSearchKeyword('');
+    setSearchPage(null);
+    setSearchError('');
+    setSearchLoading(false);
+  };
+
+  const runGlobalSearch = async () => {
+    const keyword = searchKeyword.trim();
+    if (!keyword) {
+      clearGlobalSearch();
+      return;
+    }
+    setSubmittedSearchKeyword(keyword);
+    setSearchPage(null);
+    await fetchGlobalSearch(keyword, 1);
+  };
+
+  const openSearchResult = async (result: KnowledgeBaseSearchResult) => {
+    const document = index.documents.find((item) => item.id === result.document_id);
+    if (!document) {
+      showToast('对应知识文档已不存在，请重新检索', 'info');
+      return;
+    }
+    setActiveFolderId(result.folder_id);
+    await openDocument(document, 'items', result.item_id);
   };
 
   const closeViewer = () => {
@@ -932,6 +993,7 @@ function KnowledgeBasePage() {
         <KnowledgeDocumentViewer
           document={viewer.document}
           mode={viewer.mode}
+          targetItemId={viewer.targetItemId}
           itemsPreview={itemsPreview}
           markdownPreview={markdownPreview}
           analysisSnapshot={analysisSnapshot}
@@ -960,6 +1022,26 @@ function KnowledgeBasePage() {
           <strong>{activeFolder?.name || '未选择文件夹'}</strong>
           <small>{index.folders.length} 个文件夹 / {index.documents.length} 个文档</small>
         </div>
+        <form
+          className="knowledge-search-inline"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void runGlobalSearch();
+          }}
+        >
+          <input
+            value={searchKeyword}
+            onChange={(event) => setSearchKeyword(event.target.value)}
+            placeholder="检索全部知识"
+            aria-label="全库检索"
+          />
+          <button type="submit" className="secondary-action" disabled={searchLoading || !searchKeyword.trim()}>
+            {searchLoading ? '检索中...' : '检索'}
+          </button>
+          {submittedSearchKeyword && (
+            <button type="button" className="secondary-action" onClick={clearGlobalSearch}>返回文件夹</button>
+          )}
+        </form>
         <div className="knowledge-toolbar-actions">
           <button type="button" className="secondary-action" onClick={() => setShowCreateFolder((value) => !value)} disabled={migrationRunning || listLoading}>新建文件夹</button>
           <button type="button" className="primary-action" onClick={uploadDocuments} disabled={loading || migrationRunning || !activeFolder}>
@@ -968,6 +1050,17 @@ function KnowledgeBasePage() {
         </div>
       </section>
 
+      {submittedSearchKeyword ? (
+        <KnowledgeSearchResults
+          keyword={submittedSearchKeyword}
+          resultPage={searchPage}
+          error={searchError}
+          onPageChange={(page) => { void fetchGlobalSearch(submittedSearchKeyword, page); }}
+          loading={searchLoading}
+          onOpenResult={(result) => { void openSearchResult(result); }}
+        />
+      ) : (
+        <>
       {showCreateFolder && (
         <form
           className="knowledge-create-folder-bar"
@@ -1132,6 +1225,8 @@ function KnowledgeBasePage() {
           )}
         </main>
         </section>
+        </>
+      )}
       </div>
       {migrationDialog}
     </>
@@ -1203,6 +1298,7 @@ function KnowledgeMigrationDialog({ open, status, running, onCancel, onConfirm }
 interface KnowledgeDocumentViewerProps {
   document: KnowledgeDocument;
   mode: KnowledgeViewer['mode'];
+  targetItemId?: string;
   itemsPreview: KnowledgeItem[];
   markdownPreview: string;
   analysisSnapshot: KnowledgeAnalysisSnapshot | null;
@@ -1221,6 +1317,7 @@ interface KnowledgeDocumentViewerProps {
 function KnowledgeDocumentViewer({
   document,
   mode,
+  targetItemId,
   itemsPreview,
   markdownPreview,
   analysisSnapshot,
@@ -1241,6 +1338,7 @@ function KnowledgeDocumentViewer({
   const [sourceTrace, setSourceTrace] = useState<RenderDebugTrace | null>(null);
   const renderRequestIdRef = useRef(0);
   const sourceTraceRef = useRef<RenderDebugTrace | null>(null);
+  const pendingTargetItemIdRef = useRef(targetItemId);
 
   useEffect(() => {
     finishRenderDebugTrace(sourceTraceRef.current, 'viewer-reset');
@@ -1249,7 +1347,8 @@ function KnowledgeDocumentViewer({
     setSourceRendering(false);
     setSourceTrace(null);
     renderRequestIdRef.current += 1;
-  }, [document.id, mode]);
+    pendingTargetItemIdRef.current = targetItemId;
+  }, [document.id, mode, targetItemId]);
 
   const openSourceItem = (item: KnowledgeItem) => {
     renderRequestIdRef.current += 1;
@@ -1269,6 +1368,15 @@ function KnowledgeDocumentViewer({
       }
     });
   };
+
+  // 全局检索点击定位只消费一次：条目加载完成后自动打开对应原文，关闭后不再自动弹出。
+  useEffect(() => {
+    if (mode !== 'items' || viewerLoading || !pendingTargetItemIdRef.current) return;
+    const item = itemsPreview.find((entry) => entry.id === pendingTargetItemIdRef.current);
+    if (!item) return;
+    pendingTargetItemIdRef.current = undefined;
+    openSourceItem(item);
+  }, [itemsPreview, mode, targetItemId, viewerLoading]);
 
   const closeSourceItem = () => {
     renderRequestIdRef.current += 1;
@@ -1666,6 +1774,94 @@ function mergeDocuments(prev: KnowledgeDocument[], next: KnowledgeDocument[]) {
   const byId = new Map(prev.map((document) => [document.id, document]));
   next.forEach((document) => byId.set(document.id, document));
   return Array.from(byId.values());
+}
+
+interface KnowledgeSearchResultsProps {
+  keyword: string;
+  resultPage: KnowledgeBaseSearchPage | null;
+  error: string;
+  loading: boolean;
+  onPageChange: (page: number) => void;
+  onOpenResult: (result: KnowledgeBaseSearchResult) => void;
+}
+
+function KnowledgeSearchResults({ keyword, resultPage, error, loading, onPageChange, onOpenResult }: KnowledgeSearchResultsProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [resultPage]);
+  const results = resultPage?.items || [];
+  const totalPages = resultPage ? Math.max(1, Math.ceil(resultPage.total / resultPage.pageSize)) : 1;
+
+  return (
+    <section className="knowledge-search-panel" aria-busy={loading}>
+      <div className="knowledge-panel-head">
+        <strong>“{keyword}”的检索结果</strong>
+        <span aria-live="polite">
+          {loading ? '正在检索' : resultPage ? `共 ${resultPage.total} 条知识` : '检索失败'}
+        </span>
+      </div>
+      {resultPage ? (
+        <div className="knowledge-search-result-list" ref={listRef}>
+          {error && <p role="alert">检索失败，仍显示上次成功的结果。请重新检索或翻页。{error}</p>}
+          {results.length ? results.map((result) => (
+            <article className="knowledge-search-result-card" key={`${result.document_id}:${result.item_id}`}>
+              <div className="knowledge-search-result-path">
+                <span>{result.folder_name}</span>
+                <span aria-hidden="true">/</span>
+                <strong>{result.file_name}</strong>
+              </div>
+              <h3>{result.title}</h3>
+              <p>{result.snippet || result.resume || '该条目暂无可显示片段'}</p>
+              <button type="button" className="knowledge-item-source-action" onClick={() => onOpenResult(result)}>
+                打开知识条目
+              </button>
+            </article>
+          )) : (
+            <div className="knowledge-empty-box large">
+              <strong>没有找到相关知识</strong>
+              <p>请更换关键字，或确认相关文档已经完成知识整理。</p>
+            </div>
+          )}
+        </div>
+      ) : loading ? (
+        <div className="knowledge-empty-box large">
+          <strong>正在检索全部知识库...</strong>
+          <p>检索完成后会显示对应文档和知识片段。</p>
+        </div>
+      ) : (
+        <div className="knowledge-empty-box large">
+          <strong>知识库检索失败</strong>
+          <p role="alert">{error} 请点击“检索”重试。</p>
+        </div>
+      )}
+      {resultPage && resultPage.total > 0 && (
+        <div className="knowledge-search-pagination">
+          <span>
+            第 {resultPage.page} / {totalPages} 页 · 当前显示 {(resultPage.page - 1) * resultPage.pageSize + 1}–{(resultPage.page - 1) * resultPage.pageSize + results.length} 条
+          </span>
+          <div>
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={loading || resultPage.page <= 1}
+              onClick={() => onPageChange(resultPage.page - 1)}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={loading || resultPage.page >= totalPages}
+              onClick={() => onPageChange(resultPage.page + 1)}
+            >
+              下一页
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
 
 export default KnowledgeBasePage;

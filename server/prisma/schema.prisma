@@ -355,12 +355,36 @@ model KnowledgeMigrationMeta {
 model KnowledgeFolder {
   folderId  String @id
   name      String
+  // document：文档知识库（默认）；image：图片知识库。两类文件夹互相隔离，文档列表只返回 document。
+  type      String @default("document")
   sortOrder Int    @default(0)
   createdAt String
   updatedAt String
 
   @@index([sortOrder, createdAt])
   @@map("knowledge_folders")
+}
+
+// 知识库图片（共享，属某 image 类型文件夹）。
+// 文件字节落 <dataDir>/shared/knowledge-base/images/<imageId>/source<ext>，thumbnailPath 为缩略图相对路径。
+// tagsJson 存 JSON 字符串数组；filePath/thumbnailPath 存相对 kbRoot 的路径，不暴露给渲染器。
+model KnowledgeImage {
+  imageId       String @id
+  folderId      String
+  name          String
+  description   String @default("")
+  tagsJson      String @default("[]")
+  fileName      String
+  mimeType      String
+  size          Int    @default(0)
+  filePath      String
+  thumbnailPath String @default("")
+  sortOrder     Int    @default(0)
+  createdAt     String
+  updatedAt     String
+
+  @@index([folderId, sortOrder, createdAt])
+  @@map("knowledge_images")
 }
 
 // 知识库文档（共享，属某文件夹）。

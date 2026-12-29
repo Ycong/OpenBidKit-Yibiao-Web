@@ -1027,3 +1027,385 @@
     flex-direction: column-reverse;
   }
 }
+
+/* ===== 知识库全局检索（桌面 2026-09-03 移植）===== */
+.knowledge-search-inline {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 560px;
+}
+
+.knowledge-search-inline input {
+  flex: 1 1 auto;
+  min-width: 120px;
+  height: 36px;
+  padding: 0 12px;
+  color: var(--yb-text);
+  font: inherit;
+  font-size: 13px;
+  background: var(--yb-surface);
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 12px;
+  outline: none;
+  transition: border-color var(--yb-duration-fast) ease, box-shadow var(--yb-duration-fast) ease;
+}
+
+.knowledge-search-inline input:focus {
+  border-color: rgba(33, 116, 253, 0.55);
+  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.12);
+}
+
+.knowledge-search-inline .secondary-action {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.knowledge-search-input {
+  flex: 0 1 280px;
+  min-width: 140px;
+  height: 34px;
+  padding: 0 11px;
+  color: var(--yb-text);
+  font: inherit;
+  font-size: 13px;
+  background: var(--yb-bg);
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color var(--yb-duration-fast) ease, box-shadow var(--yb-duration-fast) ease;
+}
+
+.knowledge-search-input:focus {
+  border-color: rgba(33, 116, 253, 0.55);
+  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.12);
+}
+
+.knowledge-search-panel {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--yb-surface);
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 18px;
+  box-shadow: var(--yb-shadow-sm);
+}
+
+.knowledge-search-result-list {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  scrollbar-gutter: stable;
+}
+
+.knowledge-search-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  color: var(--yb-text-muted);
+  font-size: 13px;
+  border-top: 1px solid var(--yb-border-soft);
+}
+
+.knowledge-search-pagination > div {
+  display: flex;
+  gap: 8px;
+}
+
+.knowledge-search-pagination .secondary-action {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+.knowledge-search-result-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  background: var(--yb-bg);
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 14px;
+  transition: background var(--yb-duration-fast) ease, border-color var(--yb-duration-fast) ease,
+    box-shadow var(--yb-duration-fast) ease;
+}
+
+.knowledge-search-result-card:hover {
+  background: var(--yb-surface);
+  border-color: rgba(33, 116, 253, 0.2);
+  box-shadow: var(--yb-shadow-sm);
+}
+
+.knowledge-search-result-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--yb-text-muted);
+  font-size: 12px;
+}
+
+.knowledge-search-result-path strong {
+  overflow: hidden;
+  max-width: 70ch;
+  color: var(--yb-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knowledge-search-result-card h3,
+.knowledge-search-result-card p {
+  margin: 0;
+}
+
+.knowledge-search-result-card h3 {
+  color: var(--yb-text);
+  font-size: 15px;
+}
+
+.knowledge-search-result-card p {
+  color: var(--yb-text-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* ===== 图片知识库（桌面 2026-08-25 移植）===== */
+.knowledge-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+  align-content: start;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.knowledge-image-card {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  background: var(--yb-bg);
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 14px;
+  transition: background var(--yb-duration-fast) ease, border-color var(--yb-duration-fast) ease,
+    box-shadow var(--yb-duration-fast) ease;
+}
+
+.knowledge-image-card:hover {
+  background: var(--yb-surface);
+  border-color: rgba(33, 116, 253, 0.4);
+  box-shadow: 0 10px 24px rgba(33, 116, 253, 0.12);
+}
+
+.knowledge-image-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background:
+    linear-gradient(45deg, rgba(148, 163, 184, 0.12) 25%, transparent 25%, transparent 75%, rgba(148, 163, 184, 0.12) 75%),
+    linear-gradient(45deg, rgba(148, 163, 184, 0.12) 25%, #ffffff 25%, #ffffff 75%, rgba(148, 163, 184, 0.12) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+  border-radius: 10px;
+}
+
+.knowledge-image-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.knowledge-image-thumb-button {
+  width: 100%;
+  padding: 0;
+  border: none;
+  cursor: zoom-in;
+}
+
+.knowledge-image-thumb-button:focus-visible {
+  outline: 2px solid var(--yb-primary);
+  outline-offset: 2px;
+}
+
+.knowledge-image-placeholder {
+  color: var(--yb-text-muted);
+  font-size: 12px;
+}
+
+.knowledge-image-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.knowledge-image-meta strong {
+  overflow: hidden;
+  color: var(--yb-text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knowledge-image-meta small {
+  color: var(--yb-text-muted);
+  font-size: 12px;
+}
+
+.knowledge-image-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.knowledge-image-actions button {
+  padding: 0;
+  color: var(--yb-primary);
+  font-size: 12px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.knowledge-image-actions button:hover {
+  text-decoration: underline;
+}
+
+.knowledge-image-actions button.is-danger {
+  color: var(--yb-danger, #dc2626);
+}
+
+.knowledge-image-folder-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 1px 8px;
+  color: var(--yb-primary);
+  font-size: 11px;
+  background: rgba(33, 116, 253, 0.08);
+  border-radius: 999px;
+}
+
+.knowledge-image-preview-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 121;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(1080px, calc(100vw - 48px));
+  height: min(840px, calc(100vh - 48px));
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid rgba(228, 233, 240, 0.9);
+  border-radius: 22px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.26);
+  transform: translate(-50%, -50%);
+}
+
+.knowledge-image-preview-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  background:
+    linear-gradient(45deg, rgba(148, 163, 184, 0.12) 25%, transparent 25%, transparent 75%, rgba(148, 163, 184, 0.12) 75%),
+    linear-gradient(45deg, rgba(148, 163, 184, 0.12) 25%, #ffffff 25%, #ffffff 75%, rgba(148, 163, 184, 0.12) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+.knowledge-image-preview-body img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.knowledge-image-edit-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 121;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(720px, calc(100vh - 48px));
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid rgba(228, 233, 240, 0.9);
+  border-radius: 22px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.26);
+  transform: translate(-50%, -50%);
+}
+
+.knowledge-image-edit-body {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+}
+
+.knowledge-image-edit-body label {
+  display: grid;
+  gap: 6px;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.knowledge-image-edit-body input,
+.knowledge-image-edit-body textarea {
+  width: 100%;
+  padding: 9px 11px;
+  color: var(--yb-text);
+  font: inherit;
+  font-size: 13px;
+  background: #ffffff;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 10px;
+  outline: none;
+}
+
+.knowledge-image-edit-body input:focus,
+.knowledge-image-edit-body textarea:focus {
+  border-color: rgba(33, 116, 253, 0.55);
+  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.12);
+}
+
+.knowledge-image-edit-body textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+
+.knowledge-image-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+
+@media (max-width: 1100px) {
+  .knowledge-workspace-bar {
+    flex-wrap: wrap;
+  }
+
+  .knowledge-search-inline {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}

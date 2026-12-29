@@ -69,6 +69,12 @@ export const appMenuItems: AppMenuItem[] = [
         icon: 'document',
       },
       {
+        id: 'image-knowledge-base',
+        label: '图片知识库',
+        description: '管理图片素材、图示和视觉参考资料',
+        icon: 'file',
+      },
+      {
         id: 'tool-asset-library',
         label: '工具模板库',
         description: '工具功能截图、软著、采购证明等资产',

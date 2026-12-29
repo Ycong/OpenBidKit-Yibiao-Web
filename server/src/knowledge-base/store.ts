@@ -13,10 +13,25 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
-import { Prisma, type PrismaClient } from '@prisma/client';
+import { Prisma, type KnowledgeImage as KnowledgeImageRecord, type PrismaClient } from '@prisma/client';
 import { createKnowledgeBasePaths } from '../document/paths';
 import { getActiveExtractionIds } from './registry';
 import type { Report } from './prompts';
+import {
+  KNOWLEDGE_SEARCH_PAGE_SIZE,
+  normalizeSearchKeyword,
+  searchKnowledgeRows,
+  type KnowledgeSearchPage,
+  type KnowledgeSearchRow,
+} from './search';
+import {
+  imageDirectoryFromFilePath,
+  isPathInsideDirectory,
+  normalizeKnowledgeImageTags,
+  parseKnowledgeImageTags,
+  resolveScopedKnowledgePath,
+  validateKnowledgeImageBuffer,
+} from './images';
 
 // awaiting_extraction：Web P4 专用 parked 态——copy/convert/build_blocks 三步完成、等待 P6 LLM 抽取。
 // 桌面原 vocab 无此值（桌面直接续跑 LLM），渲染器 KnowledgeDocumentStatus 联合也未含；P8 挂真页面时
@@ -89,9 +104,41 @@ export interface DocumentDto {
 interface FolderDto {
   id: string;
   name: string;
+  type: 'document' | 'image';
   sort_order: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface ImageDto {
+  id: string;
+  folder_id: string;
+  name: string;
+  description: string;
+  tags: string[];
+  file_name: string;
+  mime_type: string;
+  size: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateKnowledgeImageInput {
+  buffer: Buffer;
+  mimeType?: unknown;
+  fileName: string;
+  name?: unknown;
+  description?: unknown;
+  tags?: unknown;
+}
+
+export interface UpdateKnowledgeImagePatch {
+  name?: unknown;
+  description?: unknown;
+  tags?: unknown;
+  sort_order?: unknown;
+  sortOrder?: unknown;
 }
 
 function documentFromRow(row: {
@@ -137,14 +184,46 @@ function documentFromRow(row: {
   return dto;
 }
 
-function folderFromRow(row: { folderId: string; name: string; sortOrder: number; createdAt: string; updatedAt: string }): FolderDto {
+function folderFromRow(row: {
+  folderId: string;
+  name: string;
+  type?: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}): FolderDto {
   return {
     id: row.folderId,
     name: row.name,
+    type: row.type === 'image' ? 'image' : 'document',
     sort_order: Number(row.sortOrder || 0),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   };
+}
+
+function imageFromRow(row: KnowledgeImageRecord): ImageDto {
+  return {
+    id: row.imageId,
+    folder_id: row.folderId,
+    name: row.name,
+    description: row.description || '',
+    tags: parseKnowledgeImageTags(row.tagsJson),
+    file_name: row.fileName,
+    mime_type: row.mimeType,
+    size: Number(row.size || 0),
+    sort_order: Number(row.sortOrder || 0),
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+function hasOwn(value: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function normalizeFolderType(value: unknown): 'document' | 'image' {
+  return value === 'image' ? 'image' : 'document';
 }
 
 export function createKnowledgeBaseStore(prisma: PrismaClient) {
@@ -459,11 +538,15 @@ export function createKnowledgeBaseStore(prisma: PrismaClient) {
 
   async function list(): Promise<{ folders: FolderDto[]; documents: DocumentDto[] }> {
     await recoverInterruptedDocuments();
-    const folderRows = await prisma.knowledgeFolder.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+    const folderRows = await prisma.knowledgeFolder.findMany({
+      where: { type: { not: 'image' } },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
     const folders = folderRows.map(folderFromRow);
     const folderOrder = new Map(folderRows.map((f, i) => [f.folderId, i]));
     // 桌面 ORDER BY COALESCE(f.sort_order,0), folder_id, sort_order, created_at DESC, document_id
     const docRows = await prisma.knowledgeDocument.findMany({
+      where: { folderId: { in: folderRows.map((folder) => folder.folderId) } },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }, { documentId: 'asc' }],
     });
     const documents = docRows
@@ -478,20 +561,24 @@ export function createKnowledgeBaseStore(prisma: PrismaClient) {
     return { folders, documents };
   }
 
-  async function createFolder(name: unknown): Promise<FolderDto> {
+  async function createFolder(name: unknown, folderType: unknown = 'document'): Promise<FolderDto> {
+    const type = normalizeFolderType(folderType);
     const timestamp = now();
     const max = await prisma.knowledgeFolder.aggregate({ _max: { sortOrder: true } });
     const sortOrder = (max._max.sortOrder ?? -1) + 1;
     const folderId = createId('folder');
     const row = await prisma.knowledgeFolder.create({
-      data: { folderId, name: safeName(name), sortOrder, createdAt: timestamp, updatedAt: timestamp },
+      data: { folderId, name: safeName(name), type, sortOrder, createdAt: timestamp, updatedAt: timestamp },
     });
     return folderFromRow(row);
   }
 
-  async function renameFolder(folderId: string, name: unknown): Promise<FolderDto> {
+  async function renameFolder(folderId: string, name: unknown, folderType: unknown = 'document'): Promise<FolderDto> {
+    const type = normalizeFolderType(folderType);
     const existing = await prisma.knowledgeFolder.findUnique({ where: { folderId } });
-    if (!existing) throw new Error('知识库文件夹不存在');
+    if (!existing || normalizeFolderType(existing.type) !== type) {
+      throw new Error(type === 'image' ? '图片文件夹不存在或无权访问' : '知识库文件夹不存在');
+    }
     const row = await prisma.knowledgeFolder.update({
       where: { folderId },
       data: { name: safeName(name), updatedAt: now() },
@@ -506,6 +593,7 @@ export function createKnowledgeBaseStore(prisma: PrismaClient) {
   ): Promise<{ success: true; message: string; index: { folders: FolderDto[]; documents: DocumentDto[] } }> {
     const normalizedPosition = normalizeDropPosition(position);
     const rows = await prisma.knowledgeFolder.findMany({
+      where: { type: { not: 'image' } },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       select: { folderId: true },
     });
@@ -526,9 +614,23 @@ export function createKnowledgeBaseStore(prisma: PrismaClient) {
     return { success: true, message: '文件夹排序已保存', index: await list() };
   }
 
-  async function deleteFolder(folderId: string): Promise<{ success: true; message: string }> {
+  async function deleteFolder(folderId: string, folderType: unknown = 'document'): Promise<{ success: true; message: string }> {
+    const type = normalizeFolderType(folderType);
     const folder = await prisma.knowledgeFolder.findUnique({ where: { folderId } });
-    if (!folder) throw new Error('知识库文件夹不存在');
+    if (!folder || normalizeFolderType(folder.type) !== type) {
+      throw new Error(type === 'image' ? '图片文件夹不存在或无权访问' : '知识库文件夹不存在');
+    }
+    if (type === 'image') {
+      const images = await prisma.knowledgeImage.findMany({ where: { folderId } });
+      await prisma.$transaction(async (client) => {
+        await client.knowledgeImage.deleteMany({ where: { folderId } });
+        await client.knowledgeFolder.delete({ where: { folderId } });
+      });
+      for (const image of images) {
+        await removeImageDirectory(image.filePath);
+      }
+      return { success: true, message: `已删除文件夹“${folder.name}”及 ${images.length} 张图片` };
+    }
     const childDocs = await prisma.knowledgeDocument.findMany({
       where: { folderId },
       select: { documentId: true, fileName: true },
@@ -564,7 +666,7 @@ export function createKnowledgeBaseStore(prisma: PrismaClient) {
       throw new Error('该文档正在处理中，请完成后再移动');
     }
     const targetFolder = await prisma.knowledgeFolder.findUnique({ where: { folderId: targetFolderId } });
-    if (!targetFolder) throw new Error('目标知识库文件夹不存在');
+    if (!targetFolder || normalizeFolderType(targetFolder.type) === 'image') throw new Error('目标知识库文件夹不存在');
     const normalizedPosition = normalizeDropPosition(position);
     const targetDocId = targetDocumentId ? String(targetDocumentId) : '';
     if (targetDocId) {
@@ -1004,6 +1106,291 @@ export function createKnowledgeBaseStore(prisma: PrismaClient) {
     });
   }
 
+  // ===== 文档知识库全局检索（跨文件夹/文档/条目，仅 status=success 的文档）=====
+  async function search(request: { keyword?: unknown; page?: unknown } = {}): Promise<KnowledgeSearchPage> {
+    const keyword = normalizeSearchKeyword(request?.keyword);
+    if (!keyword) {
+      return { items: [], total: 0, page: 1, pageSize: KNOWLEDGE_SEARCH_PAGE_SIZE };
+    }
+    const contains = { contains: keyword, mode: 'insensitive' as const };
+    const itemSelect = {
+      id: true,
+      documentId: true,
+      itemId: true,
+      title: true,
+      resume: true,
+      content: true,
+      sortOrder: true,
+    } as const;
+    const [matchingItems, fileNameDocs] = await Promise.all([
+      prisma.knowledgeItem.findMany({
+        where: { OR: [{ title: contains }, { resume: contains }, { content: contains }] },
+        select: itemSelect,
+      }),
+      prisma.knowledgeDocument.findMany({
+        where: { status: 'success', fileName: contains },
+        select: { documentId: true },
+      }),
+    ]);
+    const fileDocIds = fileNameDocs.map((doc) => doc.documentId);
+    const candidateDocIds = [...new Set([...matchingItems.map((item) => item.documentId), ...fileDocIds])];
+    if (!candidateDocIds.length) {
+      return { items: [], total: 0, page: 1, pageSize: KNOWLEDGE_SEARCH_PAGE_SIZE };
+    }
+    const [documents, fileItems] = await Promise.all([
+      prisma.knowledgeDocument.findMany({
+        where: { documentId: { in: candidateDocIds }, status: 'success' },
+        select: { documentId: true, folderId: true, fileName: true, updatedAt: true },
+      }),
+      fileDocIds.length
+        ? prisma.knowledgeItem.findMany({
+            where: { documentId: { in: fileDocIds } },
+            select: itemSelect,
+          })
+        : Promise.resolve([]),
+    ]);
+    if (!documents.length) {
+      return { items: [], total: 0, page: 1, pageSize: KNOWLEDGE_SEARCH_PAGE_SIZE };
+    }
+    const folders = await prisma.knowledgeFolder.findMany({
+      where: {
+        folderId: { in: [...new Set(documents.map((doc) => doc.folderId))] },
+        type: { not: 'image' },
+      },
+      select: { folderId: true, name: true },
+    });
+    const folderNames = new Map(folders.map((folder) => [folder.folderId, folder.name]));
+    const docById = new Map(
+      documents
+        .filter((doc) => folderNames.has(doc.folderId))
+        .map((doc) => [doc.documentId, doc]),
+    );
+    const itemByKey = new Map<string, (typeof matchingItems)[number]>();
+    for (const item of matchingItems) {
+      if (docById.has(item.documentId)) itemByKey.set(`${item.documentId}:${item.itemId}`, item);
+    }
+    for (const item of fileItems) {
+      if (docById.has(item.documentId)) itemByKey.set(`${item.documentId}:${item.itemId}`, item);
+    }
+    const rows: KnowledgeSearchRow[] = [];
+    for (const item of itemByKey.values()) {
+      const doc = docById.get(item.documentId);
+      if (!doc) continue;
+      rows.push({
+        documentId: item.documentId,
+        folderId: doc.folderId,
+        folderName: folderNames.get(doc.folderId) || '',
+        fileName: doc.fileName,
+        itemId: item.itemId,
+        title: item.title,
+        resume: item.resume,
+        content: item.content,
+        documentUpdatedAt: doc.updatedAt,
+        itemSortOrder: Number(item.sortOrder || 0),
+        itemRowId: Number(item.id || 0),
+      });
+    }
+    return searchKnowledgeRows(rows, request);
+  }
+
+  // ===== 图片知识库 =====
+  async function getImageFolder(folderId: string) {
+    const folder = await prisma.knowledgeFolder.findUnique({ where: { folderId } });
+    if (!folder || normalizeFolderType(folder.type) !== 'image') {
+      throw new Error('图片文件夹不存在或无权访问');
+    }
+    return folder;
+  }
+
+  async function getImageRecord(imageId: string) {
+    const image = await prisma.knowledgeImage.findUnique({ where: { imageId } });
+    if (!image) throw new Error('图片不存在或无权访问');
+    const folder = await prisma.knowledgeFolder.findUnique({ where: { folderId: image.folderId } });
+    if (!folder || normalizeFolderType(folder.type) !== 'image') {
+      throw new Error('图片不存在或无权访问');
+    }
+    return { image, folder };
+  }
+
+  async function removeImageDirectory(filePath: string): Promise<void> {
+    const directory = imageDirectoryFromFilePath(filePath);
+    if (!directory) return;
+    const abs = resolveScopedKnowledgePath(kb.kbRoot, directory);
+    const imagesRoot = path.resolve(kb.kbRoot, 'images');
+    if (!abs || !isPathInsideDirectory(imagesRoot, abs)) return;
+    await fs.rm(abs, { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  async function listImageFolders(): Promise<FolderDto[]> {
+    const rows = await prisma.knowledgeFolder.findMany({
+      where: { type: 'image' },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    return rows.map(folderFromRow);
+  }
+
+  async function listImages(folderId: string): Promise<ImageDto[]> {
+    await getImageFolder(folderId);
+    const rows = await prisma.knowledgeImage.findMany({
+      where: { folderId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }, { imageId: 'asc' }],
+    });
+    return rows.map(imageFromRow);
+  }
+
+  async function searchImages(keyword: unknown): Promise<ImageDto[]> {
+    const query = String(keyword ?? '').trim();
+    if (!query) return [];
+    const folders = await prisma.knowledgeFolder.findMany({
+      where: { type: 'image' },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: { folderId: true },
+    });
+    const folderOrder = new Map(folders.map((folder, index) => [folder.folderId, index]));
+    if (!folderOrder.size) return [];
+    const contains = { contains: query, mode: 'insensitive' as const };
+    const rows = await prisma.knowledgeImage.findMany({
+      where: {
+        folderId: { in: [...folderOrder.keys()] },
+        OR: [{ name: contains }, { description: contains }, { fileName: contains }, { tagsJson: contains }],
+      },
+    });
+    rows.sort((left, right) => (
+      (folderOrder.get(left.folderId) ?? 0) - (folderOrder.get(right.folderId) ?? 0)
+      || Number(left.sortOrder || 0) - Number(right.sortOrder || 0)
+      || String(right.createdAt).localeCompare(String(left.createdAt))
+      || left.imageId.localeCompare(right.imageId)
+    ));
+    return rows.map(imageFromRow);
+  }
+
+  async function createImage(folderId: string, input: CreateKnowledgeImageInput): Promise<ImageDto> {
+    await getImageFolder(folderId);
+    const validated = validateKnowledgeImageBuffer(input.buffer, input.mimeType, input.fileName);
+    const imageId = createId('kbimg');
+    const relativeDirectory = `images/${imageId}`;
+    const relativeFilePath = `${relativeDirectory}/source${validated.extension}`;
+    const absoluteDirectory = kb.resolve(relativeDirectory);
+    const absoluteFilePath = kb.resolve(relativeFilePath);
+    try {
+      await fs.mkdir(absoluteDirectory, { recursive: true });
+      await fs.writeFile(absoluteFilePath, validated.buffer);
+    } catch (error) {
+      await fs.rm(absoluteDirectory, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+    try {
+      const max = await prisma.knowledgeImage.aggregate({ _max: { sortOrder: true }, where: { folderId } });
+      const timestamp = now();
+      const fileName = safeName(input.fileName);
+      const requestedName = typeof input.name === 'string' ? input.name.trim() : '';
+      const displayName = safeName(requestedName || fileName.replace(/\.[^.]+$/, ''));
+      const row = await prisma.knowledgeImage.create({
+        data: {
+          imageId,
+          folderId,
+          name: displayName,
+          description: typeof input.description === 'string' ? input.description : '',
+          tagsJson: JSON.stringify(normalizeKnowledgeImageTags(input.tags)),
+          fileName,
+          mimeType: validated.mimeType,
+          size: validated.buffer.length,
+          filePath: relativeFilePath,
+          thumbnailPath: '',
+          sortOrder: (max._max.sortOrder ?? -1) + 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      });
+      return imageFromRow(row);
+    } catch (error) {
+      await fs.rm(absoluteDirectory, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async function updateImage(imageId: string, patch: UpdateKnowledgeImagePatch = {}): Promise<ImageDto> {
+    const { image } = await getImageRecord(imageId);
+    const data: Prisma.KnowledgeImageUncheckedUpdateInput = { updatedAt: now() };
+    if (hasOwn(patch, 'name')) data.name = safeName(patch.name);
+    if (hasOwn(patch, 'description')) data.description = String(patch.description ?? '');
+    if (hasOwn(patch, 'tags')) data.tagsJson = JSON.stringify(normalizeKnowledgeImageTags(patch.tags));
+    const sortOrder = hasOwn(patch, 'sort_order') ? patch.sort_order : hasOwn(patch, 'sortOrder') ? patch.sortOrder : undefined;
+    if (sortOrder !== undefined) {
+      const nextSortOrder = Number(sortOrder);
+      if (Number.isFinite(nextSortOrder)) data.sortOrder = Math.trunc(nextSortOrder);
+    }
+    const row = await prisma.knowledgeImage.update({ where: { imageId }, data });
+    return imageFromRow(row);
+  }
+
+  async function deleteImage(imageId: string): Promise<{ success: true; message: string; imageId: string }> {
+    const { image } = await getImageRecord(imageId);
+    await prisma.knowledgeImage.delete({ where: { imageId } });
+    await removeImageDirectory(image.filePath);
+    return { success: true, message: `已删除图片“${image.name}”`, imageId };
+  }
+
+  async function readImageFile(image: KnowledgeImageRecord): Promise<Buffer> {
+    const absolutePath = resolveScopedKnowledgePath(kb.kbRoot, image.filePath);
+    if (!absolutePath) throw new Error('图片文件路径不合法');
+    try {
+      return await fs.readFile(absolutePath);
+    } catch {
+      throw new Error('图片文件不存在或无权访问');
+    }
+  }
+
+  async function readImageDataUrl(imageId: string): Promise<{ dataUrl: string; mimeType: string }> {
+    const { image } = await getImageRecord(imageId);
+    const buffer = await readImageFile(image);
+    return {
+      dataUrl: `data:${image.mimeType};base64,${buffer.toString('base64')}`,
+      mimeType: image.mimeType,
+    };
+  }
+
+  async function readImageThumbnailDataUrl(imageId: string): Promise<string> {
+    const { image } = await getImageRecord(imageId);
+    if (image.thumbnailPath) {
+      const absoluteThumb = resolveScopedKnowledgePath(kb.kbRoot, image.thumbnailPath);
+      if (absoluteThumb) {
+        try {
+          const thumb = await fs.readFile(absoluteThumb);
+          return `data:image/jpeg;base64,${thumb.toString('base64')}`;
+        } catch {
+          // 缩略图文件缺失时回退原图
+        }
+      }
+    }
+    const buffer = await readImageFile(image);
+    return `data:${image.mimeType};base64,${buffer.toString('base64')}`;
+  }
+
+  async function getImageSourceForThumbnail(imageId: string): Promise<{
+    imageId: string;
+    mimeType: string;
+    thumbnailPath: string;
+    buffer: Buffer;
+  }> {
+    const { image } = await getImageRecord(imageId);
+    const buffer = await readImageFile(image);
+    return { imageId: image.imageId, mimeType: image.mimeType, thumbnailPath: image.thumbnailPath, buffer };
+  }
+
+  async function saveImageThumbnail(imageId: string, buffer: Buffer): Promise<void> {
+    const { image } = await getImageRecord(imageId);
+    const relativePath = `images/${image.imageId}/thumb.jpg`;
+    const absolutePath = resolveScopedKnowledgePath(kb.kbRoot, relativePath);
+    if (!absolutePath) throw new Error('图片文件路径不合法');
+    await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+    await fs.writeFile(absolutePath, buffer);
+    await prisma.knowledgeImage.update({
+      where: { imageId },
+      data: { thumbnailPath: relativePath, updatedAt: now() },
+    });
+  }
+
   return {
     list,
     createFolder,
@@ -1035,6 +1422,17 @@ export function createKnowledgeBaseStore(prisma: PrismaClient) {
     getOutlineReferences,
     getMigrationStatus,
     recoverInterruptedDocuments,
+    search,
+    listImageFolders,
+    listImages,
+    searchImages,
+    createImage,
+    updateImage,
+    deleteImage,
+    readImageDataUrl,
+    readImageThumbnailDataUrl,
+    getImageSourceForThumbnail,
+    saveImageThumbnail,
   };
 }
 
