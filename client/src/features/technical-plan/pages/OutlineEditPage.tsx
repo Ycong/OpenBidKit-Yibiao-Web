@@ -398,6 +398,7 @@ function OutlineEditPage({
   const [bidTemplateBusy, setBidTemplateBusy] = useState(false);
   const [bidTemplateFields, setBidTemplateFields] = useState<BidTemplateFieldDefinition[]>([]);
   const [bidTemplateValues, setBidTemplateValues] = useState<Record<string, unknown> | null>(null);
+  const [bidTemplateRuleTables, setBidTemplateRuleTables] = useState<BidTemplateRuleTableFill[]>([]);
   const [bidTemplateHasFilled, setBidTemplateHasFilled] = useState(false);
   const [bidTemplateFieldsOpen, setBidTemplateFieldsOpen] = useState(false);
   const [bidTemplateFieldsSaving, setBidTemplateFieldsSaving] = useState(false);
@@ -559,11 +560,13 @@ function OutlineEditPage({
       setBidTemplateMeta(state?.meta || null);
       setBidTemplateFields(Array.isArray(state?.fields?.fields) ? state.fields.fields : []);
       setBidTemplateValues(state?.values || null);
+      setBidTemplateRuleTables(Array.isArray(state?.ruleTables) ? state.ruleTables : []);
       setBidTemplateHasFilled(Boolean(state?.hasFilled));
     } catch {
       setBidTemplateMeta(null);
       setBidTemplateFields([]);
       setBidTemplateValues(null);
+      setBidTemplateRuleTables([]);
       setBidTemplateHasFilled(false);
     }
   };
@@ -610,6 +613,22 @@ function OutlineEditPage({
       await loadBidTemplateState();
     } catch (error) {
       showToast(error instanceof Error ? error.message : '商务模板字段回填失败', 'error');
+    } finally {
+      setBidTemplateFieldsSaving(false);
+    }
+  };
+
+  const generateBidTemplateRuleTables = async () => {
+    if (bidTemplateFieldsSaving) return;
+    try {
+      setBidTemplateFieldsSaving(true);
+      const result = await window.yibiao?.technicalPlan.generateBidTemplateRuleTables();
+      const warningCount = result?.warnings?.length || 0;
+      const unresolvedCount = result?.unresolved?.length || 0;
+      showToast(`AI 已编制 ${result?.tableCount || 0} 张规则表（${result?.rowCount || 0} 行）并回填 Word${unresolvedCount ? `，${unresolvedCount} 项待补充` : ''}${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
+      await loadBidTemplateState();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '规则表自动编制失败', 'error');
     } finally {
       setBidTemplateFieldsSaving(false);
     }
@@ -1801,9 +1820,11 @@ function OutlineEditPage({
         onOpenChange={setBidTemplateFieldsOpen}
         fields={bidTemplateFields}
         values={bidTemplateValues}
+        ruleTables={bidTemplateRuleTables}
         hasFilled={bidTemplateHasFilled}
         saving={bidTemplateFieldsSaving}
         onSave={saveBidTemplateFields}
+        onGenerateRuleTables={generateBidTemplateRuleTables}
       />
     </div>
   );

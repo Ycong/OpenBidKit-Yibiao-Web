@@ -103,6 +103,9 @@ export const technicalPlanApi = {
   importBidTemplateAttachmentFromAsset(payload: { library: string; itemId: string; fileId: string; certId?: string }): Promise<{ ok: boolean; attachment: BidTemplateAttachment }> {
     return http.post<{ ok: boolean; attachment: BidTemplateAttachment }>('/technical-plan/bid-template/attachments/from-asset', payload).then((r) => r.data);
   },
+  generateBidTemplateRuleTables(): Promise<BidTemplateRuleTablesGenerateResult> {
+    return http.post<BidTemplateRuleTablesGenerateResult>('/technical-plan/bid-template/rule-tables/generate', {}, { timeout: 300000 }).then((r) => r.data);
+  },
   generateBusinessTables(payload: { itemId?: string; itemIds?: string[] } = {}): Promise<BusinessTablesGenerateResult> {
     return http.post<BusinessTablesGenerateResult>('/technical-plan/business-tables/generate', payload).then((r) => r.data);
   },
@@ -157,6 +160,7 @@ export interface BidTemplateState {
   fields: BidTemplateFieldsDefinition | null;
   candidates?: unknown[];
   values?: Record<string, unknown> | null;
+  ruleTables?: BidTemplateRuleTableFill[] | null;
   hasFilled: boolean;
 }
 
@@ -228,12 +232,25 @@ export interface BidTemplateAssetImage {
 
 /** 规则表回填结构（fill-template-fields 的 rule_tables，RuleTableWriter 契约）。 */
 export interface BidTemplateRuleTableFill {
-  field_ids: string[];
+  field_ids?: string[];
+  slot?: string;
+  columns?: string[];
   rows: Array<{
     from?: number;
     like?: number;
+    group?: string;
+    values?: string[];
     cells?: Array<{ column: number; value: string }>;
   }>;
+}
+
+export interface BidTemplateRuleTablesGenerateResult {
+  ok: boolean;
+  ruleTables: BidTemplateRuleTableFill[];
+  tableCount: number;
+  rowCount: number;
+  unresolved: Array<{ table_id?: string; slot?: string; row?: number; column?: string; reason: string }>;
+  warnings: string[];
 }
 
 export interface BidTemplateExtractResult {

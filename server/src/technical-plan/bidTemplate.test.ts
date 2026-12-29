@@ -304,6 +304,11 @@ test('saveBidTemplateFields: 普通字段与规则表分别落入 values / rule_
     assert.ok(captured);
     assert.deepEqual((captured as Record<string, unknown>).values, [{ id: 'f0002', value: '某公司' }]);
     assert.deepEqual((captured as Record<string, unknown>).rule_tables, ruleTables);
+    // 之后只改普通字段保存时，已保存的规则表仍随请求提交，不会丢失。
+    captured = null;
+    await svc.saveBidTemplateFields(projectId, [{ id: 'f0002', value: '某公司（更新）' }]);
+    assert.ok(captured);
+    assert.deepEqual((captured as Record<string, unknown>).rule_tables, ruleTables);
   } finally {
     if (previous === undefined) delete process.env.YIBIAO_DATA_DIR;
     else process.env.YIBIAO_DATA_DIR = previous;

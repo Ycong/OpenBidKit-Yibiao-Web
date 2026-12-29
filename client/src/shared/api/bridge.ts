@@ -112,6 +112,7 @@ interface WebBridge {
     uploadBidTemplateAttachment: (file: File) => Promise<{ ok: boolean; attachment: import('./technical-plan').BidTemplateAttachment }>;
     getBidTemplateAssetImages: () => Promise<{ ok: boolean; images: import('./technical-plan').BidTemplateAssetImage[] }>;
     importBidTemplateAttachmentFromAsset: (payload: { library: string; itemId: string; fileId: string; certId?: string }) => Promise<{ ok: boolean; attachment: import('./technical-plan').BidTemplateAttachment }>;
+    generateBidTemplateRuleTables: () => Promise<import('./technical-plan').BidTemplateRuleTablesGenerateResult>;
     generateBusinessTables: (payload?: { itemId?: string; itemIds?: string[] }) => Promise<import('./technical-plan').BusinessTablesGenerateResult>;
   };
   knowledgeBase: {
@@ -369,6 +370,7 @@ export function installWebBridge(): void {
       uploadBidTemplateAttachment: (file) => technicalPlanApi.uploadBidTemplateAttachment(file),
       getBidTemplateAssetImages: () => technicalPlanApi.getBidTemplateAssetImages(),
       importBidTemplateAttachmentFromAsset: (payload) => technicalPlanApi.importBidTemplateAttachmentFromAsset(payload),
+      generateBidTemplateRuleTables: () => technicalPlanApi.generateBidTemplateRuleTables(),
       generateBusinessTables: (payload) => technicalPlanApi.generateBusinessTables(payload),
     },
 

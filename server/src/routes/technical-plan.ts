@@ -114,6 +114,24 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     }
   });
 
+  // AI 自动编制规则表（清单表逐行/补行 + table 槽位新建表），生成 rule_tables 后回填 template-filled.docx。
+  app.post('/technical-plan/bid-template/rule-tables/generate', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const bidTemplate = createBidTemplateService({ prisma });
+    try {
+      const project = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
+      if (!project) return reply.code(404).send({ error: '项目不存在。' });
+      const config = await buildMerged(prisma, project.ownerId);
+      const ai = getAiService();
+      const requestJson = (request: Record<string, unknown>) => ai.requestJson({ ...config, __sseProjectId: projectId }, request);
+      return await bidTemplate.generateBidTemplateRuleTables(projectId, { requestJson });
+    } catch (error) {
+      const message = (error as Error).message || '规则表自动编制失败';
+      req.log.warn({ err: error, projectId }, 'bid-template rule tables generate failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
   // 读取最终商务模板版式（read-template-layout），供字段对话框按原段落/表格预览。
   app.get('/technical-plan/bid-template/layout', async (req, reply) => {
     const projectId = Number(getProjectId(req));

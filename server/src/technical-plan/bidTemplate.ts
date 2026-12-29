@@ -43,6 +43,11 @@ import {
   type TemplateFieldSelection,
 } from './bidTemplateClassification';
 import type { BidTemplatePromptContext } from './bidTemplatePrompt';
+import {
+  buildRuleTableGenerationMessages,
+  collectRuleTableSpecs,
+  normalizeRuleTableGeneration,
+} from './bidTemplateRuleTables';
 
 export {
   buildTemplateFieldSelections,
@@ -77,6 +82,7 @@ export const BID_TEMPLATE_TEXT_NAME = 'template-text.txt';
 export const BID_TEMPLATE_PREVIEW_NAME = 'template-preview.txt';
 /** 槽位分类结果（AI 或本地兜底）落盘，便于复现与排查。 */
 export const BID_TEMPLATE_CLASSIFICATION_NAME = 'classification.json';
+export const BID_TEMPLATE_RULE_TABLES_NAME = 'rule-tables.json';
 export const BID_TEMPLATE_ATTACHMENTS_DIR_NAME = 'attachments';
 const ATTACHMENT_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
 const ATTACHMENT_IMAGE_MIME: Record<string, string> = {
@@ -112,12 +118,16 @@ export interface BidTemplateAssetImage {
   fileUrl: string;
 }
 
-/** 规则表回填：清单表给出本表全部规则字段与要原地填写/新增的行（RuleTableWriter 契约）。 */
+/** 规则表回填：清单表给出 field_ids，表格位置给出 slot；规则/数值形状遵循 RuleTableWriter 契约。 */
 export interface BidTemplateRuleTableFill {
-  field_ids: string[];
+  field_ids?: string[];
+  slot?: string;
+  columns?: string[];
   rows: Array<{
     from?: number;
     like?: number;
+    group?: string;
+    values?: string[];
     cells?: Array<{ column: number; value: string }>;
   }>;
 }
@@ -393,6 +403,61 @@ function assertHelperAvailable(service: OpenXmlHelperService): void {
   }
 }
 
+/** 把持久化/客户端的字段值条目规范化为 fill-template-fields 的 values 项。 */
+function toFillValue(item: Record<string, unknown>): BidTemplateFieldFillValue {
+  const value: BidTemplateFieldFillValue = { id: String(item.id || '').trim() };
+  if (Array.isArray(item.selected)) value.selected = item.selected.map((entry) => String(entry ?? '').trim()).filter(Boolean);
+  else if (item.option !== undefined && item.option !== null) value.option = String(item.option).trim();
+  else if (item.image !== undefined && item.image !== null) value.image = String(item.image).trim();
+  else if (item.blank === true) value.blank = true;
+  else value.value = String(item.value ?? '').trim();
+  return value;
+}
+
+function ruleTableKey(table: BidTemplateRuleTableFill): string {
+  if (table.slot) return `slot:${table.slot}`;
+  return `list:${[...(table.field_ids || [])].sort().join(',')}`;
+}
+
+/**
+ * 合并规则表：AI 编制的 like 新增行、slot 表格和未涉及的原表行保留；
+ * 客户端手工提交的清单表按 from 行覆盖对应原表行（用于在 AI 结果上微调）。
+ */
+export function mergeRuleTableFills(persisted: BidTemplateRuleTableFill[], incoming: BidTemplateRuleTableFill[]): BidTemplateRuleTableFill[] {
+  const merged: BidTemplateRuleTableFill[] = (Array.isArray(persisted) ? persisted : [])
+    .filter((table) => table && typeof table === 'object')
+    .map((table) => ({ ...table, rows: [...(table.rows || [])] }));
+  for (const table of incoming || []) {
+    if (!table || typeof table !== 'object' || !Array.isArray(table.rows)) continue;
+    const key = ruleTableKey(table);
+    const index = merged.findIndex((item) => ruleTableKey(item) === key);
+    if (key.startsWith('slot:')) {
+      if (index >= 0) merged[index] = table;
+      else merged.push(table);
+      continue;
+    }
+    if (index < 0) {
+      merged.push(table);
+      continue;
+    }
+    const base = merged[index];
+    const rows = [...(base.rows || [])];
+    for (const row of table.rows) {
+      if (typeof row.from === 'number') {
+        const existing = rows.findIndex((item) => item.from === row.from);
+        if (existing >= 0) rows[existing] = row;
+        else rows.push(row);
+      } else if (typeof row.like === 'number' || row.group !== undefined || Array.isArray(row.values)) {
+        rows.push(row);
+      }
+    }
+    // from 行须递增（RuleTableWriter 校验）；按所照行号稳定排序保留 like 的插入位置。
+    rows.sort((a, b) => (a.from ?? a.like ?? 0) - (b.from ?? b.like ?? 0));
+    merged[index] = { ...base, rows };
+  }
+  return merged;
+}
+
 /** 同步判断项目是否已抽取商务模板（供导出路由快速选择导出链路）。 */
 export function hasBidTemplateFiles(projectId: number): boolean {
   try {
@@ -482,6 +547,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       classificationAbs: path.join(dir, BID_TEMPLATE_CLASSIFICATION_NAME),
       attachmentsDir: path.join(dir, BID_TEMPLATE_ATTACHMENTS_DIR_NAME),
       attachmentsRelativeDir: bidTemplateRelativePath(BID_TEMPLATE_ATTACHMENTS_DIR_NAME),
+      ruleTablesAbs: path.join(dir, BID_TEMPLATE_RULE_TABLES_NAME),
     };
   }
 
@@ -544,6 +610,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       fs.rm(files.textAbs, { force: true }),
       fs.rm(files.previewAbs, { force: true }),
       fs.rm(files.classificationAbs, { force: true }),
+      fs.rm(files.ruleTablesAbs, { force: true }),
     ]).catch(() => undefined);
 
     // 扫描候选字段与模版正文 → AI 语义分类（失败回退本地确定性分类）→ apply-template-fields 生成带内容控件的最终模板与字段清单。
@@ -644,6 +711,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     fields: BidTemplateFieldDefinitions | null;
     candidates: BidTemplateCandidate[];
     values: Record<string, unknown> | null;
+    ruleTables: BidTemplateRuleTableFill[];
     hasFilled: boolean;
   }> {
     const files = pathsFor(projectId);
@@ -655,6 +723,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       : null;
     const candidates = readJsonFile<BidTemplateCandidate[]>(files.candidatesAbs, []);
     const values = readJsonFile<Record<string, unknown> | null>(files.valuesAbs, null);
+    const ruleTables = readJsonFile<{ ruleTables?: BidTemplateRuleTableFill[] } | null>(files.ruleTablesAbs, null)?.ruleTables || [];
     let hasFilled = false;
     try {
       await fs.access(files.filledAbs);
@@ -662,7 +731,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch {
       hasFilled = false;
     }
-    return { meta, fields, candidates, values, hasFilled };
+    return { meta, fields, candidates, values, ruleTables, hasFilled };
   }
 
   /** 读取最终商务模板的版式（read-template-layout），字段控件以 field_id 标记，供前端按原版式预览。 */
@@ -843,27 +912,111 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     if (unknownIds.length) {
       throw new Error(`模板字段不存在：${unknownIds.map((id) => id || '（空）').join('、')}`);
     }
-    const payload = normalized.map((item) => {
-      const value: BidTemplateFieldFillValue = { id: String(item.id || '').trim() };
-      if (Array.isArray(item.selected)) value.selected = item.selected.map((entry) => String(entry ?? '').trim()).filter(Boolean);
-      else if (item.option !== undefined && item.option !== null) value.option = String(item.option).trim();
-      else if (item.image !== undefined && item.image !== null) value.image = String(item.image).trim();
-      else if (item.blank === true) value.blank = true;
-      else value.value = String(item.value ?? '').trim();
-      return value;
-    });
+    const payload = normalized.map(toFillValue);
     const normalizedRuleTables = (Array.isArray(ruleTables) ? ruleTables : [])
       .filter((item) => item && typeof item === 'object') as BidTemplateRuleTableFill[];
+    const persistedRuleTables = readJsonFile<{ ruleTables?: BidTemplateRuleTableFill[] } | null>(files.ruleTablesAbs, null)?.ruleTables || [];
+    const mergedRuleTables = mergeRuleTableFills(persistedRuleTables, normalizedRuleTables);
     await service.fillTemplateFields(files.workspaceDir, {
       input: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
       output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
       values: payload,
-      ...(normalizedRuleTables.length ? { rule_tables: normalizedRuleTables } : {}),
+      ...(mergedRuleTables.length ? { rule_tables: mergedRuleTables } : {}),
     });
     const valueMap: Record<string, unknown> = {};
     for (const item of normalized) valueMap[String(item.id || '').trim()] = item;
     await fs.writeFile(files.valuesAbs, JSON.stringify(valueMap, null, 2), 'utf8');
+    if (mergedRuleTables.length) {
+      await fs.writeFile(files.ruleTablesAbs, JSON.stringify({ ruleTables: mergedRuleTables, savedAt: new Date().toISOString() }, null, 2), 'utf8');
+    }
     return { ok: true, filled: true, fieldCount: payload.length };
+  }
+
+  /** 调用 AI 自动编制规则表（清单表逐行/补行 + table 槽位新建表），写入 rule_tables 并回填 Word。 */
+  async function generateBidTemplateRuleTables(
+    projectId: number,
+    options: { requestJson?: (request: Record<string, unknown>) => Promise<unknown> } = {},
+  ): Promise<{
+    ok: true;
+    ruleTables: BidTemplateRuleTableFill[];
+    tableCount: number;
+    rowCount: number;
+    unresolved: Array<{ table_id?: string; slot?: string; row?: number; column?: string; reason: string }>;
+    warnings: string[];
+  }> {
+    assertHelperAvailable(service);
+    if (!options.requestJson) throw new Error('AI 服务不可用，无法自动编制规则表。');
+    const files = pathsFor(projectId);
+    const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
+    const fields = Array.isArray(definitions?.fields) ? definitions!.fields! : [];
+    if (!fields.length) throw new Error('尚未生成商务模板字段，请先重新抽取商务模板。');
+    try {
+      await fs.access(files.finalAbs);
+    } catch {
+      throw new Error('商务模板最终底稿不存在，请重新抽取商务模板。');
+    }
+    const layout = await service.readTemplateLayout(files.workspaceDir, bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME));
+    const specs = collectRuleTableSpecs(layout, fields);
+    if (!specs.tables.length && !specs.slots.length) {
+      throw new Error('当前商务模板没有可自动编制的规则表（需要 fill_by="rule" 字段或 kind="table" 表格位置）。');
+    }
+    const plan = (await store.loadTechnicalPlan(projectId)) as unknown as Record<string, unknown>;
+    const tasks = (plan.bidAnalysisTasks || {}) as Record<string, { label?: string; status?: string; content?: string }>;
+    const globalFacts = Array.isArray(plan.globalFacts) ? plan.globalFacts as Array<{ title?: string; content?: string }> : [];
+    const responseRequirements = tasks.responseFileRequirements as unknown;
+    const responseText = typeof responseRequirements === 'string'
+      ? responseRequirements
+      : String((responseRequirements as { content?: unknown } | null | undefined)?.content || '');
+    const outline = ((plan.outlineData as { outline?: unknown[] } | null)?.outline || []) as Array<Record<string, unknown>>;
+    const tenderMarkdown = await store.readTenderMarkdown(projectId).catch(() => '');
+    const messages = buildRuleTableGenerationMessages({
+      specs,
+      context: {
+        projectOverview: String(plan.projectOverview || ''),
+        responseFileRequirements: responseText,
+        bidAnalysisTasks: tasks,
+        globalFacts,
+        outline,
+        tenderMarkdown,
+      },
+    });
+    const raw = await options.requestJson({
+      messages,
+      temperature: 0.2,
+      logTitle: '商务模板规则表编制',
+    });
+    const normalized = normalizeRuleTableGeneration(raw, specs);
+    if (!normalized.ruleTables.length) {
+      const detail = normalized.warnings.length ? `：${normalized.warnings.slice(0, 3).join('；')}` : '';
+      throw new Error(`AI 未生成可用的规则表${detail}`);
+    }
+    // 保留已保存的普通字段值，避免 AI 回填规则表时把它们清掉。
+    const existingValues = readJsonFile<Record<string, unknown> | null>(files.valuesAbs, null) || {};
+    const knownIds = new Set(fields.map((field) => String(field.id || '')));
+    const existingPayload = Object.values(existingValues)
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .filter((item) => knownIds.has(String(item.id || '').trim()))
+      .map(toFillValue);
+    await service.fillTemplateFields(files.workspaceDir, {
+      input: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
+      output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
+      values: existingPayload,
+      rule_tables: normalized.ruleTables,
+    });
+    await fs.writeFile(files.ruleTablesAbs, JSON.stringify({
+      ruleTables: normalized.ruleTables,
+      unresolved: normalized.unresolved,
+      warnings: normalized.warnings,
+      generatedAt: new Date().toISOString(),
+    }, null, 2), 'utf8');
+    return {
+      ok: true,
+      ruleTables: normalized.ruleTables,
+      tableCount: normalized.tableCount,
+      rowCount: normalized.rowCount,
+      unresolved: normalized.unresolved,
+      warnings: normalized.warnings,
+    };
   }
 
   /**
@@ -921,6 +1074,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     readBidTemplateState,
     readBidTemplateLayout,
     saveBidTemplateFields,
+    generateBidTemplateRuleTables,
     saveBidTemplateAttachment,
     listBidTemplateAttachments,
     resolveBidTemplateAttachment,

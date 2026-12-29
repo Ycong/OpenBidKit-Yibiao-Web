@@ -6,16 +6,18 @@ import { useEffect, useMemo, useState } from 'react';
 import type { BidTemplateAssetImage, BidTemplateFieldDefinition, BidTemplateLayout, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
 import BusinessTemplateAttachmentField from './BusinessTemplateAttachmentField';
 import BusinessTemplateLayoutPreview from './BusinessTemplateLayoutPreview';
-import BusinessTemplateRuleTables, { buildRuleTableFills, collectRuleTables } from './BusinessTemplateRuleTables';
+import BusinessTemplateRuleTables, { buildRuleTableFills, collectRuleTables, extractRuleTableDraftValues } from './BusinessTemplateRuleTables';
 
 interface BusinessTemplateFieldsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   fields: BidTemplateFieldDefinition[];
   values?: Record<string, unknown> | null;
+  ruleTables?: BidTemplateRuleTableFill[] | null;
   hasFilled?: boolean;
   saving?: boolean;
   onSave: (values: Array<Record<string, unknown>>, ruleTables?: BidTemplateRuleTableFill[]) => Promise<void> | void;
+  onGenerateRuleTables?: () => Promise<void> | void;
 }
 
 interface FieldDraft {
@@ -48,9 +50,11 @@ export default function BusinessTemplateFieldsDialog({
   onOpenChange,
   fields,
   values,
+  ruleTables: savedRuleTables,
   hasFilled,
   saving,
   onSave,
+  onGenerateRuleTables,
 }: BusinessTemplateFieldsDialogProps) {
   const [drafts, setDrafts] = useState<Record<string, FieldDraft>>({});
   const [keyword, setKeyword] = useState('');
@@ -61,6 +65,7 @@ export default function BusinessTemplateFieldsDialog({
   const [assetImages, setAssetImages] = useState<BidTemplateAssetImage[]>([]);
   const [assetsLoading, setAssetsLoading] = useState(false);
   const [assetsError, setAssetsError] = useState('');
+  const [generatingRuleTables, setGeneratingRuleTables] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -137,6 +142,27 @@ export default function BusinessTemplateFieldsDialog({
     () => fields.filter((field) => resolveFieldKind(field) !== 'table' && !ruleTableFieldIds.has(field.id)),
     [fields, ruleTableFieldIds],
   );
+
+  // 已保存的规则表（AI 或手工）回显到模板原表行草稿；仅填充空值，不覆盖用户正在编辑的内容。
+  useEffect(() => {
+    if (!open || !savedRuleTables?.length || !ruleTables.length) return;
+    const saved = extractRuleTableDraftValues(ruleTables, savedRuleTables);
+    const entries = Object.entries(saved);
+    if (!entries.length) return;
+    setDrafts((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [id, text] of entries) {
+        if (!text) continue;
+        const draft = next[id] || { text: '', selected: [], option: '', image: '' };
+        if (!draft.text.trim()) {
+          next[id] = { ...draft, text };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [open, savedRuleTables, ruleTables]);
 
   const filteredFields = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
@@ -246,6 +272,29 @@ export default function BusinessTemplateFieldsDialog({
                 版式预览
               </button>
             </div>
+            {(ruleTables.length > 0 || tableSlotFields.length > 0) && onGenerateRuleTables && (
+              <div className="business-template-ai-rule-actions">
+                <button
+                  type="button"
+                  className="secondary-action"
+                  disabled={saving || generatingRuleTables}
+                  onClick={() => {
+                    if (generatingRuleTables) return;
+                    setGeneratingRuleTables(true);
+                    Promise.resolve(onGenerateRuleTables())
+                      .catch(() => undefined)
+                      .finally(() => setGeneratingRuleTables(false));
+                  }}
+                >
+                  {generatingRuleTables ? '正在自动编制规则表…' : 'AI 自动编制规则表'}
+                </button>
+                {savedRuleTables && savedRuleTables.length > 0 && (
+                  <span className="business-template-ai-rule-summary">
+                    已保存 {savedRuleTables.length} 张规则表（{savedRuleTables.reduce((sum, table) => sum + (table.rows?.length || 0), 0)} 行，含 AI 补行/新建表）；保存普通字段时会一并保留。
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {view === 'preview' ? (

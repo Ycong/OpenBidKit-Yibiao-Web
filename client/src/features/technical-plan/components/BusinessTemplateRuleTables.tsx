@@ -143,6 +143,30 @@ export function buildRuleTableFills(tables: RuleTableStructure[], drafts: Record
   return fills;
 }
 
+/** 从已保存（AI 或手工）的 rule_tables 反推模板原表行各规则字段的草稿值，供对话框回显编辑。 */
+export function extractRuleTableDraftValues(tables: RuleTableStructure[], fills: BidTemplateRuleTableFill[]): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const fill of fills || []) {
+    if (fill.slot) continue;
+    const ids = new Set(fill.field_ids || []);
+    const table = tables.find((item) => item.fieldIds.every((id) => ids.has(id)));
+    if (!table) continue;
+    for (const row of fill.rows || []) {
+      if (typeof row.from !== 'number') continue;
+      const structureRow = table.rows.find((item) => item.rowNumber === row.from);
+      if (!structureRow) continue;
+      for (const cell of row.cells || []) {
+        const structureCell = structureRow.cells.find((item) => item.column === cell.column && item.fieldIds.length);
+        if (!structureCell) continue;
+        for (const fieldId of structureCell.fieldIds) {
+          if (!(fieldId in values)) values[fieldId] = cell.value;
+        }
+      }
+    }
+  }
+  return values;
+}
+
 interface BusinessTemplateRuleTablesProps {
   tables: RuleTableStructure[];
   fields: BidTemplateFieldDefinition[];
@@ -158,7 +182,7 @@ export default function BusinessTemplateRuleTables({ tables, fields, drafts, dis
       {tables.map((table) => (
         <section key={table.key} className="business-template-rule-table">
           <h3>{table.title} · 规则表</h3>
-          <p className="business-template-rule-table-hint">按原表行列填写规则和页码内容；只提交已填写的行，未填写的空白数据行会在回填时删除。</p>
+          <p className="business-template-rule-table-hint">按原表行列填写规则和页码内容；只提交已填写的行，未填写的空白数据行会在回填时删除。页码引用写成 {'{{YBPAGE:目录节点ID}}'} 或 {'{{YBPAGE:目录节点ID|text}}'}。</p>
           <div className="business-template-rule-table-wrap">
             <table className={table.borders ? 'has-borders' : undefined}>
               {table.columns.length > 0 && (

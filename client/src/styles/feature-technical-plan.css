@@ -5065,6 +5065,25 @@
   box-shadow: 0 1px 3px rgba(23, 32, 51, 0.12);
 }
 
+.business-template-ai-rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.business-template-ai-rule-actions .secondary-action {
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.outline-coverage-source-card .business-template-ai-rule-summary {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: #61708a;
+}
+
 .business-template-preview {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
