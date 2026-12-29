@@ -65,6 +65,7 @@ interface TaskServiceDeps {
     readOriginalTenderMarkdown(projectId: number): Promise<string>;
     readOriginalPlanMarkdown(projectId: number): Promise<string>;
     prepareBidSectionExtraction(projectId: number): Promise<Record<string, unknown>>;
+    resetContentGeneration?(projectId: number): Promise<Record<string, unknown>>;
   };
   rejectionCheckStore: {
     loadRejectionCheck(projectId: number): Promise<Record<string, unknown>>;
@@ -94,6 +95,7 @@ const TASK_DEFINITIONS: Record<string, TaskDefinition> = {
   'outline-generation': { label: '目录生成', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'outlineGenerationTask' },
   'global-facts-generation': { label: '全局事实设定', group: 'technical-plan', groupLabel: '技术方案', step: 4, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'globalFactsTask' },
   'content-generation': { label: '正文生成', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'contentGenerationTask' },
+  'bid-document-adjustment': { label: '正文 AI 调整', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidDocumentAdjustmentTask' },
   'rejection-items-extraction': { label: '无效与废标项解析', group: 'rejection-check', groupLabel: '废标项检查', step: 1, lockPolicy: 'group-exclusive', stateKey: 'rejectionCheck', field: 'extractionTask' },
   'rejection-check-run': { label: '废标项检查', group: 'rejection-check', groupLabel: '废标项检查', step: 2, lockPolicy: 'group-exclusive', stateKey: 'rejectionCheck', field: 'checkTask' },
   'duplicate-analysis': { label: '标书查重分析', group: 'duplicate-check', groupLabel: '标书查重', step: 2, lockPolicy: 'group-exclusive', stateKey: 'duplicateCheck', field: 'analysisTask' },
@@ -196,6 +198,13 @@ function buildTechnicalPlanSnapshot(task: BackgroundTaskState, state: Record<str
     copyPatchFields(patch, loaded, ['contentIllustrationPlan', 'contentGenerationRuntime']);
     if (!isActiveTaskStatus(task.status)) {
       copyPatchFields(patch, loaded, ['outlineData', 'contentGenerationSections', 'contentGenerationPlans', 'contentIllustrationPlan', 'contentGenerationRuntime']);
+    }
+  }
+
+  if (task.type === 'bid-document-adjustment') {
+    copyPatchFields(patch, loaded, ['documentAdjustmentEnabled', 'contentGenerationRuntime']);
+    if (!isActiveTaskStatus(task.status) || hasOwn(eventPatch, 'outlineData')) {
+      copyPatchFields(patch, loaded, ['outlineData', 'contentGenerationSections', 'contentGenerationPlans', 'contentIllustrationPlan', 'contentGenerationRuntime', 'contentGenerationTask']);
     }
   }
 
@@ -714,6 +723,24 @@ export class TaskService {
 
   startContentGeneration(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return this.startTyped(projectId, 'content-generation', payload, {});
+  }
+
+  startBidDocumentAdjustment(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return this.startTyped(projectId, 'bid-document-adjustment', payload, {});
+  }
+
+  async resetContentGeneration(projectId: number): Promise<Record<string, unknown>> {
+    const ps = this.projectState(projectId);
+    for (const type of ['content-generation', 'bid-document-adjustment']) {
+      const active = ps.activeTasks.get(type);
+      if (active && isActiveTaskStatus(active.status)) {
+        throw new Error('正文生成或 AI 调整任务正在运行，请先暂停并等待任务结束后再重置正文阶段');
+      }
+    }
+    if (!this.deps.technicalPlanStore.resetContentGeneration) {
+      throw new Error('当前正文存储不支持重置正文阶段');
+    }
+    return this.deps.technicalPlanStore.resetContentGeneration(projectId);
   }
 
   async pauseContentGeneration(projectId: number): Promise<BackgroundTaskState> {

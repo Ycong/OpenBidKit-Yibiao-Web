@@ -13,6 +13,7 @@ import { normalizeSubjectReplacements } from '../tasks/utils/subjectReplacement'
 import { createWorkspacePaths } from '../document/paths';
 import { getOpenXmlHelperService } from '../openxml/service';
 import { createTechnicalPlanStore } from '../technical-plan/store';
+import { captureExportFailure } from '../technical-plan/exportFailure';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -121,8 +122,14 @@ export async function exportRoutes(app: FastifyInstance, _opts: FastifyPluginOpt
     } catch (error) {
       const message = (error as Error).message || '导出失败';
       req.log.error({ err: error, projectId }, 'export/word failed');
+      // 固化失败现场，供「AI 修复导出失败」入口按原导出配置诊断修复（失败不覆盖原错误）。
+      const failureId = captureExportFailure(Number(projectId), {
+        project_name: payload.project_name,
+        export_format: payload.export_format,
+        workspaceDir: payload.base_dir || payload.baseDir,
+      }, error, { phase: String((error as { phase?: string })?.phase || 'convert') });
       eventBus.emit(projectId, 'export-progress', { requestId, phase: 'error', progress: 100, message, warnings: [] });
-      return reply.code(400).send({ error: message });
+      return reply.code(400).send({ error: message, ...(failureId ? { failureId } : {}) });
     }
 
     // 记录最近一次成功导出时间（best-effort，失败不阻断下载）。仪表盘进度据此判定：正文完成 + 导出过 → 100%。

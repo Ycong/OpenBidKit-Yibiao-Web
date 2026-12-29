@@ -6,7 +6,7 @@ export type BidAnalysisMode = 'key' | 'full' | 'custom';
 export type BidAnalysisTaskStatus = 'idle' | 'running' | 'success' | 'error';
 export type BidSectionMode = 'single' | 'multiple';
 export type BidSectionExtractionStatus = 'idle' | 'running' | 'success' | 'error';
-export type BackgroundTaskType = 'bid-section-extraction' | 'bid-analysis' | 'outline-generation' | 'global-facts-generation' | 'content-generation';
+export type BackgroundTaskType = 'bid-section-extraction' | 'bid-analysis' | 'outline-generation' | 'global-facts-generation' | 'content-generation' | 'bid-document-adjustment';
 export type BackgroundTaskStatus = 'running' | 'pausing' | 'paused' | 'success' | 'error';
 export type ContentGenerationSectionStatus = 'idle' | 'running' | 'success' | 'error';
 export type ContentTableRequirement = 'none' | 'light' | 'moderate' | 'heavy';
@@ -22,6 +22,8 @@ export interface SaveOutlineRequest {
 }
 
 export interface ContentGenerationOptions {
+  /** 正文生成框架：缺省 legacy（兼容旧流程）；v2 为 12-22 新框架适配层（实验）。 */
+  contentFramework?: 'legacy' | 'v2';
   useAiImages: boolean;
   maxAiImages: number;
   useMermaidImages: boolean;
@@ -51,6 +53,19 @@ export interface BackgroundTaskState {
   reused?: boolean;
   stats?: {
     proposalStructureCoverage?: ProposalStructureCoverage;
+    adjustment?: {
+      origin?: 'adjust' | 'export';
+      requirement?: string;
+      section_ids?: string[];
+      failure_id?: string;
+      phase?: 'preparing' | 'adjusting' | 'refreshing' | 'verifying' | 'completed' | 'error' | 'paused';
+      summary?: string;
+      changed_node_ids?: string[];
+      content_revision?: string;
+      rule_page_recompile?: boolean;
+      export_verified?: boolean;
+      warnings?: string[];
+    };
     content?: {
       phase: 'planning' | 'restoring' | 'generating' | 'outline-expanding' | 'expanding' | 'original-auditing' | 'auditing' | 'table-cleaning' | 'illustration-planning' | 'illustration-generating' | 'done';
       planning_total: number;
@@ -303,6 +318,8 @@ export interface TechnicalPlanState {
   globalFactsTask?: BackgroundTaskState;
   globalFacts: GlobalFactGroupState[];
   contentGenerationTask?: BackgroundTaskState;
+  bidDocumentAdjustmentTask?: BackgroundTaskState;
+  documentAdjustmentEnabled?: boolean;
   contentGenerationOptions?: ContentGenerationOptions;
   contentGenerationSections: ContentGenerationSections;
   contentGenerationPlans: ContentGenerationPlans;

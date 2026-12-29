@@ -33,6 +33,7 @@ import {
   writeAiLog,
 } from './log';
 import { prepareMultimodalMessages } from './imageInput';
+import { recordPromptCacheUsage, getPromptPrefixCacheStats } from './promptPrefixCache';
 
 // 单次 AI 请求（建连 + 读完响应/SSE 流）的总超时。桌面版为 600s，Web 端收紧为 300s：
 // 实测规划 ~15s、图解源码 ~114s、HTML 配图每轮 ~60s、生图 ~30s，300s 仍有 2.5 倍以上余量。
@@ -483,6 +484,11 @@ function attachDiagnosticError(error: any, request: any, issue: any): any {
 function createChatRequestBody(config: any, request: any, options: { stream?: boolean; omitResponseFormat?: boolean } = {}): any {
   const body: any = { model: config.model_name, messages: request.messages };
   if (options.stream) body.stream = true;
+  // 前缀缓存预热请求只允许 1 个输出 token（桌面 aiService 同样口径），避免预热变成一次完整生成。
+  const outputTokenLimit = Number(request?.output_token_limit);
+  if (Number.isFinite(outputTokenLimit) && outputTokenLimit > 0) {
+    body.max_tokens = Math.max(1, Math.floor(outputTokenLimit));
+  }
   if (request.response_format && !options.omitResponseFormat) {
     body.response_format = request.response_format;
   }
@@ -660,6 +666,12 @@ async function chatWithConfig(app: any, config: any, request: any): Promise<stri
 
     responseData = result.responseData;
     recordTextTokenStats(config, result.usage);
+    recordPromptCacheUsage({
+      provider: String(config.text_model_provider || config.textModelProvider || ''),
+      model: String(config.model_name || config.modelName || ''),
+      usage: result.usage,
+      warmup: Number(request?.output_token_limit) === 1,
+    });
     trackAiRequest(app, config, { ai_request_type: 'text', usage: result.usage });
     analyticsTracked = true;
     const content = result.content || '';
@@ -1219,6 +1231,7 @@ export interface AiService {
   getTextQueueStatus: () => any;
   pauseQueueScope: (scopeId: string) => number;
   resumeQueueScope: (scopeId: string) => void;
+  getPromptPrefixCacheStats: () => ReturnType<typeof getPromptPrefixCacheStats>;
 }
 
 // 进程内单例 aiService（路由复用，队列跨请求共享）。
@@ -1280,6 +1293,7 @@ export function getAiService(): AiService {
     getTextQueueStatus() { return textRequestQueue.getStatus(); },
     pauseQueueScope(scopeId: string) { return textRequestQueue.pauseScope(scopeId) + imageRequestQueue.pauseScope(scopeId); },
     resumeQueueScope(scopeId: string) { textRequestQueue.resumeScope(scopeId); imageRequestQueue.resumeScope(scopeId); },
+    getPromptPrefixCacheStats,
   };
   return singleton;
 }

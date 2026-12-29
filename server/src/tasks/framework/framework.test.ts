@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildFrameworkPlan, sortFrameworkTasks, FRAMEWORK_CATEGORY_MAP } from './index';
+import { isContentFrameworkV2Selected, runContentFrameworkV2 } from './v2Runner';
+
+const leaves = [
+  { id: '1', title: '项目理解', contentMode: 'ai-generate' },
+  { id: '2', title: '实施计划', contentMode: 'ai-generate' },
+  { id: '3', title: '规则和页码', contentMode: 'rule-page' },
+  { id: '4', title: '已标价清单', contentMode: 'priced-boq' },
+  { id: '5', title: '商务模板', contentMode: 'template-fill' },
+  { id: '6', title: '人工填写', contentMode: 'manual-fill' },
+];
+
+test('规则声明：分类与固定流程口径（业务表为 Web 适配补充）', () => {
+  assert.equal(FRAMEWORK_CATEGORY_MAP.get('ai-generate')?.executorType, 'ai');
+  assert.deepEqual(FRAMEWORK_CATEGORY_MAP.get('ai-generate')?.flowFlags, {
+    needsRestoredDraft: true, joinAudit: true, joinTableCleanup: true, joinLayoutCheck: true,
+  });
+  assert.equal(FRAMEWORK_CATEGORY_MAP.get('rule-page')?.executorType, 'business-table');
+  assert.equal(FRAMEWORK_CATEGORY_MAP.get('priced-boq')?.ruleSource, 'web-adapter');
+  assert.equal(FRAMEWORK_CATEGORY_MAP.get('priced-boq')?.executorType, 'business-table');
+  assert.equal(FRAMEWORK_CATEGORY_MAP.get('template-fill')?.executorType, 'template-fill');
+  assert.equal(FRAMEWORK_CATEGORY_MAP.get('manual-fill')?.executorType, 'export-only');
+});
+
+test('buildFrameworkPlan：分类合并、导出类跳过、固定流程依赖与顺序', () => {
+  const plan = buildFrameworkPlan(leaves, {
+    mode: 'normal', hasOriginalPlan: false, hasRestoredDrafts: false, hasBidTemplate: false,
+    tableRequirement: 'heavy', enableConsistencyAudit: true, layoutCheck: true,
+  });
+  const byId = new Map(plan.map((task) => [task.taskId, task]));
+  assert.deepEqual(byId.get('cat:ai-generate')?.targetNodeIds, ['1', '2']);
+  assert.ok(byId.get('cat:rule-page'));
+  assert.ok(byId.get('cat:priced-boq'));
+  assert.ok(byId.get('cat:template-fill'));
+  assert.ok(!byId.has('cat:manual-fill'));
+  assert.ok(!byId.has('flow:restore'));
+  assert.ok(!byId.has('flow:table-cleanup'));
+  assert.ok(byId.has('flow:audit'));
+  assert.ok(byId.has('flow:layout-check'));
+  assert.ok(byId.has('flow:word-convert'));
+  assert.ok(!byId.has('flow:business-render'));
+  assert.deepEqual(byId.get('flow:audit')?.dependsOnTaskIds.sort(), ['cat:ai-generate']);
+  assert.equal(byId.get('flow:layout-check')?.executorType, 'web-layout');
+  assert.equal(byId.get('flow:audit')?.executorType, 'web-consistency');
+  // 拓扑排序：所有依赖都先于任务出现
+  const index = new Map(plan.map((task, i) => [task.taskId, i]));
+  for (const task of plan) {
+    for (const dep of task.dependsOnTaskIds) {
+      if (index.has(dep)) assert.ok(index.get(dep)! < index.get(task.taskId)!, `${dep} 应先于 ${task.taskId}`);
+    }
+  }
+});
+
+test('buildFrameworkPlan：原方案还原 / 去表格 / 商务回填按上下文启用', () => {
+  const restore = buildFrameworkPlan(leaves, {
+    mode: 'normal', hasOriginalPlan: true, hasRestoredDrafts: false, hasBidTemplate: true,
+    tableRequirement: 'none', enableConsistencyAudit: false, layoutCheck: false,
+  });
+  const byId = new Map(restore.map((task) => [task.taskId, task]));
+  assert.ok(byId.has('flow:restore'));
+  assert.equal(byId.get('flow:restore')?.executorType, 'legacy-only');
+  assert.ok(byId.has('flow:table-cleanup'));
+  assert.ok(!byId.has('flow:audit'));
+  assert.ok(!byId.has('flow:layout-check'));
+  assert.ok(byId.has('flow:business-render'));
+  assert.deepEqual(byId.get('flow:table-cleanup')?.dependsOnTaskIds.sort(), ['cat:ai-generate']);
+  assert.deepEqual(byId.get('flow:business-render')?.targetNodeIds, ['5']);
+  const restored = buildFrameworkPlan(leaves, {
+    mode: 'normal', hasOriginalPlan: true, hasRestoredDrafts: true, hasBidTemplate: false,
+    tableRequirement: 'heavy', enableConsistencyAudit: false, layoutCheck: true,
+  });
+  assert.ok(!restored.some((task) => task.taskId === 'flow:restore'));
+});
+
+test('sortFrameworkTasks 检测循环依赖', () => {
+  assert.throws(() => sortFrameworkTasks([
+    { taskId: 'a', kind: 'flow', ruleId: 'a', label: 'a', executorType: 'x', outputKind: 'none', targetNodeIds: [], dependsOnTaskIds: ['b'] },
+    { taskId: 'b', kind: 'flow', ruleId: 'b', label: 'b', executorType: 'x', outputKind: 'none', targetNodeIds: [], dependsOnTaskIds: ['a'] },
+  ]), /循环/);
+});
+
+test('isContentFrameworkV2Selected：payload / 项目选项 / v2 暂停恢复', () => {
+  assert.equal(isContentFrameworkV2Selected({}, {}), false);
+  assert.equal(isContentFrameworkV2Selected({}, { contentFramework: 'v2' }), true);
+  assert.equal(isContentFrameworkV2Selected({ contentGenerationOptions: { contentFramework: 'v2' } }, {}), true);
+  assert.equal(isContentFrameworkV2Selected({ contentGenerationRuntime: { frameworkVersion: 'v2' } }, { resume: true }), true);
+  assert.equal(isContentFrameworkV2Selected({ contentGenerationRuntime: {} }, { resume: true }), false);
+});
+
+// ---- v2 runner 最小端到端（假 AI / 假 store） ----
+function buildV2Context(options: { workflowKind?: string; frameworkFlag?: string } = {}) {
+  let plan: Record<string, any> = {
+    workflowKind: options.workflowKind || 'technical-plan',
+    step: 'content-edit',
+    outlineMode: 'aligned',
+    outlineData: {
+      outline: [
+        { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+        { id: '2', title: '实施计划', description: '计划', contentMode: 'ai-generate' },
+        { id: '3', title: '规则和页码', description: '规则', contentMode: 'rule-page' },
+      ],
+    },
+    globalFacts: [{ id: 'g', title: '工期', content: '180 天' }],
+    globalFactsTask: { status: 'success' },
+    projectOverview: '项目概述',
+    techRequirements: '技术要求',
+    bidAnalysisTasks: {},
+    contentGenerationSections: {},
+    contentGenerationPlans: {},
+    contentGenerationOptions: options.frameworkFlag ? { contentFramework: options.frameworkFlag } : undefined,
+    bidSectionMode: 'single',
+  };
+  const updates: Array<Record<string, any>> = [];
+  const ctx: any = {
+    projectId: 7,
+    prisma: { project: { findUnique: async () => ({ ownerId: 1, subjectReplacements: [], bidderName: '我方公司' }) } },
+    aiService: {
+      getConfig: () => ({ concurrency_limit: 2 }),
+      isImageModelAvailable: () => false,
+      chat: async (request: any) => {
+        const isTable = String(request.logTitle || '').includes('商务表格') || String(request.messages?.[1]?.content || '').includes('规则和页码');
+        if (isTable) return '| 序号 | 评审因素 | 招标要求 | 响应说明 | 页码 |\n| --- | --- | --- | --- | --- |\n| 1 | 工期 | 180 天 | 满足 | 【待填写：页码】';
+        return '本章正文内容。';
+      },
+      collectJsonResponse: async () => ({
+        writing_focus: '聚焦项目理解', knowledge: { item_ids: [] }, facts: { titles: [] }, table: { needed: false, purpose: '' },
+      }),
+      requestJson: async () => ({}),
+      parseJsonResponseContent: async () => ({}),
+      listModels: async () => ({}),
+      generateImage: undefined,
+    },
+    agentService: undefined,
+    workspaceStore: {
+      loadTechnicalPlan: async () => plan,
+      updateTechnicalPlan: async (partial: Record<string, any>) => { plan = { ...plan, ...partial }; return plan; },
+      readTenderMarkdown: async () => '',
+    },
+    knowledgeBaseService: {},
+    config: {},
+    updateTask: async (partial: Record<string, any>) => { updates.push(partial); return partial as any; },
+    payload: { contentFramework: 'v2', generationOptions: { tableRequirement: 'heavy', enableConsistencyAudit: false, useMermaidImages: false, useHtmlImages: false, useAiImages: false } },
+    taskControl: { queueScopeId: 'q', pauseRequested: false, isPauseRequested: () => false, requestPause: async () => ({}) },
+    previousState: plan,
+  };
+  return { ctx, getPlan: () => plan, updates };
+}
+
+test('runContentFrameworkV2：假 AI 生成两个正文与一个商务表并成功收尾', async () => {
+  const { ctx, getPlan, updates } = buildV2Context();
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  const finalPlan = getPlan();
+  assert.equal(finalPlan.contentGenerationSections['1'].status, 'success');
+  assert.equal(finalPlan.contentGenerationSections['1'].content, '本章正文内容。');
+  assert.equal(finalPlan.contentGenerationSections['2'].status, 'success');
+  assert.equal(finalPlan.contentGenerationSections['3'].status, 'success');
+  assert.match(finalPlan.contentGenerationSections['3'].content, /\| 序号 \|/);
+  assert.equal(finalPlan.contentGenerationRuntime, undefined);
+  const finalUpdate = updates.at(-1) as any;
+  assert.equal(finalUpdate.status, 'success');
+  assert.equal(finalUpdate.progress, 100);
+});
+
+test('runContentFrameworkV2：预检发现旧流程独有阶段时回退 legacy 且不写状态', async () => {
+  const { ctx, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion' });
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 1);
+  assert.ok(updates.some((item) => String(item.logs?.[0] || '').includes('回退旧流程')));
+});

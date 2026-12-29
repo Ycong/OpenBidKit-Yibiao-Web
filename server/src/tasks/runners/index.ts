@@ -11,6 +11,7 @@ import { runBidSectionExtractionTask } from './bid-section-extraction';
 import { runOutlineGenerationTask } from './outline-generation';
 import { runContentGenerationTask } from './content-generation';
 import { runResponseDeviationGenerationTask } from './response-deviation-generation';
+import { runBidDocumentAdjustmentTask } from './bid-document-adjustment';
 
 export function registerTaskRunners(taskService: TaskService): void {
   taskService.registerRunner('rejection-items-extraction', runRejectionItemsExtractionTask);
@@ -21,5 +22,6 @@ export function registerTaskRunners(taskService: TaskService): void {
   taskService.registerRunner('bid-section-extraction', runBidSectionExtractionTask);
   taskService.registerRunner('outline-generation', runOutlineGenerationTask);
   taskService.registerRunner('content-generation', runContentGenerationTask);
+  taskService.registerRunner('bid-document-adjustment', runBidDocumentAdjustmentTask);
   taskService.registerRunner('response-deviation-generation', runResponseDeviationGenerationTask);
 }

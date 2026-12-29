@@ -24,6 +24,10 @@ import { collectParsedImports } from '../document/multipart';
 import { collectAssetParts } from '../asset-library/multipart';
 import { calculateBoq, calculatePriceSchedule, normalizeUploadedTotal } from '../technical-plan/boqCalculator';
 import { calculateAppendixTable } from '../technical-plan/appendixTableCalculator';
+import {
+  readExportFailure,
+  readLatestExportFailure,
+} from '../technical-plan/exportFailure';
 
 export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
   const prisma = (app as unknown as { prisma: PrismaClient }).prisma;
@@ -113,6 +117,24 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
   );
 
   app.post('/technical-plan/clear', async (req) => store.clear(getProjectId(req)));
+
+  // 正文 AI 调整：启用确认 / 关闭（恢复手动模式）/ 导出失败现场查询。
+  app.post('/technical-plan/document-adjustment/enable', async (req) =>
+    store.enableDocumentAdjustment(Number(getProjectId(req))),
+  );
+  app.post('/technical-plan/document-adjustment/disable', async (req) =>
+    store.disableDocumentAdjustment(Number(getProjectId(req))),
+  );
+  app.get('/technical-plan/export-failure/latest', async (req) => {
+    const failure = readLatestExportFailure(Number(getProjectId(req)));
+    return failure ? { ok: true, failure } : { ok: false, failure: null };
+  });
+  app.get('/technical-plan/export-failure/:id', async (req, reply) => {
+    const id = (req.params as { id?: string })?.id;
+    const failure = readExportFailure(Number(getProjectId(req)), id);
+    if (!failure) return reply.code(404).send({ error: '未找到导出失败现场' });
+    return { ok: true, failure };
+  });
 
   // 商务模板：从招标原件 Word 抽章 → 扫描字段；字段回填写入 template-filled.docx；整本导出时自动并入。
   app.get('/technical-plan/bid-template', async (req) => {

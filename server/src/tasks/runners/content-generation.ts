@@ -136,6 +136,8 @@ import {
 import { applySubjectReplacement, normalizeSubjectReplacements } from '../utils/subjectReplacement';
 import { applyMirrorToneRewrite, normalizeMirrorTextForCarry } from '../utils/mirrorProcurement';
 import { calculateOriginalPlanRestoration } from '../../technical-plan/originalPlanRestoration';
+import { commonMessagePrefix, warmPromptPrefix } from '../../ai/promptPrefixCache';
+import { isContentFrameworkV2Selected, runContentFrameworkV2 } from '../framework/v2Runner';
 
 // ---- 本地常量（helpers 中为 module-private，entry 自带同值副本） ----
 
@@ -286,7 +288,7 @@ interface ContentWorkspaceStore {
 
 // ---- 入口 runner ----
 
-export const runContentGenerationTask: TaskRunner = async (ctx) => {
+const runContentGenerationLegacy: TaskRunner = async (ctx) => {
   // aiService 使用 any：ContentAiService 不含 chat() 等桌面方法，且 collectJsonResponse
   // 返回 unknown 需大量 cast；degraded port 用 any 减少噪音。
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1266,7 +1268,26 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
       await pauseIfRequested('正文生成已在编排预热后暂停，可导出当前已完成内容，稍后继续。');
 
       if (remainingPlanningTargets.length) {
-        await waitForPromptCacheWarmupBeforeFanout(`正文编排预热完成，等待 5 秒后开始并发编排剩余 ${remainingPlanningTargets.length} 个小节。`);
+        const planningMessageLists = remainingPlanningTargets.slice(0, 6).map((context: any) => buildChapterContentPlanMessages({
+          chapter: context.item,
+          parentChapters: context.parentChapters,
+          siblingChapters: context.siblingChapters,
+          projectOverview,
+          bidAnalysisFactsText,
+          globalFactTitlesText,
+          regenerateRequirement,
+          tableRequirement,
+          maxTables,
+          tableTotalSections: leaves.length,
+          knowledgeItems,
+        }));
+        const sharedPlanningPrefix = commonMessagePrefix(planningMessageLists);
+        await waitForPromptCacheWarmupBeforeFanout(
+          `正文编排预热完成，开始并发编排剩余 ${remainingPlanningTargets.length} 个小节。`,
+          sharedPlanningPrefix.length > 1 && sharedPlanningPrefix[0]?.role === 'system'
+            ? { messages: sharedPlanningPrefix, label: '正文编排公共材料', logTitle: '正文编排-公共前缀预热' }
+            : undefined,
+        );
         logs = [...logs, `开始并发编排剩余 ${remainingPlanningTargets.length} 个小节。`];
         await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
         await runItemsWithWorkerPool(remainingPlanningTargets, contentConcurrency, planOne, isPauseRequested);
@@ -1293,9 +1314,29 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
     await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
   }
 
-  async function waitForPromptCacheWarmupBeforeFanout(message: string): Promise<void> {
+  async function waitForPromptCacheWarmupBeforeFanout(
+    message: string,
+    prefix?: { messages: any[]; label: string; logTitle?: string },
+  ): Promise<void> {
     logs = [...logs, message];
     await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
+    // 优先按桌面 promptPrefixCache 口径：用公共前缀单独发一条 1-token 预热请求写入消息边界缓存，
+    // 供应商不支持或预热失败时安全降级为原有固定等待，不阻断正式请求。
+    if (prefix?.messages?.length && typeof aiService.chat === 'function') {
+      const result = await warmPromptPrefix({
+        aiService,
+        messages: prefix.messages,
+        logTitle: prefix.logTitle || '公共前缀预热',
+        label: prefix.label,
+        onActivity: (event) => {
+          if (event?.message) logs = [...logs, event.message];
+        },
+      });
+      if (result.ok) {
+        await pauseIfRequested('正文生成已在提示词缓存预热后暂停，可导出当前已完成内容，稍后继续。');
+        return;
+      }
+    }
     await waitForPromptCacheWarmup();
     await pauseIfRequested('正文生成已在提示词缓存预热等待后暂停，可导出当前已完成内容，稍后继续。');
   }
@@ -1534,6 +1575,30 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
     rememberTouchedItem(item.id);
   }
 
+  // 统一构造候选正文消息，供正式生成与并发前的公共前缀预热共用，避免两处提示词漂移。
+  function buildContentMessagesFor(
+    context: any,
+    overrides: { contentPlan?: any; restoredContent?: string; needsRestoredOptimization?: boolean } = {},
+  ): any[] {
+    const { item } = context;
+    const contentPlan = overrides.contentPlan ?? getContentPlanForItem(item.id);
+    const previousContent = sections[item.id]?.content || item.content || '';
+    const needsRestoredOptimization = overrides.needsRestoredOptimization ?? getOriginalMaterialRuntimeState(item).needsOptimization;
+    const knowledgeContents = resolveKnowledgeContents(contentPlan.knowledge?.item_ids, knowledgeContentMap);
+    const selectedFactsText = resolveSelectedFactsText(contentPlan, globalFacts);
+    const generationTarget = computeGenerationWordTarget(wordControl, leaves.length);
+    return needsRestoredOptimization
+      ? buildRestoredChapterContentMessages({
+        chapter: item, projectOverview, selectedFactsText, regenerateRequirement, contentPlan,
+        knowledgeContents, restoredContent: overrides.restoredContent ?? previousContent,
+        bidderName: projectBidderName, wordControl, generationTarget,
+      })
+      : buildChapterContentMessages({
+        chapter: item, projectOverview, selectedFactsText, regenerateRequirement, contentPlan,
+        knowledgeContents, bidderName: projectBidderName, wordControl, generationTarget,
+      });
+  }
+
   async function runOne(context: any): Promise<void> {
     const { item } = context;
     // 镜像采购需求叶子：不走 LLM 生成，逐字搬运招标原文 + 确定性语气改写（须/需→将）。
@@ -1568,11 +1633,12 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
       originalState = getOriginalMaterialRuntimeState(item);
       originalMaterial = originalState.originalMaterial;
       const knowledgeContents = resolveKnowledgeContents(contentPlan.knowledge?.item_ids, knowledgeContentMap);
+      const contentMessages = buildContentMessagesFor(context, {
+        contentPlan,
+        restoredContent: previousContent,
+        needsRestoredOptimization,
+      });
       const selectedFactsText = resolveSelectedFactsText(contentPlan, globalFacts);
-      const generationTarget = computeGenerationWordTarget(wordControl, leaves.length);
-      const contentMessages = needsRestoredOptimization
-        ? buildRestoredChapterContentMessages({ chapter: item, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, restoredContent: previousContent, bidderName: projectBidderName, wordControl, generationTarget })
-        : buildChapterContentMessages({ chapter: item, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, bidderName: projectBidderName, wordControl, generationTarget });
 
       let generatedContent: string;
       if (needsRestoredOptimization && shouldUseAgentForMessages(aiService, contentMessages)) {
@@ -1714,7 +1780,14 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
 
     if (remainingTargets.length) {
       if (warmups.length) {
-        await waitForPromptCacheWarmupBeforeFanout(`${label}分组预热完成，等待 5 秒后开始并发生成剩余 ${remainingTargets.length} 个小节。`);
+        const messageLists = remainingTargets.slice(0, 6).map((context: any) => buildContentMessagesFor(context));
+        const sharedPrefix = commonMessagePrefix(messageLists);
+        await waitForPromptCacheWarmupBeforeFanout(
+          `${label}分组预热完成，开始并发生成剩余 ${remainingTargets.length} 个小节。`,
+          sharedPrefix.length > 1 && sharedPrefix[0]?.role === 'system'
+            ? { messages: sharedPrefix, label: `${label}公共材料`, logTitle: `${label}-公共前缀预热` }
+            : undefined,
+        );
       }
       logs = [...logs, warmups.length
         ? `开始并发生成剩余 ${remainingTargets.length} 个小节。`
@@ -4136,4 +4209,20 @@ workspace 文件说明：
     });
     throw error;
   }
+};
+
+// 12-22 正文框架入口：默认 100% 走旧 runner；仅当 payload/项目选项显式选择 v2
+// （或恢复由 v2 创建并保存了 frameworkVersion 的暂停任务）时尝试 v2 适配层。
+// v2 预检发现旧流程独有阶段时会先记录原因并回退到旧 runner，不写任何中间状态。
+export const runContentGenerationTask: TaskRunner = async (ctx) => {
+  let plan: Record<string, any> | null = null;
+  try {
+    plan = await (ctx.workspaceStore as unknown as { loadTechnicalPlan(): Promise<Record<string, any>> }).loadTechnicalPlan();
+  } catch {
+    plan = null;
+  }
+  if (plan && isContentFrameworkV2Selected(plan, ctx.payload)) {
+    return runContentFrameworkV2(ctx, runContentGenerationLegacy);
+  }
+  return runContentGenerationLegacy(ctx);
 };

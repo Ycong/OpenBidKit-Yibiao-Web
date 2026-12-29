@@ -99,6 +99,7 @@ const taskService = new TaskService({
     readOriginalTenderMarkdown(projectId: number): Promise<string>;
     readOriginalPlanMarkdown(projectId: number): Promise<string>;
     prepareBidSectionExtraction(projectId: number): Promise<Record<string, unknown>>;
+    resetContentGeneration(projectId: number): Promise<Record<string, unknown>>;
   },
   rejectionCheckStore: createRejectionCheckStore(prisma),
   duplicateCheckStore: createDuplicateCheckStore(prisma),

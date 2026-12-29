@@ -14,6 +14,10 @@ export async function aiRoutes(app: FastifyInstance, _opts: FastifyPluginOptions
   const prisma = (app as unknown as { prisma: PrismaClient }).prisma;
   const ai = getAiService();
 
+  // 提示词前缀缓存命中统计（进程级）：warmup 成功/失败、输入 token 与命中 token。
+  // 供应商不返回 cached_tokens 时命中 token 为 0，仍可观察预热是否生效。
+  app.get('/ai/prompt-cache/stats', async () => ai.getPromptPrefixCacheStats());
+
   // aiService 抛出的 Error 带 .status/.message + 可能的 aiHttpError（上游响应）。
   // 关键：绝不能把上游 401（API key 无效）透传成路由 401——客户端 http 拦截器会把 401
   // 当作"JWT 失效"自动登出。上游错误统一映射为 502（网关），本地配置/校验错误 400。

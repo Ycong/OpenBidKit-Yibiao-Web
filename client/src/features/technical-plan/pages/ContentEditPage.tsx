@@ -5,7 +5,8 @@ import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties, ty
 import { MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
 import type { ClientConfig, ImageModelStatus, OutlineData, OutlineItem } from '../../../shared/types';
 import { countReadableWords } from '../../../shared/utils/wordCount';
-import type { BackgroundTaskState, ConsistencyRepairMode, ContentGenerationOptions, ContentGenerationSectionStatus, ContentGenerationSections, ContentIllustrationKind, ContentIllustrationPlanState, ContentTableRequirement, OriginalPlanCoverageRepairMode, TechnicalPlanWorkflowKind } from '../types';
+import type { BackgroundTaskState, ConsistencyRepairMode, ContentGenerationOptions, ContentGenerationSectionStatus, ContentGenerationSections, ContentIllustrationKind, ContentIllustrationPlanState, ContentTableRequirement, OriginalPlanCoverageRepairMode, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
+import type { ExportFailureRecord } from '../../../shared/api/technical-plan';
 import type { ExportFormatConfig } from '../../../shared/types/exportFormat';
 import { DEFAULT_EXPORT_FORMAT } from '../../../shared/types/exportFormat';
 import { buildExportFormatCssVars } from '../../../shared/utils/exportFormatCss';
@@ -19,11 +20,15 @@ interface ContentEditPageProps {
   workflowKind: TechnicalPlanWorkflowKind;
   outlineData: OutlineData | null;
   task?: BackgroundTaskState;
+  adjustmentTask?: BackgroundTaskState;
+  documentAdjustmentEnabled?: boolean;
   contentGenerationOptions?: ContentGenerationOptions;
   contentIllustrationPlan?: ContentIllustrationPlanState;
   sections: ContentGenerationSections;
   onContentGenerationOptionsChange: (options: ContentGenerationOptions) => Promise<void> | void;
   onContentSaved: (item: OutlineItem, content: string) => Promise<void> | void;
+  onContentGenerationReset?: () => Promise<void>;
+  onAdjustmentStateChange?: (next: Partial<TechnicalPlanState>) => void;
 }
 
 type TreeStatus = ContentGenerationSectionStatus | 'partial' | 'planning';
@@ -152,6 +157,7 @@ function normalizeGenerationOptions(options: ContentGenerationOptions | DraftCon
   const tableRequirement = options?.tableRequirement;
 
   return {
+    ...(options?.contentFramework === 'v2' ? { contentFramework: 'v2' as const } : {}),
     useAiImages: Boolean(options?.useAiImages ?? fallback.useAiImages) && imageModelAvailable,
     maxAiImages: Math.max(0, Math.min(Number.isFinite(requestedMaxAiImages) ? Math.round(requestedMaxAiImages) : fallback.maxAiImages, maxAiImagesLimit)),
     useMermaidImages: Boolean(options?.useMermaidImages ?? fallback.useMermaidImages),
@@ -279,11 +285,15 @@ function ContentEditPage({
   workflowKind,
   outlineData,
   task,
+  adjustmentTask,
+  documentAdjustmentEnabled = false,
   contentGenerationOptions,
   contentIllustrationPlan,
   sections,
   onContentGenerationOptionsChange,
   onContentSaved,
+  onContentGenerationReset,
+  onAdjustmentStateChange,
 }: ContentEditPageProps) {
   const { showToast } = useToast();
   const isExpansionWorkflow = workflowKind === 'existing-plan-expansion';
@@ -307,6 +317,13 @@ function ContentEditPage({
   const [pausePending, setPausePending] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormatConfig>(DEFAULT_EXPORT_FORMAT);
   const [developerMode, setDeveloperMode] = useState(false);
+  const [enableAdjustmentDialogOpen, setEnableAdjustmentDialogOpen] = useState(false);
+  const [enableAdjustmentSubmitting, setEnableAdjustmentSubmitting] = useState(false);
+  const [adjustRequirement, setAdjustRequirement] = useState('');
+  const [adjustSubmitting, setAdjustSubmitting] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [latestExportFailure, setLatestExportFailure] = useState<ExportFailureRecord | null>(null);
   const firstLeafId = leaves[0]?.id || '';
   const selectedItem = outlineData?.outline && selectedItemId ? findItem(outlineData.outline, selectedItemId) : null;
   const selectedIsLeaf = Boolean(selectedItem && !selectedItem.children?.length);
@@ -322,9 +339,80 @@ function ContentEditPage({
   const taskFailed = task?.status === 'error';
   const taskInFlight = running || pausing;
   const phaseVisible = taskInFlight || paused || taskFailed;
-  const taskBlocksGeneration = taskInFlight || paused;
+  const adjustmentInFlight = adjustmentTask?.status === 'running' || adjustmentTask?.status === 'pausing';
+  const adjustmentPaused = adjustmentTask?.status === 'paused';
+  const adjustmentBlocks = adjustmentInFlight || adjustmentPaused;
+  const taskBlocksGeneration = taskInFlight || paused || adjustmentBlocks;
   const generationStrategyLocked = paused;
   const contentStats = task?.stats?.content;
+  const adjustmentStats = adjustmentTask?.stats?.adjustment;
+  const adjustmentPhaseLabel = ({
+    preparing: '准备调整', adjusting: 'AI 调整中', refreshing: '刷新内容',
+    verifying: '复核整本导出', completed: '调整完成', error: '调整失败', paused: '已暂停',
+  } as Record<string, string>)[adjustmentStats?.phase || ''] || (adjustmentInFlight ? 'AI 调整中' : '');
+
+  useEffect(() => {
+    if (!documentAdjustmentEnabled) {
+      setLatestExportFailure(null);
+      return;
+    }
+    let alive = true;
+    window.yibiao?.technicalPlan.getLatestExportFailure?.()
+      .then((result) => { if (alive) setLatestExportFailure(result?.failure || null); })
+      .catch(() => { if (alive) setLatestExportFailure(null); });
+    return () => { alive = false; };
+  }, [documentAdjustmentEnabled, adjustmentTask?.task_id, adjustmentTask?.status]);
+
+  const enableDocumentAdjustment = async () => {
+    if (enableAdjustmentSubmitting) return;
+    setEnableAdjustmentSubmitting(true);
+    try {
+      const saved = await window.yibiao?.technicalPlan.enableDocumentAdjustment?.();
+      if (saved) onAdjustmentStateChange?.(saved as Partial<TechnicalPlanState>);
+      setEnableAdjustmentDialogOpen(false);
+      showToast('已启用 AI 调整', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '启用 AI 调整失败', 'error');
+    } finally {
+      setEnableAdjustmentSubmitting(false);
+    }
+  };
+
+  const startAdjustment = async (payload?: Record<string, unknown>) => {
+    if (taskInFlight || paused) {
+      showToast('正文生成任务正在运行或已暂停，请先完成后再发起 AI 调整', 'info');
+      return;
+    }
+    const request = payload || { requirement: adjustRequirement.trim() };
+    if (!payload && !String(request.requirement || '').trim()) {
+      showToast('请输入调整要求', 'info');
+      return;
+    }
+    setAdjustSubmitting(true);
+    try {
+      await window.yibiao?.tasks.startBidDocumentAdjustment(request);
+      if (!payload) setAdjustRequirement('');
+      showToast(payload?.origin === 'export' ? '导出修复任务已在后台启动' : 'AI 调整任务已在后台启动', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '启动 AI 调整失败', 'error');
+    } finally {
+      setAdjustSubmitting(false);
+    }
+  };
+
+  const resetContentStage = async () => {
+    if (!onContentGenerationReset || resetSubmitting) return;
+    setResetSubmitting(true);
+    try {
+      await onContentGenerationReset();
+      setResetDialogOpen(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '重置正文阶段失败', 'error');
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
+
   const illustrationStats = useMemo(() => {
     const stats: Record<ContentIllustrationKind, { planned: number; success: number }> = {
       html: { planned: 0, success: 0 },
@@ -793,6 +881,7 @@ function ContentEditPage({
     await window.yibiao?.tasks.startContentGeneration({
       regenerate,
       generationOptions: {
+        contentFramework: savedGenerationOptions.contentFramework,
         useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
         maxAiImages: savedGenerationOptions.maxAiImages,
         useMermaidImages: savedGenerationOptions.useMermaidImages,
@@ -897,6 +986,18 @@ function ContentEditPage({
       const nextImageModelAvailable = nextImageModelStatus === 'available';
       const savedGenerationOptions = normalizeGenerationOptions(contentGenerationOptions, nextImageModelAvailable, leaves.length, isExpansionWorkflow);
       setImageModelStatus(nextImageModelStatus);
+      // 已启用 AI 调整：小节修改交给调整任务（目录/正文由 Agent 改工作区文件后同步）。
+      if (documentAdjustmentEnabled) {
+        await window.yibiao?.tasks.startBidDocumentAdjustment({
+          sectionIds: [requirementItem.id],
+          requirement: regenerateRequirement,
+        });
+        setSelectedItemId(requirementItem.id);
+        setRequirementItem(null);
+        setRegenerateRequirement('');
+        showToast('小节修改已交给 AI 调整，正在后台处理', 'success');
+        return;
+      }
       await window.yibiao?.tasks.startContentGeneration({
         regenerate: true,
         targetItemId: requirementItem.id,
@@ -926,6 +1027,10 @@ function ContentEditPage({
   };
 
   const startEditingContent = () => {
+    if (documentAdjustmentEnabled) {
+      showToast('已启用 AI 调整，正文修改请通过 AI 调整完成；如需手动编辑，请先重置正文阶段', 'info');
+      return;
+    }
     if (taskBlocksGeneration) {
       showToast('请先完成当前正文生成任务，再编辑正文', 'info');
       return;
@@ -1081,11 +1186,91 @@ function ContentEditPage({
               <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.05.05a2 2 0 0 1-2.83 2.83l-.05-.05a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21a2 2 0 0 1-4 0v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.87.34l-.05.05a2 2 0 0 1-2.83-2.83l.05-.05A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.04H3a2 2 0 0 1 0-4h.08A1.7 1.7 0 0 0 4.6 8.93a1.7 1.7 0 0 0-.34-1.87l-.05-.05a2 2 0 0 1 2.83-2.83l.05.05a1.7 1.7 0 0 0 1.87.34A1.7 1.7 0 0 0 10 3.01V3a2 2 0 0 1 4 0v.08a1.7 1.7 0 0 0 1.04 1.56 1.7 1.7 0 0 0 1.87-.34l.05-.05a2 2 0 0 1 2.83 2.83l-.05.05a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.56 1.04H21a2 2 0 0 1 0 4h-.08A1.7 1.7 0 0 0 19.4 15Z" />
             </svg>
           </button>
+          {!documentAdjustmentEnabled && (
+            <button
+              type="button"
+              className="secondary-action"
+              onClick={() => setEnableAdjustmentDialogOpen(true)}
+              disabled={taskBlocksGeneration || adjustmentInFlight}
+              title="启用后目录与正文通过 AI 调整修改；手动修改需先重置正文阶段"
+            >启用 AI 调整</button>
+          )}
           <button type="button" className="primary-action" onClick={handleGenerationButtonClick} disabled={pausing || !leaves.length}>
             {generationButtonLabel}
           </button>
         </div>
       </section>
+
+      {documentAdjustmentEnabled && (
+        <section className="content-adjustment-panel" aria-label="正文 AI 调整">
+          <div className="content-adjustment-head">
+            <div>
+              <strong>AI 调整</strong>
+              <span className={`content-adjustment-state is-${adjustmentTask?.status || 'idle'}`}>
+                {adjustmentInFlight ? adjustmentPhaseLabel || '调整中' : adjustmentPaused ? '已暂停' : adjustmentTask?.status === 'error' ? '调整失败' : adjustmentTask?.status === 'success' ? '上次调整完成' : '待输入要求'}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="secondary-action"
+              onClick={() => setResetDialogOpen(true)}
+              disabled={resetSubmitting || adjustmentInFlight}
+              title="重置正文阶段并恢复手动修改模式"
+            >{resetSubmitting ? '正在重置...' : '重置正文阶段'}</button>
+          </div>
+          <p className="content-adjustment-hint">
+            已启用 AI 调整：输入要求后由 Agent 修改目录与正文并同步状态；手动编辑已关闭，如需手动修改请重置正文阶段（会清空已生成正文）。启用状态与新目录/正文状态会持久化。
+          </p>
+          <div className="content-adjustment-input">
+            <textarea
+              value={adjustRequirement}
+              onChange={(event) => setAdjustRequirement(event.target.value)}
+              placeholder="输入调整要求，例如：第 2 章补充实施组织与进度保证措施；删除重复的概况段落；新增小节 3.4 质量保证体系。"
+              disabled={adjustmentInFlight}
+              rows={3}
+            />
+            <div className="content-adjustment-actions">
+              <button
+                type="button"
+                className="primary-action"
+                onClick={() => void startAdjustment()}
+                disabled={adjustSubmitting || adjustmentInFlight || adjustmentPaused || !adjustRequirement.trim() || taskInFlight || paused}
+              >{adjustSubmitting ? '正在提交...' : '提交 AI 调整'}</button>
+              {adjustmentPaused && (
+                <button
+                  type="button"
+                  className="secondary-action"
+                  onClick={() => void startAdjustment({ resume: true })}
+                  disabled={adjustSubmitting || taskInFlight || paused}
+                >继续上次调整</button>
+              )}
+            </div>
+          </div>
+          {latestExportFailure && !adjustmentInFlight && (
+            <div className="content-adjustment-export">
+              <span>最近一次导出失败（{new Date(latestExportFailure.at).toLocaleString()}）：{latestExportFailure.errors?.[0]?.message || '未知错误'}</span>
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={() => void startAdjustment({ origin: 'export', failureId: latestExportFailure.id })}
+                disabled={adjustSubmitting || taskBlocksGeneration || taskInFlight || paused}
+              >AI 修复导出失败</button>
+            </div>
+          )}
+          {adjustmentTask && (
+            <div className="content-adjustment-status">
+              {adjustmentStats?.summary && <p><strong>调整说明：</strong>{adjustmentStats.summary}</p>}
+              {adjustmentStats?.export_verified && <p>已按原导出配置完成整本导出验收。</p>}
+              {adjustmentStats?.changed_node_ids?.length ? <p>本次涉及 {adjustmentStats.changed_node_ids.length} 个小节。</p> : null}
+              {adjustmentTask.status === 'error' && <p role="alert" className="content-adjustment-error">{adjustmentTask.error}</p>}
+              <details>
+                <summary>查看任务日志（{adjustmentTask.logs?.length || 0}）</summary>
+                <pre>{[...(adjustmentTask.logs || [])].slice(-12).join('\n')}</pre>
+              </details>
+            </div>
+          )}
+        </section>
+      )}
 
       {showIllustrationStats && (
         <aside className="content-dev-stats-panel" aria-label="开发者配图统计">
@@ -1155,7 +1340,7 @@ function ContentEditPage({
                   <button type="button" className="secondary-action" onClick={cancelEditingContent}>取消</button>
                 </>
               ) : (
-                <button type="button" className="secondary-action" onClick={startEditingContent} disabled={!selectedItem || !selectedIsLeaf || taskBlocksGeneration}>编辑</button>
+                <button type="button" className="secondary-action" onClick={startEditingContent} disabled={!selectedItem || !selectedIsLeaf || taskBlocksGeneration || documentAdjustmentEnabled} title={documentAdjustmentEnabled ? '已启用 AI 调整，请通过 AI 调整修改；重置正文阶段后可手动编辑' : undefined}>编辑</button>
               )}
             </div>
           </div>
@@ -1207,6 +1392,25 @@ function ContentEditPage({
               <Dialog.Title>正文生成配置</Dialog.Title>
             </div>
             <div className="content-generation-config-list">
+              <label className="content-generation-config-row">
+                <span>
+                  <strong>正文框架</strong>
+                </span>
+                <select
+                  value={draftGenerationOptions.contentFramework || 'legacy'}
+                  disabled={generationStrategyLocked}
+                  onChange={(event) => setDraftGenerationOptions((prev) => ({
+                    ...prev,
+                    contentFramework: event.target.value === 'v2' ? 'v2' : undefined,
+                  }))}
+                >
+                  <option value="legacy">标准（兼容旧流程）</option>
+                  <option value="v2">v2 框架（实验：调度/专用模式）</option>
+                </select>
+              </label>
+              <div className="content-generation-config-note">
+                v2 框架启用声明式调度、商务表专用生成（rule-page / priced-boq 等）、一致性审计与格式自检；遇到已有方案扩写、字数控制、局部重生成、Agent 一致性修复或非 heavy 表格需求时会自动回退标准流程。默认保持标准流程。
+              </div>
               <label className="content-generation-config-row">
                 <span>
                   <strong>表格需求</strong>
@@ -1471,6 +1675,54 @@ function ContentEditPage({
       </Dialog.Root>
 
       <Dialog.Root
+        open={enableAdjustmentDialogOpen}
+        onOpenChange={(open) => { if (!enableAdjustmentSubmitting) setEnableAdjustmentDialogOpen(open); }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Content className="content-regenerate-card">
+            <div className="content-regenerate-card-head">
+              <span className="section-kicker">AI 调整</span>
+              <Dialog.Title>启用正文 AI 调整？</Dialog.Title>
+              <Dialog.Description>
+                启用后，目录与正文的修改由 AI 调整任务承担：可输入调整要求让 Agent 修改并同步目录/正文，也可在导出失败后一键修复。启用状态会持久化；手动编辑将关闭，需要手动修改时请重置正文阶段（会清空已生成正文，目录与全局事实保留）。项目权限隔离保持不变。
+              </Dialog.Description>
+            </div>
+            <div className="content-regenerate-actions">
+              <Dialog.Close className="secondary-action" type="button" disabled={enableAdjustmentSubmitting}>取消</Dialog.Close>
+              <button type="button" className="primary-action" onClick={() => void enableDocumentAdjustment()} disabled={enableAdjustmentSubmitting}>
+                {enableAdjustmentSubmitting ? '正在启用...' : '确认启用'}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={resetDialogOpen}
+        onOpenChange={(open) => { if (!resetSubmitting) setResetDialogOpen(open); }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Content className="content-regenerate-card">
+            <div className="content-regenerate-card-head">
+              <span className="section-kicker">重置正文</span>
+              <Dialog.Title>重置正文阶段？</Dialog.Title>
+              <Dialog.Description>
+                将清空已生成正文、正文编排缓存与正文/调整任务，并退出 AI 调整恢复手动修改模式。目录、全局事实与生成配置会保留。此操作不可撤销。
+              </Dialog.Description>
+            </div>
+            <div className="content-regenerate-actions">
+              <Dialog.Close className="secondary-action" type="button" disabled={resetSubmitting}>取消</Dialog.Close>
+              <button type="button" className="danger-action" onClick={() => void resetContentStage()} disabled={resetSubmitting || !onContentGenerationReset}>
+                {resetSubmitting ? '正在重置...' : '确认重置'}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
         open={Boolean(requirementItem)}
         onOpenChange={(open) => {
           if (!open) {
@@ -1483,9 +1735,9 @@ function ContentEditPage({
           <Dialog.Overlay className="content-regenerate-modal" />
           <Dialog.Content className="content-regenerate-card">
             <div className="content-regenerate-card-head">
-              <span className="section-kicker">重新生成</span>
+              <span className="section-kicker">{documentAdjustmentEnabled ? 'AI 调整' : '重新生成'}</span>
               <Dialog.Title>{requirementItem?.id} {requirementItem?.title}</Dialog.Title>
-              <Dialog.Description>输入本次重新生成的具体要求，AI 会只覆盖当前小节正文。</Dialog.Description>
+              <Dialog.Description>{documentAdjustmentEnabled ? '输入本次小节修改要求，AI 调整会同步修改当前小节正文与目录（如标题/描述），未要求的内容保持不变。' : '输入本次重新生成的具体要求，AI 会只覆盖当前小节正文。'}</Dialog.Description>
             </div>
             <textarea
               value={regenerateRequirement}
@@ -1494,7 +1746,7 @@ function ContentEditPage({
             />
             <div className="content-regenerate-actions">
               <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-              <button type="button" className="primary-action" onClick={startSectionRegeneration} disabled={taskBlocksGeneration}>开始重新生成</button>
+              <button type="button" className="primary-action" onClick={startSectionRegeneration} disabled={taskBlocksGeneration}>{documentAdjustmentEnabled ? '交给 AI 调整' : '开始重新生成'}</button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>

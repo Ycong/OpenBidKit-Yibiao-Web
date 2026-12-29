@@ -40,6 +40,12 @@ export const tasksApi = {
   startContentGeneration(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/start-content-generation', payload ?? {}).then((r) => r.data);
   },
+  startBidDocumentAdjustment(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return http.post<BackgroundTaskState>('/tasks/start-bid-document-adjustment', payload ?? {}).then((r) => r.data);
+  },
+  resetContentGeneration(): Promise<{ success: boolean; message?: string; state?: unknown }> {
+    return http.post<{ success: boolean; message?: string; state?: unknown }>('/tasks/reset-content-generation', {}).then((r) => r.data);
+  },
   pauseContentGeneration(): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/pause-content-generation', {}).then((r) => r.data);
   },
