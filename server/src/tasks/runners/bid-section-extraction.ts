@@ -22,11 +22,14 @@ import {
   collectJson,
 } from '../utils/bidSectionHelpers';
 import { splitUserTextByContextLimit } from '../../document/userTextSplitter';
+import { detectBidSectionMode } from '../../technical-plan/bidSectionModeDetection';
 
 interface TechnicalPlanWorkspaceStore {
+  loadTechnicalPlan(): Promise<Record<string, unknown>>;
   readOriginalTenderMarkdown(): Promise<string>;
   readTenderMarkdown(): Promise<string>;
   prepareBidSectionExtraction(): Promise<unknown>;
+  saveBidSectionMode?(mode: string): Promise<unknown>;
   updateTechnicalPlan(partial: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
@@ -118,4 +121,87 @@ export const runBidSectionExtractionTask: TaskRunner = async (ctx) => {
       failedState as unknown as boolean,
     );
   }
+};
+
+
+const AUTO_SECTION_SOURCE_LABELS: Record<string, string> = {
+  jev: 'Jev',
+  ai: '文本模型',
+  'jev+ai': 'Jev + 文本模型',
+  regex: '本地确定性规则',
+};
+
+function autoSectionLogs(logs: string[], message: string): string[] {
+  return pushLog(logs, message).slice(-80);
+}
+
+// 自动判定标段模式（桌面 taskService.startBidSectionPreparation 的等价实现）：
+//  - 自动模式尚未得到结论（bidSectionAutoMode 为空）时，先 Jev→文本模型→确定性正则判定；
+//  - 判定为多标段且清单未就绪时，紧接着跑原有 AI 标段提取；
+//  - 判定为单标段或清单已就绪时，直接写回 bidSectionMode 并成功结束；
+//  - 识别失败不会抛给导入流程：detectBidSectionMode 内部已回退确定性正则。
+export const runBidSectionAutoPreparation: TaskRunner = async (ctx) => {
+  const workspaceStore = ctx.workspaceStore as unknown as TechnicalPlanWorkspaceStore;
+  const { updateTask } = ctx;
+  const plan = (await workspaceStore.loadTechnicalPlan()) || {};
+  const autoEnabled = plan.bidSectionAutoEnabled === true;
+  const storedMode = plan.bidSectionMode === 'multiple' ? 'multiple' : 'single';
+  const storedAutoMode = plan.bidSectionAutoMode === 'multiple' || plan.bidSectionAutoMode === 'single'
+    ? plan.bidSectionAutoMode
+    : null;
+  let mode: 'single' | 'multiple' | null = autoEnabled ? storedAutoMode : storedMode;
+  let logs: string[] = [];
+
+  if (!mode) {
+    logs = autoSectionLogs(logs, '正在自动识别单标段或多标段。');
+    await updateTask({ status: 'running', progress: 5, logs }, true);
+    const originalMarkdown = workspaceStore.readOriginalTenderMarkdown
+      ? await workspaceStore.readOriginalTenderMarkdown()
+      : await workspaceStore.readTenderMarkdown();
+    const markdown = String(originalMarkdown || '').trim();
+    if (!markdown) throw new Error('原始招标文件内容为空，请重新上传');
+    const detection = await detectBidSectionMode(markdown, ctx.aiService);
+    mode = detection.mode;
+    await workspaceStore.updateTechnicalPlan({ bidSectionAutoMode: mode });
+    for (const warning of detection.warnings) {
+      logs = autoSectionLogs(logs, warning);
+    }
+    logs = autoSectionLogs(
+      logs,
+      `${mode === 'single' ? '已识别为单标段' : '已识别为多标段'}（来源：${AUTO_SECTION_SOURCE_LABELS[detection.source] || detection.source}）。`,
+    );
+    await updateTask({
+      status: 'running',
+      progress: 30,
+      logs,
+      stats: { bidSectionDetection: { mode, source: detection.source, warnings: detection.warnings, deterministic: detection.deterministic } },
+    }, true);
+  }
+
+  const listReady = plan.bidSectionExtractionStatus === 'success'
+    && Array.isArray(plan.bidSections)
+    && (plan.bidSections as unknown[]).length >= 2;
+
+  const switchMode = async (next: 'single' | 'multiple') => {
+    if (typeof workspaceStore.saveBidSectionMode === 'function') {
+      await workspaceStore.saveBidSectionMode(next);
+    } else if (storedMode !== next) {
+      await workspaceStore.updateTechnicalPlan({ bidSectionMode: next });
+    }
+  };
+
+  if (mode === 'multiple') {
+    if (storedMode !== 'multiple' || !listReady) {
+      // saveBidSectionMode 会在模式变化时清理旧下游与旧清单；仍需提取时接着跑。
+      if (storedMode !== 'multiple') await switchMode('multiple');
+      await runBidSectionExtractionTask(ctx);
+      return;
+    }
+  }
+
+  if (storedMode !== mode) {
+    await switchMode(mode);
+  }
+  logs = autoSectionLogs(logs, mode === 'single' ? '已识别为单标段。' : '已识别为多标段。');
+  await updateTask({ status: 'success', progress: 100, logs }, true);
 };

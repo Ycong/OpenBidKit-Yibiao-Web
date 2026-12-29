@@ -28,8 +28,11 @@ export const tasksApi = {
   startBidSectionExtraction(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/start-bid-section-extraction', payload ?? {}).then((r) => r.data);
   },
-  startBidAnalysis(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
-    return http.post<BackgroundTaskState>('/tasks/start-bid-analysis', payload ?? {}).then((r) => r.data);
+  startBidAnalysis(payload?: Record<string, unknown>): Promise<{ phase: 'waiting-selection' | 'preparing' | 'analysis-started'; taskId?: string }> {
+    return http.post<{ phase: 'waiting-selection' | 'preparing' | 'analysis-started'; taskId?: string }>('/tasks/start-bid-analysis', payload ?? {}).then((r) => r.data);
+  },
+  cancelPendingBidAnalysis(): Promise<{ success: boolean }> {
+    return http.post<{ success: boolean }>('/tasks/cancel-pending-bid-analysis', {}).then((r) => r.data);
   },
   startOutlineGeneration(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/start-outline-generation', payload ?? {}).then((r) => r.data);

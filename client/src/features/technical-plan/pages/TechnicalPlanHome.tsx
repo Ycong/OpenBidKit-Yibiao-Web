@@ -75,6 +75,8 @@ const resetState = {
   bidAnalysisTasks: {},
   bidAnalysisProgress: 0,
   bidSectionMode: 'single' as const,
+  bidSectionAutoEnabled: false,
+  bidSectionAutoMode: null,
   bidSections: [],
   bidSectionExtractionStatus: 'idle' as const,
   bidSectionExtractionError: undefined,
@@ -281,8 +283,9 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
   const isBidAnalysisTaskRunning = state.bidAnalysisTask?.status === 'running' || state.bidAnalysisTask?.status === 'pausing';
   const selectedBidSectionValid = state.bidSectionMode !== 'multiple'
     || Boolean(state.tenderFile?.selectedSectionId && state.bidSections.some((section) => section.id === state.tenderFile?.selectedSectionId));
-  const bidSectionReady = state.bidSectionMode !== 'multiple'
-    || (state.bidSectionExtractionStatus === 'success' && !isBidSectionExtractionRunning && selectedBidSectionValid);
+  const autoSectionReady = !state.bidSectionAutoEnabled || state.bidSectionAutoMode === state.bidSectionMode;
+  const bidSectionReady = autoSectionReady && (state.bidSectionMode !== 'multiple'
+    || (state.bidSectionExtractionStatus === 'success' && !isBidSectionExtractionRunning && selectedBidSectionValid));
   const bidAnalysisReady = requiredBidAnalysisReady && !isBidAnalysisTaskRunning && bidSectionReady;
   const globalFactsReady = state.globalFacts.length > 0 && state.globalFactsTask?.status === 'success';
   const contentTaskStatus = state.contentGenerationTask?.status;
@@ -322,7 +325,9 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
         ? '上传完原方案后才能进入下一步'
         : state.step === 'bid-analysis' && isBidSectionExtractionRunning
           ? '多标段识别任务仍在运行，请等待当前任务结束'
-          : state.step === 'bid-analysis' && state.bidSectionMode === 'multiple' && state.bidSectionExtractionStatus === 'error'
+          : state.step === 'bid-analysis' && !autoSectionReady
+            ? '正在等待自动识别单标段或多标段'
+            : state.step === 'bid-analysis' && state.bidSectionMode === 'multiple' && state.bidSectionExtractionStatus === 'error'
             ? '请重新识别标段或切回单标段'
             : state.step === 'bid-analysis' && state.bidSectionMode === 'multiple' && !selectedBidSectionValid
               ? '请先选择本次投标范围'
@@ -612,6 +617,8 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
             ...prev,
             bidSectionExtractionTask: trimTaskLogs(technicalPlan.bidSectionExtractionTask) || latestTask,
             bidSectionMode: technicalPlan.bidSectionMode ?? prev.bidSectionMode,
+            bidSectionAutoEnabled: technicalPlan.bidSectionAutoEnabled ?? prev.bidSectionAutoEnabled,
+            bidSectionAutoMode: hasOwnField(technicalPlan, 'bidSectionAutoMode') ? (technicalPlan.bidSectionAutoMode ?? null) : prev.bidSectionAutoMode,
             bidSections: Array.isArray(technicalPlan.bidSections) ? technicalPlan.bidSections : prev.bidSections,
             bidSectionExtractionStatus: technicalPlan.bidSectionExtractionStatus ?? prev.bidSectionExtractionStatus,
             bidSectionExtractionError: technicalPlan.bidSectionExtractionError ?? prev.bidSectionExtractionError,
@@ -1095,6 +1102,8 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
           mode={state.bidAnalysisMode}
           selectedTaskIds={state.bidAnalysisSelectedTaskIds}
           bidSectionMode={state.bidSectionMode}
+          bidSectionAutoEnabled={state.bidSectionAutoEnabled}
+          bidSectionAutoMode={state.bidSectionAutoMode}
           bidSections={state.bidSections}
           bidSectionExtractionTask={state.bidSectionExtractionTask}
           bidSectionExtractionStatus={state.bidSectionExtractionStatus}

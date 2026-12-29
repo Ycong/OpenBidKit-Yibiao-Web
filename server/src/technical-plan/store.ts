@@ -118,6 +118,8 @@ export interface TechnicalPlanState {
   bidAnalysisTasks: Record<string, BidAnalysisTaskState>;
   bidAnalysisProgress: number;
   bidSectionMode: string;
+  bidSectionAutoEnabled: boolean;
+  bidSectionAutoMode: string | null;
   bidSections: unknown[];
   bidSectionExtractionStatus: string;
   bidSectionExtractionError?: string;
@@ -157,6 +159,8 @@ const INITIAL_STATE = {
   bidAnalysisTasks: {},
   bidAnalysisProgress: 0,
   bidSectionMode: 'single',
+  bidSectionAutoEnabled: false,
+  bidSectionAutoMode: null,
   bidSections: [],
   bidSectionExtractionStatus: 'idle',
   outlineMode: 'aligned',
@@ -276,6 +280,11 @@ function isValidBidMode(value: unknown): value is 'key' | 'full' | 'custom' {
 
 function normalizeBidSectionMode(value: unknown): string {
   return value === 'multiple' ? 'multiple' : 'single';
+}
+
+function normalizeBidSectionAutoMode(value: unknown): 'single' | 'multiple' | null {
+  if (value === 'single' || value === 'multiple') return value;
+  return null;
 }
 
 function normalizeBidSectionExtractionStatus(value: unknown): string {
@@ -869,6 +878,8 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       bidAnalysisTasks,
       bidAnalysisProgress: calculateBidProgress(bidAnalysisMode, bidAnalysisTasks, bidAnalysisSelectedTaskIds),
       bidSectionMode: normalizeBidSectionMode(meta.bidSectionMode),
+      bidSectionAutoEnabled: Boolean((meta as unknown as { bidSectionAutoEnabled?: boolean }).bidSectionAutoEnabled),
+      bidSectionAutoMode: normalizeBidSectionAutoMode((meta as unknown as { bidSectionAutoMode?: string | null }).bidSectionAutoMode),
       bidSections,
       bidSectionExtractionStatus: bidSectionExtractionTask?.status
         ? normalizeBidSectionExtractionStatus(bidSectionExtractionTask.status)
@@ -1251,6 +1262,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
         pendingTenderSectionsJson: null,
         pendingTenderTotalDeclared: null,
         bidSectionMode: 'single',
+        bidSectionAutoMode: null,
         bidSectionsJson: null,
         bidSectionExtractionStatus: 'idle',
         bidSectionExtractionError: null,
@@ -1345,6 +1357,8 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     if (hasOwn(partial, 'bidAnalysisMode') && isValidBidMode(partial.bidAnalysisMode)) metaUpdates.bidAnalysisMode = partial.bidAnalysisMode;
     if (hasOwn(partial, 'bidAnalysisSelectedTaskIds')) metaUpdates.bidAnalysisSelectedTaskIdsJson = jsonOrNull(normalizeBidAnalysisTaskIds(partial.bidAnalysisSelectedTaskIds));
     if (hasOwn(partial, 'bidSectionMode')) metaUpdates.bidSectionMode = normalizeBidSectionMode(partial.bidSectionMode);
+    if (hasOwn(partial, 'bidSectionAutoEnabled')) metaUpdates.bidSectionAutoEnabled = partial.bidSectionAutoEnabled === true;
+    if (hasOwn(partial, 'bidSectionAutoMode')) metaUpdates.bidSectionAutoMode = normalizeBidSectionAutoMode(partial.bidSectionAutoMode);
     if (hasOwn(partial, 'bidSections')) metaUpdates.bidSectionsJson = jsonOrNull(normalizeBidSections(partial.bidSections));
     if (hasOwn(partial, 'bidSectionExtractionStatus')) metaUpdates.bidSectionExtractionStatus = normalizeBidSectionExtractionStatus(partial.bidSectionExtractionStatus);
     if (hasOwn(partial, 'bidSectionExtractionError')) metaUpdates.bidSectionExtractionError = partial.bidSectionExtractionError ? String(partial.bidSectionExtractionError) : null;
@@ -1424,17 +1438,24 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
 
   async function saveBidAnalysisConfig(
     projectId: number,
-    payload: { mode?: unknown; selectedTaskIds?: unknown; bidSectionMode?: unknown } | undefined,
+    payload: { mode?: unknown; selectedTaskIds?: unknown; bidSectionMode?: unknown; bidSectionAutoEnabled?: unknown } | undefined,
   ): Promise<TechnicalPlanState> {
-    const { mode, selectedTaskIds, bidSectionMode } = payload || {};
+    const { mode, selectedTaskIds, bidSectionMode, bidSectionAutoEnabled } = payload || {};
     const meta = await ensureMetaRow(projectId);
     const config = normalizeBidAnalysisConfig(mode, selectedTaskIds, isValidOutlineMode(meta.outlineMode) ? meta.outlineMode : 'aligned');
     const nextSectionMode = bidSectionMode === undefined ? null : normalizeBidSectionMode(bidSectionMode);
+    const currentAutoEnabled = Boolean((meta as unknown as { bidSectionAutoEnabled?: boolean }).bidSectionAutoEnabled);
+    // 未显式传 auto 开关时：显式改手动模式视为关闭自动；否则沿用现状。
+    const nextAutoEnabled = bidSectionAutoEnabled === undefined
+      ? (nextSectionMode ? false : currentAutoEnabled)
+      : bidSectionAutoEnabled === true;
     const shouldChangeSectionMode = nextSectionMode && nextSectionMode !== normalizeBidSectionMode(meta.bidSectionMode);
     if (!shouldChangeSectionMode) {
       return updateTechnicalPlan(projectId, {
         bidAnalysisMode: config.mode,
         bidAnalysisSelectedTaskIds: config.selectedTaskIds,
+        ...(bidSectionAutoEnabled === undefined && !nextSectionMode ? {} : { bidSectionAutoEnabled: nextAutoEnabled }),
+        ...(nextSectionMode ? { bidSectionMode: nextSectionMode } : {}),
       });
     }
     await prisma.$transaction(async (tx) => {
@@ -1446,6 +1467,33 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
           bidAnalysisMode: config.mode,
           bidAnalysisSelectedTaskIdsJson: jsonOrNull(config.selectedTaskIds),
           bidSectionMode: nextSectionMode,
+          bidSectionAutoEnabled: nextAutoEnabled,
+          bidSectionsJson: null,
+          bidSectionExtractionStatus: 'idle',
+          bidSectionExtractionError: null,
+          selectedSectionId: null,
+          selectedSectionTitle: null,
+        },
+        tx,
+      );
+    });
+    return loadTechnicalPlan(projectId);
+  }
+
+  // 仅切换标段模式（自动判定结果落地用）：对齐桌面 saveGenerationConfig 的
+  // bidSectionMode 变化处理——清下游 + 清清单/选段 + 重置状态；模式未变则直接返回。
+  async function saveBidSectionMode(projectId: number, mode: unknown): Promise<TechnicalPlanState> {
+    const nextMode = normalizeBidSectionMode(mode);
+    const meta = await ensureMetaRow(projectId);
+    if (nextMode === normalizeBidSectionMode(meta.bidSectionMode)) {
+      return loadTechnicalPlan(projectId);
+    }
+    await prisma.$transaction(async (tx) => {
+      await clearDownstreamFromBidSectionChange(projectId, tx);
+      await updateMeta(
+        projectId,
+        {
+          bidSectionMode: nextMode,
           bidSectionsJson: null,
           bidSectionExtractionStatus: 'idle',
           bidSectionExtractionError: null,
@@ -1779,6 +1827,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
           tenderOriginalMarkdownPath: tenderOriginalRelativePath,
           tenderOriginalMarkdownHash: shortHash(combinedMarkdown),
           tenderOriginalMarkdownChars: combinedMarkdown.length,
+          bidSectionAutoMode: null,
           tenderParserLabel: parserLabel,
           tenderImportedAt: now(),
           tenderFilesJson: jsonOrNull(tenderFilesJson),
@@ -1848,6 +1897,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     setWorkflowKind,
     switchWorkflowKind,
     saveBidAnalysisConfig,
+    saveBidSectionMode,
     saveOutlineConfig,
     saveOutline,
     saveGlobalFacts,

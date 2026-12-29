@@ -44,7 +44,7 @@ export const technicalPlanApi = {
   switchWorkflowKind(workflowKind: string): Promise<TechnicalPlanState> {
     return http.post<TechnicalPlanState>('/technical-plan/switch-workflow-kind', { workflowKind }).then((r) => r.data);
   },
-  saveBidAnalysisConfig(payload: { mode: string; selectedTaskIds: string[]; bidSectionMode?: string }): Promise<TechnicalPlanState> {
+  saveBidAnalysisConfig(payload: { mode: string; selectedTaskIds: string[]; bidSectionMode?: string; bidSectionAutoEnabled?: boolean }): Promise<TechnicalPlanState> {
     return http.post<TechnicalPlanState>('/technical-plan/bid-analysis-config', payload).then((r) => r.data);
   },
   saveOutlineConfig(payload: { referenceKnowledgeDocumentIds: string[]; outlineExpansionMode?: string; outlineMode?: string; mirrorProcurementEnabled?: boolean; outlineWordControlOptions?: unknown }): Promise<TechnicalPlanState> {

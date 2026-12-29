@@ -8,6 +8,11 @@ import type { ExportFormatConfig, ExportTemplateRecord } from './exportFormat';
 import type { OutlineData, OutlineExpansionMode, OutlineMode } from './outline';
 import type { BidTemplateAssetImage, BidTemplateAttachment, BidTemplateLayout, BidTemplateRuleTableFill, BidTemplateRuleTablesGenerateResult, OriginalPlanRestorationResult } from '../api/technical-plan';
 
+export interface StartBidAnalysisResult {
+  phase: 'waiting-selection' | 'preparing' | 'analysis-started';
+  taskId?: string;
+}
+
 export interface TaskEvent<TState = unknown, TRejectionCheckState = unknown, TDuplicateCheckState = unknown> {
   task: unknown;
   technicalPlan?: TState;
@@ -504,7 +509,7 @@ export interface YibiaoBridge {
     updateStep: (step: TechnicalPlanStep) => Promise<TechnicalPlanState>;
     setWorkflowKind: (workflowKind: TechnicalPlanWorkflowKind) => Promise<TechnicalPlanState>;
     switchWorkflowKind: (workflowKind: TechnicalPlanWorkflowKind) => Promise<TechnicalPlanState>;
-    saveBidAnalysisConfig: (payload: { mode: BidAnalysisMode; selectedTaskIds: string[]; bidSectionMode?: BidSectionMode }) => Promise<TechnicalPlanState>;
+    saveBidAnalysisConfig: (payload: { mode: BidAnalysisMode; selectedTaskIds: string[]; bidSectionMode?: BidSectionMode; bidSectionAutoEnabled?: boolean }) => Promise<TechnicalPlanState>;
     saveOutlineConfig: (payload: { referenceKnowledgeDocumentIds: string[]; outlineMode?: OutlineMode; outlineExpansionMode?: OutlineExpansionMode; mirrorProcurementEnabled?: boolean; outlineWordControlOptions?: unknown }) => Promise<TechnicalPlanState>;
     saveOutline: (payload: SaveOutlineRequest) => Promise<TechnicalPlanState>;
     saveGlobalFacts: (globalFacts: GlobalFactGroupState[]) => Promise<TechnicalPlanState>;
@@ -551,7 +556,8 @@ export interface YibiaoBridge {
   };
   tasks: {
     startBidSectionExtraction: (payload?: unknown) => Promise<unknown>;
-    startBidAnalysis: (payload: unknown) => Promise<unknown>;
+    startBidAnalysis: (payload: unknown) => Promise<StartBidAnalysisResult>;
+    cancelPendingBidAnalysis: () => Promise<{ success: boolean }>;
     startOutlineGeneration: (payload: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload: unknown) => Promise<unknown>;
     startContentGeneration: (payload: unknown) => Promise<unknown>;

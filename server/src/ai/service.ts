@@ -817,6 +817,64 @@ export function collectJsonResponseWithConfigForTest(app: any, config: any, requ
   return collectJsonResponseWithConfig(app, config, request, chat);
 }
 
+// ---------- Jev（TypeSafe Noul 二分类） ----------
+// 对齐桌面 aiService.cjs fetchJevNoul：POST 到 Jev Base URL，body 为
+// { model, state, questions: { result: { ...question, type: 'noul' } } }，响应 answers.result.noul
+// 为 [0,1] 概率；成功返回概率，失败抛出带中文信息的错误（调用方按段落回退）。
+export async function requestJevNoulWithConfig(config: any, request: any): Promise<number> {
+  const baseUrl = trimBaseUrl(request?.baseUrl || request?.base_url || config?.jev_base_url);
+  const modelName = String(request?.modelName || request?.model_name || config?.jev_model_name || '').trim();
+  const apiKey = String(request?.apiKey || request?.api_key || config?.jev_api_key || '').trim();
+  if (!baseUrl) throw new Error('请先填写 Jev Base URL');
+  if (!modelName) throw new Error('请先填写 Jev 模型名称');
+  if (!apiKey) throw new Error('请先填写 Jev API Key');
+  const question = request?.question && typeof request.question === 'object' ? request.question : {};
+  const body = JSON.stringify({
+    model: modelName,
+    state: String(request?.state ?? ''),
+    questions: { result: { ...question, type: 'noul' } },
+  });
+  const externalSignal = request?.signal as AbortSignal | undefined;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
+  const signal = externalSignal ? AbortSignal.any([externalSignal, controller.signal]) : controller.signal;
+  let lastError: any = null;
+  try {
+    const response = await fetch(baseUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        'TypeSafe-Danger-Zone-Long-Context': 'true',
+      },
+      body,
+      signal,
+    });
+    if (!response.ok) {
+      await response.text().catch(() => undefined);
+      throw new Error(`Jev 请求失败（HTTP ${response.status}）`);
+    }
+    let data: any;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error('Jev 返回的 JSON 无法读取');
+    }
+    const probability = data?.answers?.result?.noul;
+    if (typeof probability !== 'number' || !Number.isFinite(probability) || probability < 0 || probability > 1) {
+      throw new Error('Jev 未返回有效的判断结果');
+    }
+    return probability;
+  } catch (error: any) {
+    if (externalSignal?.aborted) throw error;
+    lastError = error instanceof Error ? error : new Error(String(error));
+    if (lastError.name === 'AbortError') lastError = new Error('Jev 请求超时');
+    throw markAiRequestError(lastError, { retryable: false });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // ---------- listModels ----------
 
 export async function listModelsWithConfig(config: any): Promise<{ success: boolean; message: string; models: string[] }> {
@@ -1211,6 +1269,7 @@ export interface AiService {
   chat: (config: any, request: any) => Promise<string>;
   requestJson: (config: any, request: any) => Promise<any>;
   collectJsonResponse: (config: any, request: any) => Promise<any>;
+  requestJevNoul: (config: any, request: any) => Promise<number>;
   parseJsonResponseContent: (config: any, request: any, content: any) => Promise<any>;
   listModels: (config: any) => Promise<{ success: boolean; message: string; models: string[] }>;
   testImageModel: (config: any) => Promise<any>;
@@ -1254,6 +1313,9 @@ export function getAiService(): AiService {
     },
     async collectJsonResponse(config: any, request: any): Promise<any> {
       return enqueueTextRequest(request, async () => collectJsonResponseWithConfig(STUB_APP, config, request));
+    },
+    async requestJevNoul(config: any, request: any): Promise<number> {
+      return enqueueTextRequest(request, async () => requestJevNoulWithConfig(config, request));
     },
     async parseJsonResponseContent(config: any, request: any, content: any): Promise<any> {
       return enqueueTextRequest(request, async () => parseOrRepairJsonResponseWithConfig(STUB_APP, config, request, content));

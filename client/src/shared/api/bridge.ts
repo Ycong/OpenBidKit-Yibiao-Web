@@ -188,6 +188,7 @@ interface WebBridge {
   tasks: {
     startBidSectionExtraction: (payload?: unknown) => Promise<unknown>;
     startBidAnalysis: (payload?: unknown) => Promise<unknown>;
+    cancelPendingBidAnalysis: () => Promise<{ success: boolean }>;
     startOutlineGeneration: (payload?: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload?: unknown) => Promise<unknown>;
     startContentGeneration: (payload?: unknown) => Promise<unknown>;
@@ -344,6 +345,7 @@ export function installWebBridge(): void {
     tasks: {
       startBidSectionExtraction: (payload?: unknown) => tasksApi.startBidSectionExtraction(payload as Record<string, unknown> | undefined),
       startBidAnalysis: (payload?: unknown) => tasksApi.startBidAnalysis(payload as Record<string, unknown> | undefined),
+      cancelPendingBidAnalysis: () => tasksApi.cancelPendingBidAnalysis(),
       startOutlineGeneration: (payload?: unknown) => tasksApi.startOutlineGeneration(payload as Record<string, unknown> | undefined),
       startGlobalFactsGeneration: (payload?: unknown) => tasksApi.startGlobalFactsGeneration(payload as Record<string, unknown> | undefined),
       startContentGeneration: (payload?: unknown) => tasksApi.startContentGeneration(payload as Record<string, unknown> | undefined),

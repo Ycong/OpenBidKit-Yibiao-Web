@@ -102,6 +102,7 @@ export type UpdateTaskFn = (
 export interface DesktopAiService {
   chat: (request: Record<string, unknown>) => Promise<string>;
   requestJson: (request: Record<string, unknown>) => Promise<unknown>;
+  requestJevNoul?: (request: Record<string, unknown>) => Promise<number>;
   collectJsonResponse: (request: Record<string, unknown>) => Promise<unknown>;
   parseJsonResponseContent: (request: Record<string, unknown>, content: unknown) => Promise<unknown>;
   getConfig: () => Record<string, unknown>;

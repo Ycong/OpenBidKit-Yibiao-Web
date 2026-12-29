@@ -84,4 +84,7 @@ export interface ClientConfig extends AiConfig {
   developer_token_stats_auto_open?: boolean;
   activeProjectId?: number | null;
   text_request_queue_limit?: number;
+  jev_base_url?: string;
+  jev_model_name?: string;
+  jev_api_key?: string;
 }

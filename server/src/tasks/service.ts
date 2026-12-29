@@ -18,6 +18,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { eventBus } from '../events/bus';
 import { buildMerged } from '../config/store';
+import { runBidSectionAutoPreparation } from './runners/bid-section-extraction';
 import { createDocumentSignature, createRejectionCheckInputSignature } from '../rejection-check/store';
 import type { AiService } from '../ai/service';
 import type { AgentService } from '../agent/types';
@@ -65,6 +66,7 @@ interface TaskServiceDeps {
     readOriginalTenderMarkdown(projectId: number): Promise<string>;
     readOriginalPlanMarkdown(projectId: number): Promise<string>;
     prepareBidSectionExtraction(projectId: number): Promise<Record<string, unknown>>;
+    saveBidSectionMode?(projectId: number, mode: unknown): Promise<Record<string, unknown>>;
   };
   rejectionCheckStore: {
     loadRejectionCheck(projectId: number): Promise<Record<string, unknown>>;
@@ -175,7 +177,7 @@ function buildTechnicalPlanSnapshot(task: BackgroundTaskState, state: Record<str
   }
 
   if (task.type === 'bid-section-extraction') {
-    copyPatchFields(patch, loaded, ['bidSectionMode', 'bidSections', 'bidSectionExtractionStatus', 'bidSectionExtractionError', 'tenderFile', 'bidAnalysisTask', 'bidAnalysisTasks', 'bidAnalysisProgress', 'projectOverview', 'techRequirements', 'outlineData', 'outlineGenerationTask', 'referenceKnowledgeDocumentIds', 'globalFactsTask', 'globalFacts', 'contentGenerationTask', 'contentGenerationOptions', 'contentGenerationSections', 'contentGenerationPlans', 'contentIllustrationPlan', 'contentGenerationRuntime']);
+    copyPatchFields(patch, loaded, ['bidSectionMode', 'bidSectionAutoEnabled', 'bidSectionAutoMode', 'bidSections', 'bidSectionExtractionStatus', 'bidSectionExtractionError', 'tenderFile', 'bidAnalysisTask', 'bidAnalysisTasks', 'bidAnalysisProgress', 'projectOverview', 'techRequirements', 'outlineData', 'outlineGenerationTask', 'referenceKnowledgeDocumentIds', 'globalFactsTask', 'globalFacts', 'contentGenerationTask', 'contentGenerationOptions', 'contentGenerationSections', 'contentGenerationPlans', 'contentIllustrationPlan', 'contentGenerationRuntime']);
   }
 
   if (task.type === 'outline-generation') {
@@ -244,6 +246,7 @@ function wrapAiForRunner(
   return {
     chat: (request) => aiService.chat({ ...baseConfig }, withDiagnostic(request)),
     requestJson: (request) => aiService.requestJson({ ...baseConfig }, withDiagnostic(request)),
+    requestJevNoul: (request) => aiService.requestJevNoul({ ...baseConfig }, withDiagnostic(request)),
     collectJsonResponse: (request) => aiService.collectJsonResponse({ ...baseConfig }, withDiagnostic(request)),
     parseJsonResponseContent: (request, content) => aiService.parseJsonResponseContent({ ...baseConfig }, withDiagnostic(request), content),
     getConfig: () => config,
@@ -266,6 +269,8 @@ export class TaskService {
   private projects = new Map<number, ProjectTaskState>();
   private runners = new Map<string, TaskRunner>();
   private readonly deps: TaskServiceDeps;
+  // 多标段识别完成但尚未选择投标范围时暂存的解析请求（按项目隔离；对齐桌面 pendingBidAnalysis）。
+  private pendingBidAnalysis = new Map<number, { payload: Record<string, unknown>; originalHash: string }>();
 
   constructor(deps: TaskServiceDeps) {
     this.deps = deps;
@@ -328,6 +333,9 @@ export class TaskService {
         readOriginalTenderMarkdown: () => ts.readOriginalTenderMarkdown(projectId),
         readOriginalPlanMarkdown: () => ts.readOriginalPlanMarkdown(projectId),
         prepareBidSectionExtraction: () => ts.prepareBidSectionExtraction(projectId),
+        saveBidSectionMode: (mode: unknown) => ts.saveBidSectionMode
+          ? ts.saveBidSectionMode(projectId, mode)
+          : ts.updateTechnicalPlan(projectId, { bidSectionMode: mode }),
       };
     }
     if (stateKey === 'responseDeviation') {
@@ -403,6 +411,7 @@ export class TaskService {
     payload: Record<string, unknown> | undefined,
     runner: TaskRunner,
     initialPartial: Record<string, unknown> = {},
+    afterSettled?: (finalTask: BackgroundTaskState) => Promise<void> | void,
   ): Promise<BackgroundTaskState> {
     const ps = this.projectState(projectId);
     const existingTask = ps.activeTasks.get(type);
@@ -515,9 +524,8 @@ export class TaskService {
         ps.activeTaskControls.delete(type);
         return failedTask;
       })
-      .then((finalTask) => {
+      .then(async (finalTask) => {
         // 成功路径：runner 已自行 updateTask({status:'success'})。确保内存清理。
-        void finalTask;
         if (currentTask.status !== 'error') {
           void this.deps.aiDiagnostics?.finishRun(task.diagnostic_trace_id!, {
             status: currentTask.degraded ? 'degraded' : 'success', stage: 'complete', degraded: Boolean(currentTask.degraded),
@@ -527,6 +535,13 @@ export class TaskService {
         if (aiWithQueue?.resumeQueueScope) aiWithQueue.resumeQueueScope(queueScopeId);
         ps.activeTasks.delete(type);
         ps.activeTaskControls.delete(type);
+        if (afterSettled) {
+          try {
+            await afterSettled((finalTask || currentTask) as BackgroundTaskState);
+          } catch (error) {
+            console.error('[tasks] afterSettled 执行失败：', error);
+          }
+        }
       });
 
     return currentTask;
@@ -694,8 +709,90 @@ export class TaskService {
     });
   }
 
-  startBidAnalysis(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
-    return this.startTyped(projectId, 'bid-analysis', payload, {});
+  // 标段清单与投标范围选择是否就绪（对齐桌面 getBidSectionReadiness）。
+  private getBidSectionReadiness(plan: Record<string, unknown>): { listReady: boolean; selectionReady: boolean } {
+    const sections = Array.isArray(plan.bidSections) ? (plan.bidSections as Array<{ id?: string }>) : [];
+    const listReady = plan.bidSectionExtractionStatus === 'success' && sections.length >= 2;
+    const tenderFile = (plan.tenderFile || {}) as { selectedSectionId?: string; selectedSectionTitle?: string };
+    const selectionReady = listReady && Boolean(tenderFile.selectedSectionTitle)
+      && sections.some((section) => section.id === tenderFile.selectedSectionId);
+    return { listReady, selectionReady };
+  }
+
+  // 识别单/多标段或补提取清单：使用同一个 bid-section-extraction 任务槽，
+  // 完成后（afterSettled）按最新状态续接招标解析或等待用户选段。
+  private startBidSectionPreparation(projectId: number, payload: Record<string, unknown>, originalHash: string): Promise<BackgroundTaskState> {
+    return this.startManagedTask(
+      projectId,
+      'bid-section-extraction',
+      { ...(payload || {}), __autoPrepare: true },
+      runBidSectionAutoPreparation,
+      {},
+      async () => {
+        const plan = await this.deps.technicalPlanStore.loadTechnicalPlan(projectId);
+        const task = plan.bidSectionExtractionTask as BackgroundTaskState | undefined;
+        if (String(task?.status || '') !== 'success') return;
+        const tenderFile = (plan.tenderFile || {}) as { originalContentHash?: string };
+        if (String(tenderFile.originalContentHash || '') !== originalHash) return;
+        const autoEnabled = plan.bidSectionAutoEnabled === true;
+        const resolvedMode = autoEnabled
+          ? (plan.bidSectionAutoMode === 'multiple' || plan.bidSectionAutoMode === 'single' ? plan.bidSectionAutoMode : null)
+          : (plan.bidSectionMode === 'multiple' || plan.bidSectionMode === 'single' ? plan.bidSectionMode : null);
+        if (!resolvedMode) return;
+        if (plan.bidSectionMode !== resolvedMode) return;
+        if (autoEnabled && plan.bidSectionAutoMode !== resolvedMode) return;
+        // 继续解析：内部会再按当前状态判断直接解析 / 等待选段 / 继续准备。
+        await this.startBidAnalysis(projectId, payload);
+      },
+    );
+  }
+
+  // 统一解析入口（对齐桌面 startBidAnalysis）：自动模式下先做 AI/Jev 标段判定与清单提取，
+  // 多标段未选范围时暂存请求等待选择，单标段直接开始解析。
+  async startBidAnalysis(projectId: number, payload?: Record<string, unknown>): Promise<{ phase: 'waiting-selection' | 'preparing' | 'analysis-started'; taskId?: string }> {
+    const plan = ((await this.deps.technicalPlanStore.loadTechnicalPlan(projectId)) || {}) as Record<string, unknown>;
+    const tenderFile = plan.tenderFile as { originalContentHash?: string } | null | undefined;
+    if (!tenderFile) throw new Error('请先上传招标文件，再开始解析');
+    const originalHash = String(tenderFile.originalContentHash || '');
+    const autoEnabled = plan.bidSectionAutoEnabled === true;
+    const rawMode = autoEnabled ? plan.bidSectionAutoMode : plan.bidSectionMode;
+    const mode: 'single' | 'multiple' | null = rawMode === 'multiple' ? 'multiple' : rawMode === 'single' ? 'single' : null;
+    const normalizedRequest = payload || {};
+    const { listReady, selectionReady } = this.getBidSectionReadiness(plan);
+    const preparing = !mode || mode !== plan.bidSectionMode || (mode === 'multiple' && !listReady);
+    if (!preparing && mode === 'multiple' && !selectionReady) {
+      this.pendingBidAnalysis.set(projectId, { payload: normalizedRequest, originalHash });
+      return { phase: 'waiting-selection' };
+    }
+    if (preparing) {
+      const task = await this.startBidSectionPreparation(projectId, normalizedRequest, originalHash);
+      return { phase: 'preparing', taskId: task.task_id };
+    }
+    this.pendingBidAnalysis.delete(projectId);
+    const task = await this.startTyped(projectId, 'bid-analysis', payload, {});
+    return { phase: 'analysis-started', taskId: task.task_id };
+  }
+
+  // 用户选好投标范围后，若存在暂存的解析请求则自动续接（对齐桌面 selectBidSection 续接逻辑）。
+  async resumePendingBidAnalysis(projectId: number): Promise<void> {
+    const pending = this.pendingBidAnalysis.get(projectId);
+    if (!pending) return;
+    const plan = ((await this.deps.technicalPlanStore.loadTechnicalPlan(projectId)) || {}) as Record<string, unknown>;
+    const tenderFile = (plan.tenderFile || {}) as { originalContentHash?: string };
+    if (String(tenderFile.originalContentHash || '') !== pending.originalHash) {
+      this.pendingBidAnalysis.delete(projectId);
+      return;
+    }
+    const { selectionReady } = this.getBidSectionReadiness(plan);
+    if (!selectionReady) return;
+    this.pendingBidAnalysis.delete(projectId);
+    await this.startBidAnalysis(projectId, pending.payload);
+  }
+
+  // 用户取消选段时丢弃暂存的解析请求。
+  cancelPendingBidAnalysis(projectId: number): { success: boolean } {
+    this.pendingBidAnalysis.delete(projectId);
+    return { success: true };
   }
 
   startOutlineGeneration(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {

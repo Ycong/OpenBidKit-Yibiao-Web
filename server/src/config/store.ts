@@ -32,6 +32,7 @@ function redactSecrets(config: any): any {
   }
   if (redacted.image_model) redacted.image_model.api_key = '';
   if (redacted.file_parser) redacted.file_parser.mineru_token = '';
+  redacted.jev_api_key = '';
   redacted.api_key = '';
   return redacted;
 }
@@ -126,6 +127,9 @@ export async function saveAppConfig(prisma: PrismaClient, incoming: any): Promis
     concurrency_limit: activeTextProfile.concurrency_limit,
     request_mode: activeTextProfile.request_mode,
     file_parser,
+    jev_base_url: typeof src.jev_base_url === 'string' && src.jev_base_url.trim() ? src.jev_base_url.trim() : currentNorm.jev_base_url,
+    jev_model_name: typeof src.jev_model_name === 'string' && src.jev_model_name.trim() ? src.jev_model_name.trim() : currentNorm.jev_model_name,
+    jev_api_key: src.jev_api_key ? src.jev_api_key : (currentNorm.jev_api_key || ''),
     agent_mode_scenarios: { ...(currentNorm.agent_mode_scenarios || {}), ...(src.agent_mode_scenarios || {}) },
     analytics_client_id: src.analytics_client_id || currentNorm.analytics_client_id,
     analytics_created_at: src.analytics_created_at || currentNorm.analytics_created_at,
