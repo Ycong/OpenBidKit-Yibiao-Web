@@ -12,6 +12,8 @@ import type {
   ImageStyleConfig,
   ListStyle,
   OrderedListStyle,
+  HeaderFooterStyle,
+  PageNumberPad,
   PageSetupConfig,
   PaperSize,
   TableCellStyleConfig,
@@ -27,9 +29,22 @@ import {
   ORDERED_LIST_STYLE_OPTIONS,
   PAPER_DIMENSIONS,
   PAPER_SIZES,
+  PAGE_NUMBER_PAD_OPTIONS,
   SIZE_OPTIONS,
   TABLE_CELL_ALIGNMENT_OPTIONS,
+  isDecorativeHeaderFooterStyle,
+  isHtmlHeaderFooterStyle,
+  resolveHeaderFooterStyle,
+  usesHeaderTextColor,
 } from '../../../shared/types/exportFormat';
+import { HeaderFooterStylePicker, resolveChromeColors } from '../../../shared/ui/HeaderFooterChrome';
+import {
+  FOOTER_CHROME_HEIGHT_RANGE_CM,
+  HEADER_CHROME_HEIGHT_RANGE_CM,
+  buildChrome,
+  resolveChromeGeometryDefaults,
+  type ChromeTextBox,
+} from '../../../shared/chrome/index.mjs';
 import { buildExportFormatCssVars } from '../../../shared/utils/exportFormatCss';
 import { formatOutlineNumber, formatOutlineTitle } from '../../../shared/utils/outlineNumbering';
 import type { OutlineItem, WordExportProgressEvent } from '../../../shared/types';
@@ -378,6 +393,28 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
     setConfig((prev) => ({ ...prev, page: { ...prev.page, ...updates } }));
   }, []);
 
+  const handleApplyHeaderFooterStyle = useCallback((style: HeaderFooterStyle) => {
+    setConfig((prev) => {
+      const previousBandTextColor = resolveChromeColors(prev.page).onAccent;
+      const page: PageSetupConfig = {
+        ...prev.page,
+        header_footer_style: style,
+        header_enabled: true,
+        footer_enabled: true,
+        page_number_enabled: true,
+      };
+      // 换样式就是换一套装饰结构：高度和文字位置整组回到新样式的默认值。
+      Object.assign(page, resolveChromeGeometryDefaults(page as unknown as Record<string, unknown>));
+      const footerColor = style === 'band'
+        ? resolveChromeColors(page).onAccent
+        : prev.page.header_footer_style === 'band' && prev.page.footer_color.toLowerCase() === previousBandTextColor
+          ? DEFAULT_EXPORT_FORMAT.page.footer_color
+          : prev.page.footer_color;
+      const next = { ...prev, page: { ...page, footer_color: footerColor } };
+      return selectedThemePresetId ? applyExportThemePreset(next, selectedThemePresetId) : next;
+    });
+  }, [selectedThemePresetId]);
+
   const updateHeading = useCallback((index: number, updates: Partial<HeadingStyleConfig>) => {
     setConfig((prev) => ({
       ...prev,
@@ -694,7 +731,10 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
     </>
   );
 
-  const renderLayoutSettings = () => (
+  const renderLayoutSettings = () => {
+    const headerFooterStyle = resolveHeaderFooterStyle(config.page.header_footer_style);
+    const usesChromeBarColor = headerFooterStyle === 'band' || headerFooterStyle === 'footer-badge' || isHtmlHeaderFooterStyle(headerFooterStyle);
+    return (
     <>
       <div className="settings-section-title">
         <span />
@@ -733,104 +773,218 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
             <input type="number" min={0} max={10} step={0.1} value={config.page.margin_left_cm} onChange={(event) => updatePage({ margin_left_cm: Number(event.target.value) })} placeholder="左" />
           </div>
         </div>
-        <label className="settings-row">
-          <div className="settings-row-copy"><strong>页眉</strong></div>
-          <label className="yb-switch-control">
-            <input type="checkbox" checked={config.page.header_enabled} onChange={(event) => updatePage({ header_enabled: event.target.checked })} />
-            <span className="yb-switch-track" aria-hidden="true"><span className="yb-switch-thumb" /></span>
-          </label>
-        </label>
-        {config.page.header_enabled && (
-          <>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页眉文本</strong></div>
-              <input type="text" value={config.page.header_text} onChange={(event) => updatePage({ header_text: event.target.value })} />
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页眉字体</strong></div>
-              <FontPicker value={config.page.header_font} options={fontOptions} onChange={(font) => updatePage({ header_font: font })} />
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页眉字号</strong></div>
-              <select value={config.page.header_size} onChange={(event) => updatePage({ header_size: event.target.value })}>
-                {SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
-              </select>
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页眉对齐方式</strong></div>
-              <select value={config.page.header_alignment} onChange={(event) => updatePage({ header_alignment: event.target.value })}>
-                {ALIGNMENT_OPTIONS.map((alignment) => <option key={alignment} value={alignment}>{alignment}</option>)}
-              </select>
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页眉颜色</strong></div>
-              <input type="color" value={config.page.header_color} onChange={(event) => updatePage({ header_color: event.target.value })} />
-            </label>
-          </>
-        )}
-        <label className="settings-row">
-          <div className="settings-row-copy"><strong>页脚</strong></div>
-          <label className="yb-switch-control">
-            <input type="checkbox" checked={config.page.footer_enabled} onChange={(event) => updatePage({ footer_enabled: event.target.checked })} />
-            <span className="yb-switch-track" aria-hidden="true"><span className="yb-switch-thumb" /></span>
-          </label>
-        </label>
-        {config.page.footer_enabled && (
-          <>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页脚文本</strong></div>
-              <input type="text" value={config.page.footer_text} onChange={(event) => updatePage({ footer_text: event.target.value })} />
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页脚字体</strong></div>
-              <FontPicker value={config.page.footer_font} options={fontOptions} onChange={(font) => updatePage({ footer_font: font })} />
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页脚字号</strong></div>
-              <select value={config.page.footer_size} onChange={(event) => updatePage({ footer_size: event.target.value })}>
-                {SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
-              </select>
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页脚对齐方式</strong></div>
-              <select value={config.page.footer_alignment} onChange={(event) => updatePage({ footer_alignment: event.target.value })}>
-                {ALIGNMENT_OPTIONS.map((alignment) => <option key={alignment} value={alignment}>{alignment}</option>)}
-              </select>
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页脚颜色</strong></div>
-              <input type="color" value={config.page.footer_color} onChange={(event) => updatePage({ footer_color: event.target.value })} />
-            </label>
-          </>
-        )}
-        {(config.page.footer_enabled || config.page.page_number_enabled) && (
+        <div className="export-format-preset-panel is-header-footer">
+          <div className="export-format-preset-panel-head">
+            <strong>页眉页脚样式</strong>
+            <span>点选纸面结构，颜色由下方色条浅底与强调色控制。</span>
+          </div>
+          <HeaderFooterStylePicker
+            value={headerFooterStyle}
+            bar={config.page.chrome_bar_color}
+            accent={config.page.chrome_accent_color}
+            onChange={handleApplyHeaderFooterStyle}
+          />
+        </div>
+        <div className="settings-list">
+          {isDecorativeHeaderFooterStyle(headerFooterStyle) && (
+            <>
+              {usesChromeBarColor && (
+                <label className="settings-row">
+                  <div className="settings-row-copy"><strong>色条浅底</strong></div>
+                  <input type="color" value={config.page.chrome_bar_color} onChange={(event) => updatePage({ chrome_bar_color: event.target.value })} />
+                </label>
+              )}
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>强调色</strong></div>
+                <input type="color" value={config.page.chrome_accent_color} onChange={(event) => updatePage({ chrome_accent_color: event.target.value })} />
+              </label>
+            </>
+          )}
           <label className="settings-row">
-            <div className="settings-row-copy"><strong>距底边距离</strong><span>页脚或页码距页面底边，单位：厘米</span></div>
-            <input type="number" min={0} max={5} step={0.1} value={config.page.footer_distance_cm} onChange={(event) => updatePage({ footer_distance_cm: Number(event.target.value) })} />
-          </label>
-        )}
-        <label className="settings-row">
-          <div className="settings-row-copy"><strong>页码</strong><span>是否启用页码显示</span></div>
-          <label className="yb-switch-control">
-            <input type="checkbox" checked={config.page.page_number_enabled} onChange={(event) => updatePage({ page_number_enabled: event.target.checked })} />
-            <span className="yb-switch-track" aria-hidden="true"><span className="yb-switch-thumb" /></span>
-          </label>
-        </label>
-        {config.page.page_number_enabled && (
-          <>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页码格式</strong><span>使用 {'{page}'} 表示当前页码</span></div>
-              <input type="text" value={config.page.page_number_format} onChange={(event) => updatePage({ page_number_format: event.target.value })} />
+            <div className="settings-row-copy"><strong>页眉</strong></div>
+            <label className="yb-switch-control">
+              <input type="checkbox" checked={config.page.header_enabled} onChange={(event) => updatePage({ header_enabled: event.target.checked })} />
+              <span className="yb-switch-track" aria-hidden="true"><span className="yb-switch-thumb" /></span>
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>页码起始值</strong></div>
-              <input type="number" min={1} max={9999} step={1} value={config.page.page_number_start} onChange={(event) => updatePage({ page_number_start: Number(event.target.value) })} />
+          </label>
+          {config.page.header_enabled && (
+            <>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页眉文本</strong></div>
+                <input type="text" value={config.page.header_text} onChange={(event) => updatePage({ header_text: event.target.value })} />
+              </label>
+              {headerFooterStyle === 'band' && (
+                <label className="settings-row">
+                  <div className="settings-row-copy"><strong>左侧短标记</strong><span>最多 4 个字，可空</span></div>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={config.page.header_badge_text}
+                    onChange={(event) => updatePage({ header_badge_text: event.target.value.slice(0, 4) })}
+                  />
+                </label>
+              )}
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页眉字体</strong></div>
+                <FontPicker value={config.page.header_font} options={fontOptions} onChange={(font) => updatePage({ header_font: font })} />
+              </label>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页眉字号</strong></div>
+                <select value={config.page.header_size} onChange={(event) => updatePage({ header_size: event.target.value })}>
+                  {SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+              {!isDecorativeHeaderFooterStyle(headerFooterStyle) && (
+                <label className="settings-row">
+                  <div className="settings-row-copy"><strong>页眉对齐方式</strong></div>
+                  <select value={config.page.header_alignment} onChange={(event) => updatePage({ header_alignment: event.target.value })}>
+                    {ALIGNMENT_OPTIONS.map((alignment) => <option key={alignment} value={alignment}>{alignment}</option>)}
+                  </select>
+                </label>
+              )}
+              {usesHeaderTextColor(headerFooterStyle) && (
+                <label className="settings-row">
+                  <div className="settings-row-copy"><strong>页眉颜色</strong></div>
+                  <input type="color" value={config.page.header_color} onChange={(event) => updatePage({ header_color: event.target.value })} />
+                </label>
+              )}
+              {/* 高度和文字位置只对装饰样式有意义：plain 的页眉文字走 Word 普通段落，
+                  没有装饰带也没有浮动文本框，这两组量都没有落点。 */}
+              {isDecorativeHeaderFooterStyle(headerFooterStyle) && (
+                <>
+                  <label className="settings-row">
+                    <div className="settings-row-copy"><strong>页眉装饰带高度</strong><span>单位：厘米，0 表示跟随样式默认</span></div>
+                    <input
+                      type="number" min={HEADER_CHROME_HEIGHT_RANGE_CM.min} max={HEADER_CHROME_HEIGHT_RANGE_CM.max} step={0.05}
+                      value={config.page.header_chrome_height_cm ?? 0}
+                      onChange={(event) => updatePage({ header_chrome_height_cm: Number(event.target.value) })}
+                    />
+                  </label>
+                  <label className="settings-row">
+                    <div className="settings-row-copy"><strong>页眉文字上边距</strong><span>文字区距装饰带上沿，单位：厘米</span></div>
+                    <input
+                      type="number" min={0} max={HEADER_CHROME_HEIGHT_RANGE_CM.max} step={0.05}
+                      value={config.page.header_text_top_cm ?? 0}
+                      onChange={(event) => updatePage({ header_text_top_cm: Number(event.target.value) })}
+                    />
+                  </label>
+                  <label className="settings-row">
+                    <div className="settings-row-copy"><strong>页眉文字左边距</strong><span>文字区距纸张左沿，单位：厘米</span></div>
+                    <input
+                      type="number" min={0} max={20} step={0.05}
+                      value={config.page.header_text_left_cm ?? 0}
+                      onChange={(event) => updatePage({ header_text_left_cm: Number(event.target.value) })}
+                    />
+                  </label>
+                </>
+              )}
+            </>
+          )}
+          <label className="settings-row">
+            <div className="settings-row-copy"><strong>页脚</strong></div>
+            <label className="yb-switch-control">
+              <input type="checkbox" checked={config.page.footer_enabled} onChange={(event) => updatePage({ footer_enabled: event.target.checked })} />
+              <span className="yb-switch-track" aria-hidden="true"><span className="yb-switch-thumb" /></span>
             </label>
-          </>
-        )}
+          </label>
+          {config.page.footer_enabled && (
+            <>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页脚文本</strong></div>
+                <input type="text" value={config.page.footer_text} onChange={(event) => updatePage({ footer_text: event.target.value })} />
+              </label>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页脚字体</strong></div>
+                <FontPicker value={config.page.footer_font} options={fontOptions} onChange={(font) => updatePage({ footer_font: font })} />
+              </label>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页脚字号</strong></div>
+                <select value={config.page.footer_size} onChange={(event) => updatePage({ footer_size: event.target.value })}>
+                  {SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+              {!isDecorativeHeaderFooterStyle(headerFooterStyle) && (
+                <label className="settings-row">
+                  <div className="settings-row-copy"><strong>页脚对齐方式</strong></div>
+                  <select value={config.page.footer_alignment} onChange={(event) => updatePage({ footer_alignment: event.target.value })}>
+                    {ALIGNMENT_OPTIONS.map((alignment) => <option key={alignment} value={alignment}>{alignment}</option>)}
+                  </select>
+                </label>
+              )}
+              {usesHeaderTextColor(headerFooterStyle) && (
+                <label className="settings-row">
+                  <div className="settings-row-copy"><strong>页脚颜色</strong></div>
+                  <input type="color" value={config.page.footer_color} onChange={(event) => updatePage({ footer_color: event.target.value })} />
+                </label>
+              )}
+            </>
+          )}
+          {(config.page.footer_enabled || config.page.page_number_enabled) && (
+            <>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>距底边距离</strong><span>页脚或页码距页面底边，单位：厘米</span></div>
+                <input type="number" min={0} max={5} step={0.1} value={config.page.footer_distance_cm} onChange={(event) => updatePage({ footer_distance_cm: Number(event.target.value) })} />
+              </label>
+              {isDecorativeHeaderFooterStyle(headerFooterStyle) && (
+                <>
+                  <label className="settings-row">
+                    <div className="settings-row-copy"><strong>页脚装饰带高度</strong><span>单位：厘米，0 表示跟随样式默认</span></div>
+                    <input
+                      type="number" min={FOOTER_CHROME_HEIGHT_RANGE_CM.min} max={FOOTER_CHROME_HEIGHT_RANGE_CM.max} step={0.05}
+                      value={config.page.footer_chrome_height_cm ?? 0}
+                      onChange={(event) => updatePage({ footer_chrome_height_cm: Number(event.target.value) })}
+                    />
+                  </label>
+                  <label className="settings-row">
+                    <div className="settings-row-copy"><strong>页脚文字上边距</strong><span>文字区距装饰带上沿，单位：厘米</span></div>
+                    <input
+                      type="number" min={0} max={FOOTER_CHROME_HEIGHT_RANGE_CM.max} step={0.05}
+                      value={config.page.footer_text_top_cm ?? 0}
+                      onChange={(event) => updatePage({ footer_text_top_cm: Number(event.target.value) })}
+                    />
+                  </label>
+                  <label className="settings-row">
+                    <div className="settings-row-copy"><strong>页脚文字左边距</strong><span>文字区距纸张左沿；页码格右锚定，不跟随</span></div>
+                    <input
+                      type="number" min={0} max={20} step={0.05}
+                      value={config.page.footer_text_left_cm ?? 0}
+                      onChange={(event) => updatePage({ footer_text_left_cm: Number(event.target.value) })}
+                    />
+                  </label>
+                </>
+              )}
+            </>
+          )}
+          <label className="settings-row">
+            <div className="settings-row-copy"><strong>页码</strong><span>是否启用页码显示</span></div>
+            <label className="yb-switch-control">
+              <input type="checkbox" checked={config.page.page_number_enabled} onChange={(event) => updatePage({ page_number_enabled: event.target.checked })} />
+              <span className="yb-switch-track" aria-hidden="true"><span className="yb-switch-thumb" /></span>
+            </label>
+          </label>
+          {config.page.page_number_enabled && (
+            <>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页码格式</strong><span>使用 {'{page}'} 表示当前页码</span></div>
+                <input type="text" value={config.page.page_number_format} onChange={(event) => updatePage({ page_number_format: event.target.value })} />
+              </label>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页码起始值</strong></div>
+                <input type="number" min={1} max={9999} step={1} value={config.page.page_number_start} onChange={(event) => updatePage({ page_number_start: Number(event.target.value) })} />
+              </label>
+              <label className="settings-row">
+                <div className="settings-row-copy"><strong>页码补零</strong></div>
+                <select value={config.page.page_number_pad} onChange={(event) => updatePage({ page_number_pad: Number(event.target.value) as PageNumberPad })}>
+                  {PAGE_NUMBER_PAD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
       </div>
     </>
-  );
+    );
+  };
 
   const renderHeadingSettings = () => (
     <>
@@ -1348,6 +1502,9 @@ export function TemplatePreview({ config, previewStyle }: { config: ExportFormat
   const [viewportSize, setViewportSize] = useState<PreviewViewportSize>({ width: 0, height: 0 });
   const [paginationMetrics, setPaginationMetrics] = useState<PreviewPaginationMetrics>({ bodyHeight: 0, blockHeights: {} });
   const paperSize = useMemo(() => getPreviewPaperSize(config), [config.page.orientation, config.page.paper_size]);
+  const decorativeChrome = isDecorativeHeaderFooterStyle(config.page.header_footer_style);
+  // 装饰样式与导出共用同一套共享 SVG 生成器与几何（client/src/shared/chrome），预览所见即导出所得。
+  const chrome = useMemo(() => buildChrome(config.page as unknown as Record<string, unknown>), [config.page]);
   const footerText = config.page.footer_enabled ? config.page.footer_text.trim() : '';
   const showFooterArea = Boolean(footerText) || config.page.page_number_enabled;
   const previewScale = useMemo(() => {
@@ -1371,7 +1528,7 @@ export function TemplatePreview({ config, previewStyle }: { config: ExportFormat
   }), [previewScale, previewStyle]);
 
   const renderPageHeader = () => (
-    config.page.header_enabled && config.page.header_text.trim() ? (
+    !decorativeChrome && config.page.header_enabled && config.page.header_text.trim() ? (
       <div className="export-template-page-header">
         {config.page.header_text.trim()}
       </div>
@@ -1379,7 +1536,7 @@ export function TemplatePreview({ config, previewStyle }: { config: ExportFormat
   );
 
   const renderPageFooter = (pageIndex: number) => {
-    if (!showFooterArea) return null;
+    if (decorativeChrome || !showFooterArea) return null;
     const pageNo = Math.max(1, Number(config.page.page_number_start) || 1) + pageIndex;
     const pageNumberText = String(config.page.page_number_format || '第{page}页').replace('{page}', String(pageNo));
 
@@ -1387,6 +1544,77 @@ export function TemplatePreview({ config, previewStyle }: { config: ExportFormat
       <div className="export-template-page-footer" style={config.page.footer_enabled ? undefined : { textAlign: 'center' }}>
         {footerText && <span>{footerText}</span>}
         {config.page.page_number_enabled && <span>{pageNumberText}</span>}
+      </div>
+    );
+  };
+
+  // 装饰样式的页眉页脚层：装饰 SVG 铺底（按纸张真实比例定位），文字/页码按共享几何的文本框定位。
+  const renderChromeLayer = (pageIndex: number) => {
+    if (!decorativeChrome) return null;
+    const { layout, textLayout } = chrome;
+    const xPct = (cm: number) => `${(cm / layout.widthCm) * 100}%`;
+    const yPct = (cm: number) => `${(cm / layout.heightCm) * 100}%`;
+    const svgBg = (svg: string | null) => (svg ? `url("data:image/svg+xml,${encodeURIComponent(svg)}")` : undefined);
+    const boxStyle = (box: ChromeTextBox, align: string, fontVar: string, color: string, bold?: boolean): CSSProperties => ({
+      position: 'absolute',
+      left: xPct(box.startCm),
+      top: yPct(box.topCm),
+      width: xPct(Math.max(0, box.endCm - box.startCm)),
+      height: yPct(Math.max(0, box.heightCm)),
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: align === '左对齐' ? 'flex-start' : align === '右对齐' ? 'flex-end' : align === '两端对齐' ? 'space-between' : 'center',
+      color,
+      fontWeight: bold ? 700 : 400,
+      fontFamily: `var(${fontVar}-font, 'SimSun', serif)`,
+      fontSize: `var(${fontVar}-size, 9pt)`,
+      lineHeight: 1.2,
+      whiteSpace: 'nowrap',
+      overflow: 'visible',
+      pointerEvents: 'none',
+    });
+
+    const pageNo = Math.max(1, Number(textLayout.footer.pageNumber.start) || 1) + pageIndex;
+    const pad = Math.max(0, Math.min(6, Number(textLayout.footer.pageNumber.pad) || 0));
+    const pageNumberText = String(textLayout.footer.pageNumber.format || '第{page}页').replace('{page}', pad > 0 ? String(pageNo).padStart(pad, '0') : String(pageNo));
+
+    return (
+      <div className="export-template-chrome-layer" aria-hidden="true">
+        {chrome.headerSvg ? (
+          <div
+            className="export-template-chrome-band"
+            style={{ top: 0, height: yPct(layout.headerHeightCm), backgroundImage: svgBg(chrome.headerSvg) }}
+          />
+        ) : null}
+        {textLayout.header.badge && textLayout.header.badgeText ? (
+          <div style={boxStyle(textLayout.header.badge.box, textLayout.header.badge.align, '--ef-header', textLayout.header.badge.color, textLayout.header.badge.bold)}>
+            {textLayout.header.badgeText}
+          </div>
+        ) : null}
+        {textLayout.header.box && textLayout.header.text ? (
+          <div style={boxStyle(textLayout.header.box, textLayout.header.align, '--ef-header', textLayout.header.color, textLayout.header.bold)}>
+            {textLayout.header.text}
+          </div>
+        ) : null}
+        {chrome.footerSvg ? (
+          <div
+            className="export-template-chrome-band"
+            style={{ top: yPct(layout.footerTopCm), height: yPct(layout.footerHeightCm), backgroundImage: svgBg(chrome.footerSvg) }}
+          />
+        ) : null}
+        {textLayout.footer.box && textLayout.footer.text ? (
+          <div style={boxStyle(textLayout.footer.box, textLayout.footer.align, '--ef-footer', textLayout.footer.color)}>
+            {textLayout.footer.text}
+          </div>
+        ) : null}
+        {textLayout.footer.pageNumber.box && textLayout.footer.pageNumber.enabled ? (
+          <div style={{
+            ...boxStyle(textLayout.footer.pageNumber.box, textLayout.footer.pageNumber.align, '--ef-footer', textLayout.footer.pageNumber.color, textLayout.footer.pageNumber.bold),
+            background: textLayout.footer.pageNumber.shadingFill || undefined,
+          }}>
+            {pageNumberText}
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -1632,6 +1860,7 @@ export function TemplatePreview({ config, previewStyle }: { config: ExportFormat
             {previewPages.map((page, pageIndex) => (
               <div key={pageIndex} className="export-template-preview-page-shell" style={pageShellStyle}>
                 <div className="export-format-paper export-format-preview-content export-template-preview-paper" style={paperStyle}>
+                  {renderChromeLayer(pageIndex)}
                   {renderPageHeader()}
                   <div className="export-template-page-body">
                     {page.map((block) => renderPreviewBlock(block))}

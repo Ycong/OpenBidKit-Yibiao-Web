@@ -17,7 +17,9 @@ import {
   Header,
   HeightRule,
   HeadingLevel,
+  HorizontalPositionRelativeFrom,
   ImageRun,
+  ImportedXmlComponent,
   LevelFormat,
   LevelSuffix,
   Packer,
@@ -26,19 +28,24 @@ import {
   PageOrientation,
   Paragraph,
   ShadingType,
+  SimpleField,
   Table,
   TableCell,
   TableLayoutType,
   TableRow,
   TextRun,
+  TextWrappingType,
   UnderlineType,
   VerticalAlignTable,
+  VerticalPositionRelativeFrom,
   WidthType,
   type ICommentsOptions,
   type ParagraphChild,
 } from 'docx';
 import type { CheerioAPI } from 'cheerio';
 import { renderMarkdownHtml } from './markdown';
+import { renderChromePngs, type RenderedChrome, type RenderedChromePng } from './chromeAssets';
+import { resolveChromeLayoutWithText } from './chrome/index.mjs';
 import {
   loadImageWithRetry,
   normalizeImageForDocx,
@@ -516,55 +523,393 @@ function buildChapterFrameTable(exportFormat: ExportFormatLike | null, rows: Tab
 }
 
 // ── 页眉 / 页脚 / 页码 ──────────────────────────────────────────────────────
-function createPageNumberRuns(format: string, runOptions: RunOptions): TextRun[] {
+// 页眉页脚装饰（8 种样式：plain/band/rules/top-bar/footer-badge/slant/letterhead/frame）：
+// 装饰由共享 SVG 生成器（./chrome，与桌面版同一份）绘制后栅格化成 PNG，以「相对纸张定位、
+// 置于文字下方、不参与环绕」的浮动图嵌入；文字与页码由相对纸张定位的锚定文本框承载，
+// 页码仍是可刷新的 PAGE 域。逻辑忠实移植自桌面 exportService.cjs 475-893。
+
+function resolveHeaderFooterStyle(pageSetup: Record<string, unknown> | null | undefined): string {
+  const style = pageSetup?.header_footer_style;
+  if (style === 'band' || style === 'rules' || style === 'top-bar' || style === 'footer-badge' || style === 'slant' || style === 'letterhead' || style === 'frame') return style as string;
+  if (style === 'spine') return 'letterhead';
+  if (style === 'seal') return 'frame';
+  return 'plain';
+}
+
+function isDecorativeHeaderFooterStyle(pageSetup: Record<string, unknown> | null | undefined): boolean {
+  return resolveHeaderFooterStyle(pageSetup) !== 'plain';
+}
+
+function shouldBuildHeader(pageSetup: Record<string, unknown> | null | undefined): boolean {
+  if (!pageSetup || pageSetup.header_enabled !== true) return false;
+  if (isDecorativeHeaderFooterStyle(pageSetup)) return true;
+  return Boolean(cleanText((pageSetup.header_text as string) || '').trim());
+}
+
+function shouldBuildFooter(pageSetup: Record<string, unknown> | null | undefined): boolean {
+  const footerEnabled = isFooterEnabled(pageSetup);
+  const footerText = footerEnabled ? cleanText((pageSetup?.footer_text as string) || '').trim() : '';
+  return Boolean(footerText) || isPageNumberEnabled(pageSetup);
+}
+
+function createPageNumberRuns(format: string, runOptions: RunOptions, pad = 0): TextRun[] {
   const parts = String(format || '第{page}页').split('{page}');
   const runs: TextRun[] = [];
+  const safePad = Math.max(0, Math.min(6, Math.floor(Number(pad) || 0)));
   if (parts[0]) runs.push(new TextRun({ ...runOptions, text: cleanText(parts[0]) } as never));
-  runs.push(new TextRun({ ...runOptions, children: [PageNumber.CURRENT] } as never));
+  if (safePad > 0) {
+    const picture = '0'.repeat(safePad);
+    runs.push(new SimpleField(`PAGE \\# "${picture}"`, { ...runOptions, text: picture } as never) as never);
+  } else {
+    runs.push(new TextRun({ ...runOptions, children: [PageNumber.CURRENT] } as never));
+  }
   if (parts[1]) runs.push(new TextRun({ ...runOptions, text: cleanText(parts[1]) } as never));
   return runs;
 }
 
-function buildWordHeaders(pageSetup: Record<string, unknown> | null | undefined): { default: Header } | undefined {
-  const enabled = pageSetup ? pageSetup.header_enabled === true : false;
-  const headerText = cleanText((pageSetup?.header_text as string) || '').trim();
-  if (!enabled || !headerText) return undefined;
-  const runOptions: RunOptions = {
+function emptyHeader(): Header {
+  return new Header({ children: [new Paragraph({ children: [] })] });
+}
+
+function emptyFooter(): Footer {
+  return new Footer({ children: [new Paragraph({ children: [] })] });
+}
+
+function headerRunOptions(pageSetup: Record<string, unknown> | null | undefined, color?: string): RunOptions {
+  return {
     font: (pageSetup?.header_font as string) || '宋体',
     size: chineseSizeToHalfPt((pageSetup?.header_size as string) || '小五'),
-    color: normalizeDocxColor((pageSetup?.header_color as string) || '#536176'),
-  };
-  return {
-    default: new Header({
-      children: [new Paragraph({
-        alignment: alignmentToWordType((pageSetup?.header_alignment as string) || '居中对齐'),
-        children: [new TextRun({ ...runOptions, text: headerText } as never)],
-      })],
-    }),
+    color: color || normalizeDocxColor((pageSetup?.header_color as string) || '#536176'),
   };
 }
 
-function buildWordFooters(pageSetup: Record<string, unknown> | null | undefined): { default: Footer } | undefined {
+function footerRunOptions(pageSetup: Record<string, unknown> | null | undefined, color?: string): RunOptions {
+  return {
+    font: (pageSetup?.footer_font as string) || '宋体',
+    size: chineseSizeToHalfPt((pageSetup?.footer_size as string) || '小五'),
+    color: color || normalizeDocxColor((pageSetup?.footer_color as string) || '#536176'),
+  };
+}
+
+function xmlEscape(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+interface ChromePiece {
+  font?: string;
+  size?: number;
+  color?: string;
+  bold?: boolean;
+  shadingFill?: string;
+  text?: string;
+  field?: 'begin' | 'separate' | 'end' | 'instr';
+}
+
+/** 中文字号名 -> 半磅值，与 chineseSizeToHalfPt 同源。 */
+function runPropsXml(opts: ChromePiece): string {
+  const font = xmlEscape(opts.font || '宋体');
+  const parts = [`<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:cs="${font}"/>`];
+  // w:rPr 子元素顺序由 schema 强制：rFonts -> b -> color -> sz -> szCs -> shd
+  if (opts.bold) parts.push('<w:b/>');
+  if (opts.color) parts.push(`<w:color w:val="${xmlEscape(opts.color)}"/>`);
+  if (opts.size) parts.push(`<w:sz w:val="${opts.size}"/><w:szCs w:val="${opts.size}"/>`);
+  if (opts.shadingFill) {
+    parts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${xmlEscape(opts.shadingFill)}"/>`);
+  }
+  return `<w:rPr>${parts.join('')}</w:rPr>`;
+}
+
+/** 把一串 {text|field} 片段拼成 run XML；field 用于 PAGE 域。 */
+function runsXml(pieces: ChromePiece[]): string {
+  return pieces.map((p) => {
+    const rPr = runPropsXml(p);
+    if (p.field === 'begin' || p.field === 'separate' || p.field === 'end') {
+      return `<w:r>${rPr}<w:fldChar w:fldCharType="${p.field}"/></w:r>`;
+    }
+    if (p.field === 'instr') {
+      return `<w:r>${rPr}<w:instrText xml:space="preserve">${xmlEscape(p.text)}</w:instrText></w:r>`;
+    }
+    return `<w:r>${rPr}<w:t xml:space="preserve">${xmlEscape(p.text)}</w:t></w:r>`;
+  }).join('');
+}
+
+interface ChromeTextBoxRect {
+  startCm: number;
+  endCm: number;
+  topCm: number;
+  heightCm: number;
+}
+
+/**
+ * 锚定浮动文本框：相对纸张绝对定位的一块可编辑文字。
+ * 为什么不用浮动表格或段落框架：它们的 tblpPr / framePr 定位在 docx-editor.dev 里不生效
+ * （实测水平偏移被完全忽略），文字会退回文档流，和装饰错位。wp:anchor 是唯一两端都精确的机制。
+ */
+function chromeTextBoxXml(box: ChromeTextBoxRect, align: string, pieces: ChromePiece[], zIndex: number, name: string): string {
+  const widthEmu = Math.round(Math.max(0.1, box.endCm - box.startCm) * 360000);
+  const heightEmu = Math.round(Math.max(0.1, box.heightCm) * 360000);
+  const xEmu = Math.round(box.startCm * 360000);
+  const yEmu = Math.round(box.topCm * 360000);
+  const jc = ({ 左对齐: 'left', 居中对齐: 'center', 右对齐: 'right', 两端对齐: 'both' } as Record<string, string>)[align] || 'center';
+
+  const paragraphXml =
+    `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>` +
+    `<w:jc w:val="${jc}"/></w:pPr>${runsXml(pieces)}</w:p>`;
+
+  return (
+    `<w:r><w:drawing>` +
+    `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${zIndex}"` +
+    ` behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"` +
+    ` xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +
+    `<wp:simplePos x="0" y="0"/>` +
+    `<wp:positionH relativeFrom="page"><wp:posOffset>${xEmu}</wp:posOffset></wp:positionH>` +
+    `<wp:positionV relativeFrom="page"><wp:posOffset>${yEmu}</wp:posOffset></wp:positionV>` +
+    `<wp:extent cx="${widthEmu}" cy="${heightEmu}"/>` +
+    `<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>` +
+    `<wp:docPr id="${zIndex}" name="${xmlEscape(name)}"/>` +
+    // schema 必需元素，缺了整个 drawing 会被解析器拒绝
+    `<wp:cNvGraphicFramePr/>` +
+    `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+    `<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">` +
+    `<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">` +
+    `<wps:cNvSpPr txBox="1"/>` +
+    `<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></wps:spPr>` +
+    `<wps:txbx><w:txbxContent>${paragraphXml}</w:txbxContent></wps:txbx>` +
+    `<wps:bodyPr rot="0" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/>` +
+    `</wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`
+  );
+}
+
+/**
+ * 生成可插入段落的文本框组件。
+ * fromXmlString 返回的是包裹节点（rootKey 为 undefined），直接插进段落会输出 <undefined>…</undefined>，
+ * 破坏页眉页脚 XML。真正的 w:r 在 root[0]，要取出来。
+ */
+function chromeTextBox(box: ChromeTextBoxRect, align: string, pieces: ChromePiece[], zIndex: number, name: string): ParagraphChild {
+  const wrapper = ImportedXmlComponent.fromXmlString(chromeTextBoxXml(box, align, pieces, zIndex, name));
+  return (wrapper as unknown as { root: unknown[] }).root[0] as ParagraphChild;
+}
+
+/** 把页码格式串拆成 run 片段，{page} 处插 PAGE 域。 */
+function pageNumberPieces(format: string, marks: ChromePiece, pad = 0): ChromePiece[] {
+  const token = '{page}';
+  const at = String(format || '第{page}页').indexOf(token);
+  if (at < 0) return [{ ...marks, text: format }];
+  const prefix = format.slice(0, at);
+  const suffix = format.slice(at + token.length);
+  const picture = pad > 0 ? ` \\# "${'0'.repeat(Math.max(1, Math.min(6, pad)))}"` : '';
+  const pieces: ChromePiece[] = [];
+  if (prefix) pieces.push({ ...marks, text: prefix });
+  pieces.push({ ...marks, field: 'begin' });
+  pieces.push({ ...marks, field: 'instr', text: ` PAGE${picture} ` });
+  pieces.push({ ...marks, field: 'separate' });
+  pieces.push({ ...marks, text: pad > 0 ? '0'.repeat(Math.max(1, Math.min(6, pad))) : '1' });
+  pieces.push({ ...marks, field: 'end' });
+  if (suffix) pieces.push({ ...marks, text: suffix });
+  return pieces;
+}
+
+/** 浮动表格的锚点及末尾必需段落，不额外占用一整行页眉/页脚高度。 */
+function chromeAnchorParagraph(children: ParagraphChild[] = []): Paragraph {
+  return new Paragraph({
+    spacing: { before: 0, after: 0, line: 1, lineRule: 'exact' as never },
+    children: [...children, new TextRun({ text: '', size: 1 })],
+  });
+}
+
+/** 满页宽装饰图。yCm 是相对纸张上边缘的位置。 */
+function chromeImageRun(png: RenderedChromePng, yCm: number, zIndex: number, name: string): ImageRun {
+  return new ImageRun({
+    type: 'png',
+    data: png.buffer,
+    transformation: {
+      width: Math.round((png.widthCm / 2.54) * 96),
+      height: Math.round((png.heightCm / 2.54) * 96),
+    },
+    floating: {
+      horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: 0 },
+      verticalPosition: {
+        relative: VerticalPositionRelativeFrom.PAGE,
+        offset: Math.round(yCm * 360000),
+      },
+      behindDocument: true,
+      allowOverlap: true,
+      lockAnchor: false,
+      layoutInCell: true,
+      wrap: { type: TextWrappingType.NONE },
+      zIndex,
+    },
+    altText: { title: name, description: name, name },
+  } as never);
+}
+
+/** 页眉文字按样式区域排版；通栏色带的短标记单独进入左侧徽标区。 */
+function buildChromeHeader(pageSetup: Record<string, unknown> | null | undefined, chrome: RenderedChrome): Header {
+  const layout = chrome.textLayout.header;
+  const headerText = cleanText((pageSetup?.header_text as string) || '').trim();
+  const badgeText = cleanText((pageSetup?.header_badge_text as string) || '').trim().slice(0, 4);
+
+  const color = normalizeDocxColor(layout.color || (pageSetup?.header_color as string) || '#536176');
+  const runOptions: RunOptions = { ...headerRunOptions(pageSetup, color), bold: layout.bold };
+
+  const children: ParagraphChild[] = [];
+  if (chrome.header) {
+    children.push(chromeImageRun(chrome.header, chrome.layout.headerTopCm, 10, '页眉装饰'));
+  }
+  // 短标记是 band 独有的（输入框也只在 band 下显示），其余样式一律忽略，
+  // 否则从 band 切走后会凭空多出一段用户改不掉的文字。
+  const title = new TextRun({ ...runOptions, text: headerText } as never);
+  if (layout.box) {
+    // 装饰与文字框都是浮动对象，挂在同一个 1 twip 高的段落上，
+    // 页眉区不被撑高，各自位置完全由 anchor 决定。
+    const marks: ChromePiece = { font: runOptions.font, size: runOptions.size, color, bold: layout.bold };
+    if (layout.badge && badgeText) {
+      children.push(chromeTextBox(
+        layout.badge.box,
+        layout.badge.align,
+        [{
+          font: runOptions.font,
+          size: headerRunOptions(pageSetup).size,
+          color: normalizeDocxColor(layout.badge.color),
+          bold: layout.badge.bold,
+          text: badgeText,
+        }],
+        911,
+        'HeaderBadgeText',
+      ));
+    }
+    children.push(chromeTextBox(layout.box, layout.align, [{ ...marks, text: headerText }], 912, 'HeaderText'));
+    return new Header({ children: [chromeAnchorParagraph(children)] });
+  }
+  children.push(title);
+
+  return new Header({
+    children: [new Paragraph({
+      alignment: alignmentToWordType(layout.align || (pageSetup?.header_alignment as string) || '居中对齐'),
+      spacing: { before: 0, after: 0, line: 240 },
+      children,
+    })],
+  });
+}
+
+/** 有页码分区时分别排版正文和页码，普通样式保持单行组合。 */
+function buildChromeFooter(pageSetup: Record<string, unknown> | null | undefined, chrome: RenderedChrome): Footer {
+  const layout = chrome.textLayout.footer;
   const footerEnabled = isFooterEnabled(pageSetup);
   const footerText = footerEnabled ? cleanText((pageSetup?.footer_text as string) || '').trim() : '';
   const pageNumberEnabled = isPageNumberEnabled(pageSetup);
-  if (!footerText && !pageNumberEnabled) return undefined;
-  const runOptions: RunOptions = {
-    font: (pageSetup?.footer_font as string) || '宋体',
-    size: chineseSizeToHalfPt((pageSetup?.footer_size as string) || '小五'),
-    color: normalizeDocxColor((pageSetup?.footer_color as string) || '#536176'),
+
+  const textColor = normalizeDocxColor(layout.color || (pageSetup?.footer_color as string) || '#536176');
+  const runOptions = footerRunOptions(pageSetup, textColor);
+
+  const children: ParagraphChild[] = [];
+  if (chrome.footer) {
+    children.push(chromeImageRun(chrome.footer, chrome.layout.footerTopCm, 20, '页脚装饰'));
+  }
+  const textRuns: TextRun[] = footerText ? [new TextRun({ ...runOptions, text: footerText } as never)] : [];
+  const pageRuns: TextRun[] = [];
+  if (pageNumberEnabled) {
+    // 页码底色交给 run 级底纹，宽度跟着文字走，不必预先知道页码有几位
+    const pageRun: RunOptions & { shading?: { fill: string } } = {
+      ...footerRunOptions(pageSetup, normalizeDocxColor(layout.pageNumber.color || textColor)),
+      bold: layout.pageNumber.bold === true,
+    };
+    if (layout.pageNumber.shadingFill) {
+      pageRun.shading = { fill: normalizeDocxColor(layout.pageNumber.shadingFill) };
+    }
+    pageRuns.push(...createPageNumberRuns(
+      (pageSetup?.page_number_format as string) || '第{page}页',
+      pageRun as RunOptions,
+      (pageSetup?.page_number_pad as number) || 0,
+    ));
+  }
+  if (layout.box) {
+    const textMarks: ChromePiece = { font: runOptions.font, size: runOptions.size, color: textColor };
+    const pnMarks: ChromePiece = {
+      font: runOptions.font,
+      size: runOptions.size,
+      color: normalizeDocxColor(layout.pageNumber.color || textColor),
+      bold: layout.pageNumber.bold === true,
+      shadingFill: layout.pageNumber.shadingFill
+        ? normalizeDocxColor(layout.pageNumber.shadingFill)
+        : undefined,
+    };
+    const pnPieces = pageNumberEnabled
+      ? pageNumberPieces((pageSetup?.page_number_format as string) || '第{page}页', pnMarks, (pageSetup?.page_number_pad as number) || 0)
+      : [];
+
+    if (layout.pageNumber.box) {
+      // 分区样式：正文与页码各占一块，页码块跟着装饰的色块走
+      if (footerText) {
+        children.push(chromeTextBox(layout.box, layout.align, [{ ...textMarks, text: footerText }], 921, 'FooterText'));
+      }
+      if (pnPieces.length) {
+        children.push(chromeTextBox(layout.pageNumber.box, layout.pageNumber.align, pnPieces, 922, 'FooterPageNumber'));
+      }
+    } else {
+      // 不分区（rules）：正文与页码合排在同一块里，保持原来的居中一行
+      const merged: ChromePiece[] = [];
+      if (footerText) merged.push({ ...textMarks, text: footerText });
+      if (footerText && pnPieces.length) merged.push({ ...textMarks, text: '    ' });
+      merged.push(...pnPieces);
+      if (merged.length) {
+        children.push(chromeTextBox(layout.box, layout.align, merged, 921, 'FooterText'));
+      }
+    }
+    return new Footer({ children: [chromeAnchorParagraph(children)] });
+  }
+  children.push(...textRuns);
+  if (textRuns.length && pageRuns.length) children.push(new TextRun({ ...runOptions, text: '    ' } as never));
+  children.push(...pageRuns);
+  if (!children.length) children.push(textRun(''));
+
+  return new Footer({
+    children: [new Paragraph({
+      alignment: alignmentToWordType(layout.align),
+      spacing: { before: 0, after: 0, line: 240 },
+      children,
+    })],
+  });
+}
+
+async function buildWordHeaders(pageSetup: Record<string, unknown> | null | undefined): Promise<{ default: Header; first?: Header } | undefined> {
+  if (!shouldBuildHeader(pageSetup)) return undefined;
+  const chrome = await renderChromePngs(pageSetup || {});
+  const header = buildChromeHeader(pageSetup, chrome);
+  return pageSetup?.first_page_different === true ? { default: header, first: emptyHeader() } : { default: header };
+}
+
+async function buildWordFooters(pageSetup: Record<string, unknown> | null | undefined): Promise<{ default: Footer; first?: Footer } | undefined> {
+  if (!shouldBuildFooter(pageSetup)) return undefined;
+  const chrome = await renderChromePngs(pageSetup || {});
+  const footer = buildChromeFooter(pageSetup, chrome);
+  return pageSetup?.first_page_different === true ? { default: footer, first: emptyFooter() } : { default: footer };
+}
+
+/**
+ * Word 页边距：有装饰时正文要让开装饰带与文本框，与装饰共用共享几何模块的同一套推导，
+ * 不再各算一份。无装饰（plain）时沿用配置原值。
+ */
+function resolveWordPageMargins(pageSetup: Record<string, unknown> | null | undefined): { top: number; bottom: number; left: number; right: number; footer: number } {
+  const fallback = {
+    top: cmToTwips((pageSetup?.margin_top_cm as number) ?? 2),
+    bottom: cmToTwips((pageSetup?.margin_bottom_cm as number) ?? 2),
+    left: cmToTwips((pageSetup?.margin_left_cm as number) ?? 2),
+    right: cmToTwips((pageSetup?.margin_right_cm as number) ?? 2),
+    footer: cmToTwips((pageSetup?.footer_distance_cm as number) ?? 1.75),
   };
-  const footerChildren: TextRun[] = [];
-  if (footerText) footerChildren.push(new TextRun({ ...runOptions, text: footerText } as never));
-  if (footerText && pageNumberEnabled) footerChildren.push(new TextRun({ ...runOptions, text: '    ' } as never));
-  if (pageNumberEnabled) footerChildren.push(...createPageNumberRuns((pageSetup?.page_number_format as string) || '第{page}页', runOptions));
+  if (!pageSetup || !isDecorativeHeaderFooterStyle(pageSetup)) return fallback;
+  const { layout } = resolveChromeLayoutWithText(pageSetup as Record<string, unknown>);
   return {
-    default: new Footer({
-      children: [new Paragraph({
-        alignment: alignmentToWordType(footerEnabled ? ((pageSetup?.footer_alignment as string) || '居中对齐') : '居中对齐'),
-        children: footerChildren,
-      })],
-    }),
+    top: cmToTwips(layout.marginTopCm),
+    bottom: cmToTwips(layout.marginBottomCm),
+    left: cmToTwips(layout.marginLeftCm),
+    right: cmToTwips(layout.marginRightCm),
+    // 文字与浮动装饰共用布局中的距边距离。
+    footer: cmToTwips(layout.footerDistanceCm),
   };
 }
 
@@ -1677,13 +2022,7 @@ export async function buildDocxResult(
   reportProgress(context, 90, '正在生成 Word 文件。');
 
   const pageSetup = (exportFormat && exportFormat.page) ? (exportFormat.page as Record<string, unknown>) : null;
-  const pageMargin = pageSetup ? {
-    top: cmToTwips((pageSetup.margin_top_cm as number) ?? 2),
-    bottom: cmToTwips((pageSetup.margin_bottom_cm as number) ?? 2),
-    left: cmToTwips((pageSetup.margin_left_cm as number) ?? 2),
-    right: cmToTwips((pageSetup.margin_right_cm as number) ?? 2),
-    footer: cmToTwips((pageSetup.footer_distance_cm as number) ?? 1.75),
-  } : { top: 1440, right: 1440, bottom: 1440, left: 1440, footer: cmToTwips(1.75) };
+  const pageMargin = resolveWordPageMargins(pageSetup);
   const firstPageDifferent = pageSetup ? pageSetup.first_page_different === true : false;
 
   const pageSizeConfig: { size?: { width: number; height: number; orientation: PageOrientation } } = {};
@@ -1702,8 +2041,8 @@ export async function buildDocxResult(
   const sectionChildren = [...children];
   const pageNumberEnabled = isPageNumberEnabled(pageSetup);
   const pageNumberStart = Math.max(1, Math.floor(Number(pageSetup ? pageSetup.page_number_start : 1) || 1));
-  const headers = buildWordHeaders(pageSetup);
-  const footers = buildWordFooters(pageSetup);
+  const headers = await buildWordHeaders(pageSetup);
+  const footers = await buildWordFooters(pageSetup);
   const numbering = createNumberingConfig(context);
   const comments = context.comments.toOptions();
   const headingStyles = buildHeadingParagraphStyles(exportFormat);

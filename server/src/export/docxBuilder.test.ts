@@ -139,3 +139,66 @@ test('Mermaid 代码块本地渲染并嵌入 Word', async (t) => {
     await closeImageRenderer();
   }
 });
+
+test('plain 样式页眉页脚保持纯文本段落（不生成装饰图）', async () => {
+  const result = await buildDocxResult({
+    project_name: '页眉测试',
+    export_format: {
+      page: {
+        paper_size: 'a4', orientation: 'portrait',
+        margin_top_cm: 2, margin_bottom_cm: 2, margin_left_cm: 2, margin_right_cm: 2,
+        header_enabled: true, header_text: '测试页眉', header_footer_style: 'plain',
+        footer_enabled: true, footer_text: '测试页脚', footer_distance_cm: 1.75,
+        page_number_enabled: true, page_number_format: '第{page}页',
+      },
+    },
+    outline: [{ id: '1', title: '正文', content: '正文内容' }],
+  });
+  const headerXml = readZipEntry(result.buffer, 'word/header1.xml');
+  const footerXml = readZipEntry(result.buffer, 'word/footer1.xml');
+  assert.match(headerXml, /测试页眉/);
+  assert.doesNotMatch(headerXml, /<w:drawing/);
+  assert.match(footerXml, /测试页脚/);
+  assert.match(footerXml, /<w:instrText[^>]*>\s*PAGE/);
+});
+
+test('装饰样式页眉页脚栅格化装饰图、锚定文字框并让开正文边距', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  try {
+    const result = await buildDocxResult({
+      project_name: '装饰页眉测试',
+      export_format: {
+        page: {
+          paper_size: 'a4', orientation: 'portrait',
+          margin_top_cm: 0.5, margin_bottom_cm: 0.5, margin_left_cm: 2, margin_right_cm: 2,
+          header_enabled: true, header_text: '装饰页眉', header_footer_style: 'band', header_badge_text: '金盾',
+          footer_enabled: true, footer_text: '装饰页脚', footer_distance_cm: 1.75,
+          page_number_enabled: true, page_number_format: '第{page}页',
+        },
+      },
+      outline: [{ id: '1', title: '正文', content: '正文内容' }],
+    });
+    const headerXml = readZipEntry(result.buffer, 'word/header1.xml');
+    const footerXml = readZipEntry(result.buffer, 'word/footer1.xml');
+    const documentXml = readZipEntry(result.buffer, 'word/document.xml');
+
+    // 页眉：装饰图（behindDoc 浮动）+ 徽标/标题两个锚定文本框
+    assert.match(headerXml, /<w:drawing>/);
+    assert.match(headerXml, /behindDoc="1"/);
+    assert.match(headerXml, /<wps:txbx>/);
+    assert.match(headerXml, /装饰页眉/);
+    assert.match(headerXml, /金盾/);
+    // 页脚：装饰图 + PAGE 域 + 页脚文字
+    assert.match(footerXml, /<w:drawing>/);
+    assert.match(footerXml, /<w:instrText[^>]*>\s*PAGE/);
+    assert.match(footerXml, /装饰页脚/);
+    // 页边距让开装饰带：band 页眉 1.35cm + 0.15 预算 + 0.15 净空 = 1.65cm = 936 twips（配置 0.5cm 被抬升）
+    const topMargin = Number(documentXml.match(/<w:pgMar[^>]*w:top="(\d+)"/)?.[1] || 0);
+    assert.ok(topMargin >= 936, `上边距应让开页眉装饰带，实际 ${topMargin} twips`);
+  } finally {
+    await closeImageRenderer();
+  }
+});

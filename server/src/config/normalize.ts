@@ -166,9 +166,20 @@ const defaultExportFormat: any = {
     header_size: '小五',
     header_alignment: '居中对齐',
     header_color: '#536176',
+    header_footer_style: 'plain',
+    header_badge_text: '',
+    // null = 跟随所选样式的固有高度 / 默认文字位置，解析见 export/chrome/geometry.mjs
+    header_chrome_height_cm: null,
+    header_text_top_cm: null,
+    header_text_left_cm: null,
+    chrome_bar_color: '#e8eef5',
+    chrome_accent_color: '#536176',
     footer_enabled: false,
     footer_text: '',
     footer_distance_cm: 1.75,
+    footer_chrome_height_cm: null,
+    footer_text_top_cm: null,
+    footer_text_left_cm: null,
     footer_font: '宋体',
     footer_size: '小五',
     footer_alignment: '居中对齐',
@@ -176,6 +187,7 @@ const defaultExportFormat: any = {
     page_number_enabled: false,
     page_number_format: '第{page}页',
     page_number_start: 1,
+    page_number_pad: 0,
   },
   heading_level1_page_break_before: false,
   heading_border: {
@@ -448,6 +460,7 @@ function normalizeAgentModeScenarios(source: any): any {
 }
 
 const VALID_NUMBERING_FORMATS = ['outline-decimal', 'custom'];
+const VALID_HEADER_FOOTER_STYLES = ['plain', 'band', 'rules', 'top-bar', 'footer-badge', 'slant', 'letterhead', 'frame'];
 const VALID_HEADING_BORDER_STRUCTURES = ['上下结构', '左右结构'];
 const VALID_LIST_STYLES = ['none', 'disc', 'circle', 'square', 'diamond', 'dash', 'check', 'arrow', 'sparkle'];
 const VALID_ORDERED_LIST_STYLES = ['decimal-dot', 'decimal-paren', 'decimal-full-paren', 'chinese-dot', 'chinese-paren', 'lower-alpha', 'upper-alpha', 'lower-roman', 'upper-roman'];
@@ -519,9 +532,19 @@ function normalizeExportFormat(source: any): any {
     header_size: typeof srcPage.header_size === 'string' && srcPage.header_size ? srcPage.header_size : def.page.header_size,
     header_alignment: typeof srcPage.header_alignment === 'string' && srcPage.header_alignment ? srcPage.header_alignment : def.page.header_alignment,
     header_color: typeof srcPage.header_color === 'string' ? srcPage.header_color : def.page.header_color,
+    header_footer_style: VALID_HEADER_FOOTER_STYLES.includes(srcPage.header_footer_style) ? srcPage.header_footer_style : def.page.header_footer_style,
+    header_badge_text: typeof srcPage.header_badge_text === 'string' ? srcPage.header_badge_text.slice(0, 4) : def.page.header_badge_text,
+    header_chrome_height_cm: typeof srcPage.header_chrome_height_cm === 'number' ? srcPage.header_chrome_height_cm : null,
+    header_text_top_cm: typeof srcPage.header_text_top_cm === 'number' ? srcPage.header_text_top_cm : null,
+    header_text_left_cm: typeof srcPage.header_text_left_cm === 'number' ? srcPage.header_text_left_cm : null,
+    chrome_bar_color: typeof srcPage.chrome_bar_color === 'string' && srcPage.chrome_bar_color ? srcPage.chrome_bar_color : def.page.chrome_bar_color,
+    chrome_accent_color: typeof srcPage.chrome_accent_color === 'string' && srcPage.chrome_accent_color ? srcPage.chrome_accent_color : def.page.chrome_accent_color,
     footer_enabled: typeof srcPage.footer_enabled === 'boolean' ? srcPage.footer_enabled : def.page.footer_enabled,
     footer_text: typeof srcPage.footer_text === 'string' ? srcPage.footer_text : def.page.footer_text,
     footer_distance_cm: typeof srcPage.footer_distance_cm === 'number' ? srcPage.footer_distance_cm : def.page.footer_distance_cm,
+    footer_chrome_height_cm: typeof srcPage.footer_chrome_height_cm === 'number' ? srcPage.footer_chrome_height_cm : null,
+    footer_text_top_cm: typeof srcPage.footer_text_top_cm === 'number' ? srcPage.footer_text_top_cm : null,
+    footer_text_left_cm: typeof srcPage.footer_text_left_cm === 'number' ? srcPage.footer_text_left_cm : null,
     footer_font: typeof srcPage.footer_font === 'string' && srcPage.footer_font ? srcPage.footer_font : def.page.footer_font,
     footer_size: typeof srcPage.footer_size === 'string' && srcPage.footer_size ? srcPage.footer_size : def.page.footer_size,
     footer_alignment: typeof srcPage.footer_alignment === 'string' && srcPage.footer_alignment ? srcPage.footer_alignment : def.page.footer_alignment,
@@ -529,6 +552,7 @@ function normalizeExportFormat(source: any): any {
     page_number_enabled: typeof srcPage.page_number_enabled === 'boolean' ? srcPage.page_number_enabled : def.page.page_number_enabled,
     page_number_format: typeof srcPage.page_number_format === 'string' && srcPage.page_number_format ? srcPage.page_number_format : def.page.page_number_format,
     page_number_start: typeof srcPage.page_number_start === 'number' ? srcPage.page_number_start : def.page.page_number_start,
+    page_number_pad: typeof srcPage.page_number_pad === 'number' ? srcPage.page_number_pad : def.page.page_number_pad,
   };
 
   const srcHeadingBorder = source.heading_border && typeof source.heading_border === 'object' ? source.heading_border : {};
