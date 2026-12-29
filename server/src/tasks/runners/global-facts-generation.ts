@@ -37,6 +37,9 @@ import {
   selectCredentialFactSections,
 } from '../../credential-library/facts';
 import { loadCredentialSnapshot } from '../../credential-library/store';
+import { runGlobalFactsWithAgentV2 } from '../utils/globalFactsAgentV2';
+import { summarizeAgentV2State } from '../../agent/v2/stateMachine';
+import type { AgentV2State } from '../../agent/v2/types';
 
 interface TechnicalPlanWorkspaceStore {
   loadTechnicalPlan(): Promise<Record<string, unknown>>;
@@ -58,7 +61,7 @@ async function persistGlobalFacts(
   return technicalPlan;
 }
 
-export const runGlobalFactsGenerationTask: TaskRunner = async (ctx) => {
+async function runLegacyGlobalFactsGeneration(ctx: TaskRunnerContext): Promise<GlobalFactGroup[]> {
   const workspaceStore = ctx.workspaceStore as unknown as TechnicalPlanWorkspaceStore;
   const { updateTask, diagnosticTraceId, aiDiagnostics } = ctx;
   const aiService = ctx.aiService;
@@ -212,4 +215,80 @@ export const runGlobalFactsGenerationTask: TaskRunner = async (ctx) => {
     status: 'success', progress: 100, degraded, stats: { diagnostics },
     logs: [...logs, degraded ? '全局事实变量生成完成（已使用安全降级结果）。' : '全局事实变量生成完成。'],
   }, { globalFacts: groups });
+  return groups;
+}
+
+// 新入口：Agent 可用且未显式关闭时走 Agent V2 状态机（规划→执行→校验→修复/诊断→完成或降级），
+// Agent 不可用 / V2 未通过时由状态机回退到原有 AI 分段流程；原有流程完整保留。
+export const runGlobalFactsGenerationTask: TaskRunner = async (ctx) => {
+  const workspaceStore = ctx.workspaceStore as unknown as TechnicalPlanWorkspaceStore;
+  const { updateTask, payload, agentService } = ctx;
+  const signal = ctx.taskControl?.signal;
+  const task = await updateTask({}, false);
+  const enabled = Boolean(agentService?.runTask) && payload.agent_v2 !== false && payload.agentV2 !== false;
+
+  if (!enabled) {
+    if (!agentService?.runTask) {
+      await updateTask({
+        logs: [...(task.logs || []), 'Agent 服务未接入，继续使用原有 AI 分段流程生成全局事实。'],
+      }, true);
+    }
+    await runLegacyGlobalFactsGeneration(ctx);
+    return;
+  }
+
+  let logs = Array.isArray(task.logs) ? [...task.logs] : [];
+  let currentProgress = Math.max(0, Number(task.progress) || 5);
+  let latestState: AgentV2State | undefined;
+  const log = async (message: string, progress = currentProgress): Promise<void> => {
+    currentProgress = Math.max(currentProgress, Math.min(progress, 99));
+    logs = [...logs, message];
+    await updateTask({ status: 'running', progress: currentProgress, logs }, true);
+  };
+  const reportState = async (state: AgentV2State): Promise<void> => {
+    latestState = state;
+    const current = await updateTask({}, false);
+    const stats = {
+      ...((current.stats && typeof current.stats === 'object') ? current.stats as Record<string, unknown> : {}),
+      agent_v2: summarizeAgentV2State(state),
+    };
+    await updateTask({ stats }, true);
+  };
+  const fallback = async (): Promise<GlobalFactGroup[]> => {
+    await log('Agent V2 未能完成，已回退到原有 AI 分段流程继续生成全局事实。', 10);
+    return runLegacyGlobalFactsGeneration(ctx);
+  };
+
+  const result = await runGlobalFactsWithAgentV2({
+    projectId: ctx.projectId,
+    taskId: task.task_id || '',
+    agentService: agentService as NonNullable<typeof agentService>,
+    prisma: ctx.prisma,
+    workspaceStore,
+    knowledgeBaseService: ctx.knowledgeBaseService as { readItems?: (documentId: string) => Promise<Array<Record<string, unknown>>> } | null,
+    payload,
+    signal,
+    log,
+    onState: reportState,
+    fallback,
+    resume: payload.agent_v2_resume !== false && payload.agentV2Resume !== false,
+  });
+  const current = await updateTask({}, false);
+  const stats = {
+    ...((current.stats && typeof current.stats === 'object') ? current.stats as Record<string, unknown> : {}),
+    agent_v2: summarizeAgentV2State(result.state),
+  };
+  const finalLogs = [
+    ...(current.logs || []),
+    result.degraded
+      ? '全局事实变量生成完成（Agent V2 未通过，已安全降级为原有 AI 流程结果）。'
+      : `全局事实变量生成完成（Agent V2，阶段 ${latestState?.attempt || result.state.attempt} 次执行）。`,
+  ];
+  await persistGlobalFacts(workspaceStore, updateTask, {
+    status: 'success',
+    progress: 100,
+    logs: finalLogs,
+    stats,
+    ...(result.degraded ? { degraded: true } : {}),
+  }, { globalFacts: result.groups });
 };

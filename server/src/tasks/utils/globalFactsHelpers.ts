@@ -939,4 +939,4 @@ export async function finalizeGlobalFacts(aiService: DesktopAiService, context: 
 }
 
 // 供 runner orchestration 复用的格式化助手（normalizeReferenceDocumentIds/BaseContext/GroupContext 已在声明处 export）。
-export { formatBidAnalysisFactsForPrompt };
+export { formatBidAnalysisFactsForPrompt, formatOutlineForPrompt };

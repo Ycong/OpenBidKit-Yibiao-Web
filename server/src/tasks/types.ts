@@ -65,6 +65,10 @@ export interface TaskControl {
   pauseRequested: boolean;
   isPauseRequested(): boolean;
   requestPause(): Promise<BackgroundTaskState>;
+  /** 任务级取消信号（Agent V2 / 诊断 / 旧流程共用；取消时 abort，reason.code=TASK_CANCELLED）。 */
+  signal?: AbortSignal;
+  /** 取消当前任务：abort 信号并让 runner/Agent 尽快退出。 */
+  cancel?(reason?: string): void;
 }
 
 // emit 快照里随任务一起回传的工作区增量（对齐桌面 buildSnapshot 输出）。

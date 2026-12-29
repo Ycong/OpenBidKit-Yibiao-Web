@@ -199,6 +199,7 @@ interface WebBridge {
       startBidDocumentAdjustment: (payload?: unknown) => Promise<unknown>;
       resetContentGeneration: () => Promise<unknown>;
       pauseContentGeneration: () => Promise<unknown>;
+      cancelTask: (type?: string, reason?: string) => Promise<unknown>;
     startRejectionItemsExtraction: (payload?: unknown) => Promise<unknown>;
     startRejectionCheck: (payload?: unknown) => Promise<unknown>;
     startDuplicateAnalysis: (payload?: unknown) => Promise<unknown>;
@@ -358,6 +359,7 @@ export function installWebBridge(): void {
       startBidDocumentAdjustment: (payload?: unknown) => tasksApi.startBidDocumentAdjustment(payload as Record<string, unknown> | undefined),
       resetContentGeneration: () => tasksApi.resetContentGeneration(),
       pauseContentGeneration: () => tasksApi.pauseContentGeneration(),
+      cancelTask: (type?: string, reason?: string) => tasksApi.cancelTask(type, reason),
       startRejectionItemsExtraction: (payload?: unknown) => tasksApi.startRejectionItemsExtraction(payload as Record<string, unknown> | undefined),
       startRejectionCheck: (payload?: unknown) => tasksApi.startRejectionCheck(payload as Record<string, unknown> | undefined),
       startDuplicateAnalysis: (payload?: unknown) => tasksApi.startDuplicateAnalysis(payload as Record<string, unknown> | undefined),

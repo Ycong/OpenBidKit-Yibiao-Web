@@ -12,6 +12,7 @@ import {
   type SubjectAliasCandidate,
 } from '../utils/subjectIdentity';
 import { fetchCredentialFacts, useCredentialFacts } from '../../credential-library/api/credentialLibrary';
+import { describeAgentV2State } from '../utils/agentV2';
 
 const CREDENTIAL_SECTION_LABELS: Record<string, string> = {
   基本信息: '企业基本信息',
@@ -81,6 +82,7 @@ function GlobalFactsPage({
   const [draftTitle, setDraftTitle] = useState('');
   const [draftContent, setDraftContent] = useState('');
   const [starting, setStarting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [saving, setSaving] = useState(false);
   const [progressCollapsed, setProgressCollapsed] = useState(false);
   const [identityDialogOpen, setIdentityDialogOpen] = useState(false);
@@ -104,6 +106,7 @@ function GlobalFactsPage({
   const hasOutline = Boolean(outlineData?.outline?.length);
   const running = starting || task?.status === 'running';
   const taskFailed = task?.status === 'error';
+  const agentV2Text = describeAgentV2State(task?.stats?.agent_v2);
   const activeGroup = globalFacts.find((group) => group.id === selectedGroupId) || globalFacts[0] || null;
   const progress = getProgress(task, globalFacts.length > 0);
   const statusKey = running ? 'running' : taskFailed ? 'error' : globalFacts.length ? 'success' : 'idle';
@@ -175,6 +178,19 @@ function GlobalFactsPage({
       setStarting(false);
     }
   }, [credentialFactsData, effectiveCredentialSections, hasOutline, onTaskStarted, showToast]);
+
+  const cancelGeneration = useCallback(async () => {
+    if (cancelling) return;
+    try {
+      setCancelling(true);
+      await window.yibiao?.tasks.cancelTask('global-facts-generation', '用户取消全局事实设定任务');
+      showToast('已请求取消全局事实设定任务', 'info');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '取消全局事实设定失败', 'error');
+    } finally {
+      setCancelling(false);
+    }
+  }, [cancelling, showToast]);
 
   useEffect(() => {
     if (!globalFacts.length) {
@@ -343,6 +359,11 @@ function GlobalFactsPage({
         <button type="button" className="primary-action" onClick={() => startGeneration()} disabled={running || !hasOutline}>
           {running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}
         </button>
+        {running && (
+          <button type="button" className="secondary-action" onClick={() => void cancelGeneration()} disabled={cancelling}>
+            {cancelling ? '正在取消...' : '取消生成'}
+          </button>
+        )}
       </section>
 
       <section className="global-facts-workspace">
@@ -364,6 +385,7 @@ function GlobalFactsPage({
                 </div>
                 <p>{taskFailed ? task?.error || latestLog || '全局事实设定失败，请重新解析。' : latestLog || '点击“开始解析”后，后台会生成全局事实变量。'}</p>
                 {taskFailed && <small>失败后不会自动重试，可点击“重新解析”。</small>}
+                {agentV2Text && <small>{agentV2Text}</small>}
                 {taskFailed && task?.diagnostic_trace_id && <small>诊断编号：{task.diagnostic_trace_id}</small>}
                 {task?.status === 'success' && task.degraded && <small>本次已启用安全降级：结果通过最低质量校验，建议人工复核。</small>}
               </div>

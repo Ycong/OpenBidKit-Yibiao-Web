@@ -40,6 +40,38 @@ export interface ContentGenerationOptions {
   originalPlanCoverageRepairMode: OriginalPlanCoverageRepairMode;
 }
 
+/** 服务端 Agent V2 阶段机写入 task.stats.agent_v2 的精简摘要。 */
+export interface AgentV2TaskSummary {
+  version?: number;
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted' | string;
+  phase: 'planning' | 'executing' | 'validating' | 'repairing' | 'completed' | 'failed' | 'fallback' | string;
+  business_stage?: string;
+  attempt: number;
+  repair_rounds: number;
+  max_repair_rounds: number;
+  diagnostic_rounds: number;
+  max_diagnostic_rounds: number;
+  degraded: boolean;
+  fallback_reason?: string;
+  issue_count: number;
+  issues?: Array<{ severity?: string; message: string; path?: string }>;
+  resumed_count?: number;
+  stages?: Array<{
+    phase: string;
+    label: string;
+    kind: string;
+    status: string;
+    duration_ms?: number;
+    attempts: number;
+    repairs: number;
+    diagnostics: number;
+    message?: string;
+  }>;
+  logs_count?: number;
+  updated_at?: string;
+  error?: string;
+}
+
 export interface BackgroundTaskState {
   task_id: string;
   type: BackgroundTaskType;
@@ -67,6 +99,7 @@ export interface BackgroundTaskState {
       export_verified?: boolean;
       warnings?: string[];
     };
+    agent_v2?: AgentV2TaskSummary;
     content?: {
       phase: 'planning' | 'restoring' | 'generating' | 'outline-expanding' | 'expanding' | 'original-auditing' | 'auditing' | 'table-cleaning' | 'illustration-planning' | 'illustration-generating' | 'done';
       planning_total: number;
