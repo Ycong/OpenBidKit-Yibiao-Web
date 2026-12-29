@@ -4,6 +4,7 @@
 // 故只移植两件事：① 把 AGENTS.md（工作区约定）写入每个 staging workspace；② 软校验系统工具
 // 存在（缺失只 warn，不阻塞——agent 仍可用其余命令）。PATH 无需 prepend（系统工具已在 PATH 上）。
 
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -49,7 +50,6 @@ export function verifySystemTools(logger?: (msg: string) => void): string[] {
   const missing: string[] = [];
   for (const command of SYSTEM_TOOL_COMMANDS) {
     try {
-      const { spawnSync } = require('node:child_process');
       const result = spawnSync(command, ['--version'], { stdio: 'ignore', timeout: 5000 });
       if (result.error || result.status !== 0) missing.push(command);
     } catch {
