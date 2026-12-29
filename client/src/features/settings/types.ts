@@ -12,6 +12,11 @@ export interface SettingsPageState {
   };
   imageModelProfiles: ImageModelProfiles;
   fileParser: FileParserConfig;
+  jev: {
+    base_url: string;
+    model_name: string;
+    api_key: string;
+  };
   agentModeScenarios: AgentModeScenariosConfig;
   general: {
     developer_mode: boolean;

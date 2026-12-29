@@ -74,7 +74,7 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
   app.post('/technical-plan/bid-analysis-config', async (req) =>
     store.saveBidAnalysisConfig(
       getProjectId(req),
-      bodyOf(req) as { mode?: unknown; selectedTaskIds?: unknown; bidSectionMode?: unknown },
+      bodyOf(req) as { mode?: unknown; selectedTaskIds?: unknown; bidSectionMode?: unknown; bidSectionAutoEnabled?: unknown },
     ),
   );
 
@@ -102,9 +102,20 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     store.saveChapterContent(getProjectId(req), bodyOf(req) as { nodeId?: string; content?: unknown }),
   );
 
-  app.post('/technical-plan/select-bid-section', async (req) =>
-    store.selectBidSection(getProjectId(req), bodyOf(req)?.selectedSection as { id?: string; title?: string }),
-  );
+  app.post('/technical-plan/select-bid-section', async (req) => {
+    const projectId = getProjectId(req);
+    const result = await store.selectBidSection(projectId, bodyOf(req)?.selectedSection as { id?: string; title?: string });
+    // 后台解析若因多标段未选范围而暂存，选段成功后自动续接（对齐桌面 taskService.selectBidSection）。
+    const taskService = (app as unknown as { taskService?: { resumePendingBidAnalysis?: (projectId: number) => Promise<void> } }).taskService;
+    if (result?.success && taskService?.resumePendingBidAnalysis) {
+      try {
+        await taskService.resumePendingBidAnalysis(projectId);
+      } catch (error) {
+        req.log.warn({ err: error, projectId }, 'resume pending bid analysis failed');
+      }
+    }
+    return result;
+  });
 
   app.post('/technical-plan/clear', async (req) => store.clear(getProjectId(req)));
 

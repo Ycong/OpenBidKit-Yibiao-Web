@@ -180,6 +180,8 @@ model TechnicalPlanMeta {
   bidAnalysisMode                String @default("key")
   bidAnalysisSelectedTaskIdsJson Json?
   bidSectionMode                 String @default("single")
+  bidSectionAutoEnabled          Boolean @default(false)
+  bidSectionAutoMode             String?
   bidSectionsJson                Json?
   bidSectionExtractionStatus     String @default("idle")
   bidSectionExtractionError      String?

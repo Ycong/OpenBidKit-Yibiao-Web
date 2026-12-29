@@ -28,6 +28,7 @@ export async function taskRoutes(app: FastifyInstance, _opts: FastifyPluginOptio
 
   app.post('/tasks/start-bid-section-extraction', startHandler((u, p) => taskService.startBidSectionExtraction(u, p)));
   app.post('/tasks/start-bid-analysis', startHandler((u, p) => taskService.startBidAnalysis(u, p)));
+  app.post('/tasks/cancel-pending-bid-analysis', async (req) => taskService.cancelPendingBidAnalysis(getProjectId(req)));
   app.post('/tasks/start-outline-generation', startHandler((u, p) => taskService.startOutlineGeneration(u, p)));
   app.post('/tasks/start-global-facts-generation', startHandler((u, p) => taskService.startGlobalFactsGeneration(u, p)));
   app.post('/tasks/start-content-generation', startHandler((u, p) => taskService.startContentGeneration(u, p)));

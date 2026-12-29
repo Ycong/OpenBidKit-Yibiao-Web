@@ -4,13 +4,15 @@ import { useBidAnalysisCatalog, type BidAnalysisCatalogTask } from '../hooks/use
 import { MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
 import { useConfirmAction } from '../hooks/useConfirmAction';
 import BidSectionSelectorDialog from '../components/BidSectionSelectorDialog';
-import type { BackgroundTaskState, BidAnalysisMode, BidAnalysisTasks, BidAnalysisTaskState, BidSectionExtractionStatus, BidSectionMode, DetectedBidSection, TechnicalPlanState } from '../types';
+import type { BackgroundTaskState, BidAnalysisMode, BidAnalysisTasks, BidAnalysisTaskState, BidSectionChoice, BidSectionExtractionStatus, BidSectionMode, DetectedBidSection, TechnicalPlanState } from '../types';
 
 interface BidAnalysisPageProps {
   hasTenderFile: boolean;
   mode: BidAnalysisMode;
   selectedTaskIds: string[];
   bidSectionMode: BidSectionMode;
+  bidSectionAutoEnabled: boolean;
+  bidSectionAutoMode: BidSectionMode | null;
   bidSections: DetectedBidSection[];
   bidSectionExtractionTask?: BackgroundTaskState;
   bidSectionExtractionStatus: BidSectionExtractionStatus;
@@ -178,6 +180,8 @@ function BidAnalysisPage({
   mode,
   selectedTaskIds,
   bidSectionMode,
+  bidSectionAutoEnabled,
+  bidSectionAutoMode,
   bidSections,
   bidSectionExtractionTask,
   bidSectionExtractionStatus,
@@ -224,10 +228,10 @@ function BidAnalysisPage({
   const [selectedTaskId, setSelectedTaskId] = useState('projectOverview');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [draftSelectedTaskIds, setDraftSelectedTaskIds] = useState<string[]>(() => getSelectedTaskIdsForMode(mode, selectedTaskIds));
-  const [draftBidSectionMode, setDraftBidSectionMode] = useState<BidSectionMode>(bidSectionMode);
+  const savedBidSectionChoice: BidSectionChoice = bidSectionAutoEnabled ? 'auto' : bidSectionMode;
+  const [draftBidSectionMode, setDraftBidSectionMode] = useState<BidSectionChoice>(savedBidSectionChoice);
   const [sectionSelectorOpen, setSectionSelectorOpen] = useState(false);
   const [selectingSection, setSelectingSection] = useState(false);
-  const [pendingAnalysisAfterSection, setPendingAnalysisAfterSection] = useState<{ taskIds?: string[]; nextTaskIds: string[] } | null>(null);
   const [sectionModeWarning, setSectionModeWarning] = useState<{
     type: 'single-suspected-multiple' | 'multiple-not-detected';
     taskIds?: string[];
@@ -275,6 +279,13 @@ function BidAnalysisPage({
   }).length;
   const sectionTaskRunning = bidSectionExtractionTask?.status === 'running' || bidSectionExtractionTask?.status === 'pausing';
   const taskRunning = running || fullRerunLocked || sectionTaskRunning || task?.status === 'running';
+  const autoSectionReady = !bidSectionAutoEnabled || bidSectionAutoMode === bidSectionMode;
+  // 自动判定尚未完成时，失败原因保存在识别任务里；手动多标段仍读识别状态里的错误。
+  const sectionError = !autoSectionReady && bidSectionExtractionTask?.status === 'error'
+    ? bidSectionExtractionTask.error
+    : autoSectionReady && bidSectionMode === 'multiple' && bidSectionExtractionStatus === 'error' && !sectionTaskRunning
+      ? bidSectionExtractionError
+      : undefined;
   const requiredDone = requiredTasks.every((task) => tasks[task.id]?.status === 'success' && String(tasks[task.id]?.content || '').trim());
   const isPromptCacheOptimizing = taskRunning
     && selectedTasks.length > 1
@@ -289,7 +300,10 @@ function BidAnalysisPage({
   const bidSectionConfigLabel = bidSectionMode === 'multiple'
     ? selectedSectionTitle ? `多标段 · ${selectedSectionTitle}` : '多标段 · 待选择'
     : '单标段';
-  const configLabel = `${bidSectionConfigLabel} · ${getModeLabel(mode)}`;
+  const scopeLabel = bidSectionAutoEnabled
+    ? autoSectionReady ? `自动识别 · ${bidSectionConfigLabel}` : '自动识别标段'
+    : bidSectionConfigLabel;
+  const configLabel = `${scopeLabel} · ${getModeLabel(mode)}`;
 
   const syncProgressForSelection = (nextTaskIds: string[]) => {
     const selectedIdSet = new Set(normalizeSelectedTaskIds(nextTaskIds));
@@ -318,21 +332,14 @@ function BidAnalysisPage({
   }, [fullRerunLocked, fullRerunSeenRunning, task?.status]);
 
   useEffect(() => {
-    setDraftBidSectionMode(bidSectionMode);
-  }, [bidSectionMode]);
+    setDraftBidSectionMode(savedBidSectionChoice);
+  }, [savedBidSectionChoice]);
 
   useEffect(() => {
-    if (bidSectionMode === 'multiple' && bidSectionExtractionStatus === 'success' && bidSections.length >= 2 && !selectedSectionTitle && !sectionTaskRunning) {
+    if (autoSectionReady && bidSectionMode === 'multiple' && bidSectionExtractionStatus === 'success' && bidSections.length >= 2 && !selectedSectionTitle && !sectionTaskRunning) {
       setSectionSelectorOpen(true);
     }
-  }, [bidSectionMode, bidSectionExtractionStatus, bidSections.length, selectedSectionTitle, sectionTaskRunning]);
-
-  useEffect(() => {
-    if (pendingAnalysisAfterSection && bidSectionExtractionStatus === 'error') {
-      setPendingAnalysisAfterSection(null);
-      showToast(bidSectionExtractionError || '多标段识别失败，请重新识别或改用单标段解析', 'error');
-    }
-  }, [bidSectionExtractionError, bidSectionExtractionStatus, pendingAnalysisAfterSection, showToast]);
+  }, [autoSectionReady, bidSectionMode, bidSectionExtractionStatus, bidSections.length, selectedSectionTitle, sectionTaskRunning]);
 
   useEffect(() => {
     if (!settingsOpen) {
@@ -340,8 +347,8 @@ function BidAnalysisPage({
     }
 
     setDraftSelectedTaskIds(effectiveSelectedTaskIds);
-    setDraftBidSectionMode(bidSectionMode);
-  }, [bidSectionMode, effectiveSelectedTaskIds, settingsOpen]);
+    setDraftBidSectionMode(savedBidSectionChoice);
+  }, [savedBidSectionChoice, effectiveSelectedTaskIds, settingsOpen]);
 
   const openSettingsDialog = () => {
     if (taskRunning) {
@@ -349,14 +356,20 @@ function BidAnalysisPage({
       return;
     }
     setDraftSelectedTaskIds(effectiveSelectedTaskIds);
-    setDraftBidSectionMode(bidSectionMode);
+    setDraftBidSectionMode(savedBidSectionChoice);
     setSettingsOpen(true);
   };
 
-  const saveConfig = async (nextTaskIds = draftSelectedTaskIds, closeDialog = true, nextBidSectionMode = draftBidSectionMode) => {
+  // 保存解析项与投标范围偏好；自动模式只保存开关，不直接替换当前生效模式（等后台判定）。
+  const saveConfig = async (nextTaskIds = draftSelectedTaskIds, closeDialog = true, sectionChoice: BidSectionChoice = draftBidSectionMode) => {
     const normalizedTaskIds = normalizeSelectedTaskIds(nextTaskIds);
     const nextMode = getModeForSelection(normalizedTaskIds);
-    const saved = await window.yibiao?.technicalPlan.saveBidAnalysisConfig({ mode: nextMode, selectedTaskIds: normalizedTaskIds, bidSectionMode: nextBidSectionMode });
+    const saved = await window.yibiao?.technicalPlan.saveBidAnalysisConfig({
+      mode: nextMode,
+      selectedTaskIds: normalizedTaskIds,
+      bidSectionAutoEnabled: sectionChoice === 'auto',
+      ...(sectionChoice === 'auto' ? {} : { bidSectionMode: sectionChoice }),
+    });
     if (saved) {
       onConfigSaved(saved);
     }
@@ -365,65 +378,32 @@ function BidAnalysisPage({
       setSettingsOpen(false);
       showToast('招标文件解析配置已保存', 'success');
     }
-    return { mode: nextMode, selectedTaskIds: normalizedTaskIds, bidSectionMode: nextBidSectionMode };
+    return { mode: nextMode, selectedTaskIds: normalizedTaskIds };
   };
 
-  const startBidAnalysisOnly = async (taskIds: string[] | undefined, nextTaskIds: string[], nextBidSectionMode: BidSectionMode) => {
+  // 只提交一次解析请求；自动判定、标段提取、等待选段与续接解析由后台任务服务统一处理。
+  const startAnalysis = async (
+    taskIds?: string[],
+    nextTaskIds = draftSelectedTaskIds,
+    sectionChoice: BidSectionChoice = draftBidSectionMode,
+    options: { skipCheck?: boolean } = {},
+  ) => {
     if (!hasTenderFile) {
       showToast('请先上传招标文件', 'info');
       return;
     }
 
     const normalizedTaskIds = normalizeSelectedTaskIds(nextTaskIds);
-    const nextSelectedIdSet = new Set(normalizedTaskIds);
-    const nextSelectedTasks = catalogTasks.filter((task) => nextSelectedIdSet.has(task.id));
-    const retryTask = taskIds?.length === 1 ? nextSelectedTasks.find((task) => task.id === taskIds[0]) : undefined;
-    const forceRerun = !taskIds?.length && nextSelectedTasks.length > 0 && nextSelectedTasks.every((task) => tasks[task.id]?.status === 'success');
 
-    try {
-      setRunning(true);
-      if (forceRerun) {
-        setFullRerunSeenRunning(false);
-        setFullRerunLocked(true);
-      }
-      const configState = await saveConfig(normalizedTaskIds, false, nextBidSectionMode);
-      const config = await window.yibiao?.config.load();
-      await window.yibiao?.tasks.startBidAnalysis({
-        mode: configState.mode,
-        selected_task_ids: configState.selectedTaskIds,
-        task_ids: taskIds,
-        force_rerun: forceRerun,
-      });
-      setSettingsOpen(false);
-      showToast(retryTask ? `${retryTask.label}重新解析任务已在后台启动` : '招标文件解析任务已在后台启动', 'success');
-    } catch (error) {
-      if (forceRerun) {
-        setFullRerunLocked(false);
-        setFullRerunSeenRunning(false);
-      }
-      showToast(error instanceof Error ? error.message : '启动解析任务失败', 'error');
-    } finally {
-      setRunning(false);
-    }
-  };
-
-  const startAnalysis = async (taskIds?: string[], nextTaskIds = draftSelectedTaskIds, options: { skipCheck?: boolean; overrideMode?: BidSectionMode } = {}) => {
-    if (!hasTenderFile) {
-      showToast('请先上传招标文件', 'info');
-      return;
-    }
-
-    const nextBidSectionMode = options.overrideMode || draftBidSectionMode;
-    const normalizedTaskIds = normalizeSelectedTaskIds(nextTaskIds);
-
-    if (!options.skipCheck) {
+    // 手动单/多标段仍用确定性正则做一次提醒；自动模式由 AI 判定，不再提前弹窗。
+    if (!options.skipCheck && sectionChoice !== 'auto') {
       try {
         const detection = await window.yibiao?.technicalPlan.checkBidSections();
-        if (nextBidSectionMode === 'single' && detection?.hasMultiple) {
+        if (sectionChoice === 'single' && detection?.hasMultiple) {
           setSectionModeWarning({ type: 'single-suspected-multiple', taskIds, nextTaskIds: normalizedTaskIds });
           return;
         }
-        if (nextBidSectionMode === 'multiple' && detection && !detection.hasMultiple) {
+        if (sectionChoice === 'multiple' && detection && !detection.hasMultiple) {
           setSectionModeWarning({ type: 'multiple-not-detected', taskIds, nextTaskIds: normalizedTaskIds });
           return;
         }
@@ -433,26 +413,38 @@ function BidAnalysisPage({
       }
     }
 
-    if (nextBidSectionMode === 'multiple' && !selectedSectionTitle) {
-      try {
-        await saveConfig(normalizedTaskIds, false, 'multiple');
-        setPendingAnalysisAfterSection({ taskIds, nextTaskIds: normalizedTaskIds });
-        if (bidSectionExtractionStatus === 'success' && bidSections.length >= 2) {
-          setSettingsOpen(false);
-          setSectionSelectorOpen(true);
-          return;
-        }
-        setSettingsOpen(false);
-        await window.yibiao?.tasks.startBidSectionExtraction({});
-        showToast('多标段识别任务已在后台启动', 'success');
-      } catch (error) {
-        setPendingAnalysisAfterSection(null);
-        showToast(error instanceof Error ? error.message : '启动多标段识别失败', 'error');
-      }
-      return;
-    }
+    const nextSelectedIdSet = new Set(normalizedTaskIds);
+    const nextSelectedTasks = catalogTasks.filter((task) => nextSelectedIdSet.has(task.id));
+    const retryTask = taskIds?.length === 1 ? nextSelectedTasks.find((task) => task.id === taskIds[0]) : undefined;
+    const forceRerun = !taskIds?.length && nextSelectedTasks.length > 0 && nextSelectedTasks.every((task) => tasks[task.id]?.status === 'success');
 
-    await startBidAnalysisOnly(taskIds, normalizedTaskIds, nextBidSectionMode);
+    try {
+      setRunning(true);
+      const configState = await saveConfig(normalizedTaskIds, false, sectionChoice);
+      const result = await window.yibiao?.tasks.startBidAnalysis({
+        mode: configState.mode,
+        selected_task_ids: configState.selectedTaskIds,
+        task_ids: taskIds,
+        force_rerun: forceRerun,
+      });
+      if (!result) throw new Error('解析接口未就绪');
+      setSettingsOpen(false);
+      if (result.phase === 'waiting-selection') {
+        setSectionSelectorOpen(true);
+      } else if (result.phase === 'preparing') {
+        showToast('标段识别任务已在后台启动', 'success');
+      } else {
+        if (forceRerun) {
+          setFullRerunSeenRunning(false);
+          setFullRerunLocked(true);
+        }
+        showToast(retryTask ? `${retryTask.label}重新解析任务已在后台启动` : '招标文件解析任务已在后台启动', 'success');
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '启动解析任务失败', 'error');
+    } finally {
+      setRunning(false);
+    }
   };
 
   const retryActiveTask = () => {
@@ -461,7 +453,7 @@ function BidAnalysisPage({
       return;
     }
 
-    startAnalysis([activeTask.id], effectiveSelectedTaskIds);
+    void startAnalysis([activeTask.id], effectiveSelectedTaskIds, savedBidSectionChoice);
   };
 
   const continueFromSectionModeWarning = (nextBidSectionMode: BidSectionMode) => {
@@ -469,16 +461,17 @@ function BidAnalysisPage({
     const pending = sectionModeWarning;
     setSectionModeWarning(null);
     setDraftBidSectionMode(nextBidSectionMode);
-    void startAnalysis(pending.taskIds, pending.nextTaskIds, { skipCheck: true, overrideMode: nextBidSectionMode });
+    void startAnalysis(pending.taskIds, pending.nextTaskIds, nextBidSectionMode, { skipCheck: true });
   };
 
+  // 单独识别清单，不续接招标解析；保存当前投标范围选择（含自动模式开关）。
   const startSectionExtractionOnly = async () => {
     if (!hasTenderFile) {
       showToast('请先上传招标文件', 'info');
       return;
     }
     try {
-      await saveConfig(draftSelectedTaskIds, false, 'multiple');
+      await saveConfig(draftSelectedTaskIds, false);
       setSettingsOpen(false);
       await window.yibiao?.tasks.startBidSectionExtraction({});
       showToast('多标段识别任务已在后台启动', 'success');
@@ -513,11 +506,6 @@ function BidAnalysisPage({
       onConfigSaved(result.state);
       setSectionSelectorOpen(false);
       showToast(result.message || '已选择投标范围', 'success');
-      if (pendingAnalysisAfterSection) {
-        const pending = pendingAnalysisAfterSection;
-        setPendingAnalysisAfterSection(null);
-        await startBidAnalysisOnly(pending.taskIds, pending.nextTaskIds, 'multiple');
-      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : '投标范围选择失败', 'error');
     } finally {
@@ -525,8 +513,13 @@ function BidAnalysisPage({
     }
   };
 
-  const handleSectionCancel = () => {
-    setPendingAnalysisAfterSection(null);
+  // 显式取消选段时丢弃后台暂存的续接解析请求（切换步骤不调用）。
+  const handleSectionCancel = async () => {
+    try {
+      await window.yibiao?.tasks.cancelPendingBidAnalysis();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '取消待解析请求失败', 'error');
+    }
     setSectionSelectorOpen(false);
   };
 
@@ -552,7 +545,7 @@ function BidAnalysisPage({
 
   const openSectionSelectorFromConfig = async () => {
     try {
-      await saveConfig(draftSelectedTaskIds, false, 'multiple');
+      await saveConfig(draftSelectedTaskIds, false);
       setSettingsOpen(false);
       setSectionSelectorOpen(true);
     } catch (error) {
@@ -571,7 +564,8 @@ function BidAnalysisPage({
   };
 
   const requireSectionModeChangeConfirm = async (): Promise<boolean> => {
-    if (draftBidSectionMode === bidSectionMode || !hasGeneratedOutline) {
+    // 自动模式只保存开关，实际模式由后台判定；只有手动切换单/多标段才提示清空进度。
+    if (draftBidSectionMode === 'auto' || draftBidSectionMode === bidSectionMode || !hasGeneratedOutline) {
       return true;
     }
     return confirmWipeAction({
@@ -659,12 +653,12 @@ function BidAnalysisPage({
               <strong>{doneCount}/{selectedTasks.length}</strong>
               <em>{progressCollapsed ? '展开' : '折叠'}</em>
             </button>
-            {!progressCollapsed && (
+            {(!progressCollapsed || sectionError) && (
               <div className="content-outline-stats-body">
                 <div className="content-generation-progress-track" aria-label={`解析进度 ${progress}%`}>
                   <span style={{ width: `${progress}%` }} />
                 </div>
-                <p>{progressMessage}</p>
+                {sectionError ? <small role="alert">标段识别失败：{sectionError}</small> : <p>{progressMessage}</p>}
               </div>
             )}
           </div>
@@ -754,7 +748,7 @@ function BidAnalysisPage({
               <section className="bid-analysis-config-section is-compact">
                 <div className="bid-analysis-config-section-head">
                   <strong>投标范围</strong>
-                  <span>{draftBidSectionMode === 'multiple' ? '多标段' : '默认单标段'}</span>
+                  <span>{draftBidSectionMode === 'auto' ? '自动识别标段' : draftBidSectionMode === 'multiple' ? '多标段' : '默认单标段'}</span>
                 </div>
                 <div className="bid-analysis-config-presets" role="group" aria-label="投标范围模式">
                   <button
@@ -775,8 +769,16 @@ function BidAnalysisPage({
                     <span>多标段</span>
                     <small>AI 识别</small>
                   </button>
+                  <button
+                    type="button"
+                    className={`bid-analysis-config-preset${draftBidSectionMode === 'auto' ? ' is-active' : ''}`}
+                    onClick={() => setDraftBidSectionMode('auto')}
+                    disabled={taskRunning}
+                  >
+                    <span>自动识别标段</span>
+                  </button>
                 </div>
-                {draftBidSectionMode === 'multiple' && (
+                {(draftBidSectionMode === 'multiple' || (draftBidSectionMode === 'auto' && bidSectionAutoMode === 'multiple' && bidSectionMode === 'multiple')) && (
                   <div className="bid-analysis-section-action">
                     {selectedSectionTitle && (
                       <>

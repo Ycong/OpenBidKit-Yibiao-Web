@@ -64,6 +64,8 @@ const aiRequestModeOptions: Array<{ value: AiRequestMode; label: string }> = [
   { value: 'stream', label: '流式请求' },
 ];
 
+const DEFAULT_JEV_BASE_URL = 'https://api.typesafe.ai/v1/systemone';
+const DEFAULT_JEV_MODEL_NAME = 'jev-latest';
 const DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT = 400000;
 const DEFAULT_TEXT_CONCURRENCY_LIMIT = 10;
 const DEFAULT_TEXT_REQUEST_QUEUE_LIMIT = 24;
@@ -480,6 +482,11 @@ const initialState: SettingsPageState = {
     provider: 'local',
     mineru_token: '',
   },
+  jev: {
+    base_url: DEFAULT_JEV_BASE_URL,
+    model_name: DEFAULT_JEV_MODEL_NAME,
+    api_key: '',
+  },
   agentModeScenarios: { ...defaultAgentModeScenarios },
   general: {
     developer_mode: false,
@@ -607,6 +614,11 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
           provider: config.file_parser.provider,
           mineru_token: config.file_parser.mineru_token || '',
         },
+        jev: {
+          base_url: config.jev_base_url || DEFAULT_JEV_BASE_URL,
+          model_name: config.jev_model_name || DEFAULT_JEV_MODEL_NAME,
+          api_key: config.jev_api_key || '',
+        },
         agentModeScenarios: normalizeAgentModeScenarios(config.agent_mode_scenarios),
         general: {
           developer_mode: Boolean(config.developer_mode),
@@ -658,6 +670,9 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
         provider: state.fileParser.provider,
         mineru_token: state.fileParser.mineru_token || '',
       },
+      jev_base_url: state.jev.base_url.trim(),
+      jev_model_name: state.jev.model_name.trim(),
+      jev_api_key: state.jev.api_key.trim(),
       agent_mode_scenarios: state.agentModeScenarios,
       update_channel: state.general.update_channel,
       gpu_hardware_acceleration_enabled: state.general.gpu_hardware_acceleration_enabled,
@@ -1675,6 +1690,66 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                   <option value={option.value} key={option.value}>{option.label}</option>
                 ))}
               </select>
+            </label>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'text-model' && (
+        <section className="settings-page-section">
+          <div className="settings-section-title">
+            <span />
+            <strong>Jev 标段识别（可选）</strong>
+          </div>
+          <div className="settings-list">
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <strong>说明</strong>
+                <span>配置 TypeSafe Jev 后，自动识别单/多标段优先使用 Jev（jev-latest）；未配置、请求失败时自动改走普通文本模型，全部不可用时回退本地确定性规则。仅管理员可保存平台级密钥。</span>
+              </div>
+            </div>
+            <label className="settings-row">
+              <div className="settings-row-copy">
+                <strong>Base URL</strong>
+                <span>Jev 服务地址（默认 TypeSafe systemone 端点）</span>
+              </div>
+              <input
+                type="text"
+                value={state.jev.base_url}
+                placeholder={DEFAULT_JEV_BASE_URL}
+                disabled={!isAdmin}
+                onChange={(event) => setState((prev) => ({ ...prev, jev: { ...prev.jev, base_url: event.target.value } }))}
+              />
+            </label>
+            <label className="settings-row">
+              <div className="settings-row-copy">
+                <strong>模型名称</strong>
+                <span>默认 jev-latest</span>
+              </div>
+              <input
+                type="text"
+                value={state.jev.model_name}
+                placeholder={DEFAULT_JEV_MODEL_NAME}
+                disabled={!isAdmin}
+                onChange={(event) => setState((prev) => ({ ...prev, jev: { ...prev.jev, model_name: event.target.value } }))}
+              />
+            </label>
+            <label className="settings-row">
+              <div className="settings-row-copy">
+                <strong>Jev API Key</strong>
+                <span>留空则跳过 Jev，直接使用普通文本模型与本地规则</span>
+              </div>
+              <InputWithAction
+                type="password"
+                value={state.jev.api_key}
+                placeholder="请输入 Jev API Key"
+                disabled={!isAdmin}
+                onChange={(event) => setState((prev) => ({ ...prev, jev: { ...prev.jev, api_key: event.target.value } }))}
+                actionLabel="重置地址"
+                actionTitle="恢复默认 Jev Base URL"
+                actionDisabled={!isAdmin || state.jev.base_url === DEFAULT_JEV_BASE_URL}
+                onAction={() => setState((prev) => ({ ...prev, jev: { ...prev.jev, base_url: DEFAULT_JEV_BASE_URL } }))}
+              />
             </label>
           </div>
         </section>

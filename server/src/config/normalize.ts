@@ -17,6 +17,8 @@ const DEFAULT_TEXT_REQUEST_QUEUE_LIMIT = (() => {
   return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 24;
 })();
 const DEFAULT_IMAGE_CONCURRENCY_LIMIT = 2;
+const DEFAULT_JEV_BASE_URL = 'https://api.typesafe.ai/v1/systemone';
+const DEFAULT_JEV_MODEL_NAME = 'jev-latest';
 const DEFAULT_HEADING_BORDER_CELL_COLORS = ['#eef5ff', '#f3f7ff', '#f8fbff', '#fbfdff', '#ffffff', '#ffffff'];
 const openAICompatibleImageSizes = ['auto', '1024x1024', '1536x1024', '1024x1536', '2048x2048', '2048x1152', '3840x2160', '2160x3840'];
 const googleImageSizes = ['512', '1K', '2K', '4K'];
@@ -261,6 +263,9 @@ const defaultConfig: any = {
     provider: 'local',
     mineru_token: '',
   },
+  jev_base_url: DEFAULT_JEV_BASE_URL,
+  jev_model_name: DEFAULT_JEV_MODEL_NAME,
+  jev_api_key: '',
   update_channel: 'github',
   gpu_hardware_acceleration_enabled: true,
   gpu_hardware_acceleration_configured: true,
@@ -686,6 +691,9 @@ export function normalizeConfig(config?: any): any {
       provider: fileParser.provider || defaultConfig.file_parser.provider,
       mineru_token: fileParser.mineru_token || defaultConfig.file_parser.mineru_token,
     },
+    jev_base_url: typeof source.jev_base_url === 'string' && source.jev_base_url.trim() ? source.jev_base_url.trim() : defaultConfig.jev_base_url,
+    jev_model_name: typeof source.jev_model_name === 'string' && source.jev_model_name.trim() ? source.jev_model_name.trim() : defaultConfig.jev_model_name,
+    jev_api_key: typeof source.jev_api_key === 'string' ? source.jev_api_key.trim() : defaultConfig.jev_api_key,
     update_channel: normalizeUpdateChannel(source.update_channel),
     gpu_hardware_acceleration_enabled: gpuHardwareAccelerationEnabled,
     gpu_hardware_acceleration_configured: gpuHardwareAccelerationConfigured === false ? true : gpuHardwareAccelerationConfigured,
@@ -712,4 +720,4 @@ export function withAnalyticsIdentity(config: any): any {
   };
 }
 
-export { defaultConfig, defaultExportFormat };
+export { defaultConfig, defaultExportFormat, DEFAULT_JEV_BASE_URL, DEFAULT_JEV_MODEL_NAME };
