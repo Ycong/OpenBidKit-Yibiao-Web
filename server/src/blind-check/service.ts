@@ -3,22 +3,26 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getOpenXmlHelperService, type OpenXmlHelperService } from '../openxml/service';
+import type { AgentService } from '../agent/types';
 import { collectImageColorFacts, writeGrayscaleCopy } from './imageColor';
 import { mapFixReport, mapReport, summaryOfGroups } from './report';
 import { normalizeFixRules } from './presets';
+import { runBlindCheckReviewAgent } from './reviewAgent';
 import {
   fixedOutputRelativePath,
   loadState,
   prepareInput,
   resolveWorkspacePath,
   saveFixResult,
+  saveReview,
   saveResult,
   type BlindCheckWebState,
 } from './store';
 import type { BlindCheckFixResultState, BlindCheckResultState } from './types';
 
 export interface BlindCheckServiceDeps {
-  openXml?: Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix'>;
+  openXml?: Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump'>;
+  agentService?: AgentService;
 }
 
 function now(): string {
@@ -32,6 +36,20 @@ function errorMessage(error: unknown, fallback: string): string {
 function assertHelper(service: Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath'>): void {
   if (!service.isAvailable()) {
     throw new Error(`未找到 Open XML 助手，无法执行暗标检查：${service.executablePath}`);
+  }
+}
+
+async function readDocumentPageCount(filePath: string): Promise<number | null> {
+  try {
+    const { createRequire } = await import('node:module');
+    const require = createRequire(import.meta.url);
+    const AdmZip = require('adm-zip') as new (input?: Buffer) => { getEntry(name: string): { getData(): Buffer } | null };
+    const bytes = await fs.readFile(filePath);
+    const xml = new AdmZip(bytes).getEntry('docProps/app.xml')?.getData().toString('utf8') || '';
+    const pages = Number(xml.match(/<(?:[\w.-]+:)?Pages>(\d+)<\/(?:[\w.-]+:)?Pages>/)?.[1]);
+    return Number.isFinite(pages) && pages > 0 ? pages : null;
+  } catch {
+    return null;
   }
 }
 
@@ -70,6 +88,7 @@ export async function runBlindCheckInspection(
       groups: mapped.groups,
     };
     await saveResult(projectId, result);
+    await saveReview(projectId, { status: 'idle' });
     return loadState(projectId);
   } catch (error) {
     const result: BlindCheckResultState = {
@@ -84,6 +103,70 @@ export async function runBlindCheckInspection(
       groups: [],
     };
     await saveResult(projectId, result);
+    await saveReview(projectId, { status: 'idle' });
+    return loadState(projectId);
+  }
+}
+
+/** AI 复核：程序检查成功后，把标书 dump、程序检查结果与预设交给 Agent 复核并合并最终问题清单。 */
+export async function runBlindCheckAiReview(
+  projectId: number,
+  options: { projectName?: string; deps?: BlindCheckServiceDeps } = {},
+): Promise<BlindCheckWebState> {
+  const input = await prepareInput(projectId);
+  const state = await loadState(projectId);
+  if (state.result.status !== 'success' || state.result.inputSignature !== input.signature) {
+    throw new Error('请先完成当前文件和格式预设的检查，再进行 AI 复核');
+  }
+  const service = options.deps?.openXml || getOpenXmlHelperService();
+  assertHelper(service);
+  const agentService = options.deps?.agentService;
+  if (!agentService?.runTask) throw new Error('AI Agent 服务未初始化，无法运行复核');
+  const tenderNameFallback = input.preset.source?.tenderName || input.fileName;
+  let tenderText = '';
+  try {
+    const { report: dumpReport } = await service.blindCheckDump(input.workspaceDir, {
+      source: input.source,
+      profile: input.profile,
+      sensitive_words: input.sensitiveWords,
+      image_facts: [],
+      heading_fallback: true,
+    });
+    const dump = (dumpReport || {}) as unknown as { text?: string; images?: Array<{ id?: string; part?: string }> };
+    try {
+      tenderText = await fs.readFile(path.join(input.workspaceDir, 'technical-plan', 'tender.md'), 'utf8');
+    } catch {
+      tenderText = '';
+    }
+    const pageCount = await readDocumentPageCount(input.sourcePath);
+    const result = await runBlindCheckReviewAgent({
+      groups: state.result.groups,
+      dump: { text: String(dump.text || ''), images: dump.images },
+      preset: input.preset,
+      tenderText,
+      tenderName: tenderNameFallback,
+      projectName: options.projectName,
+      pageCount,
+      agentService,
+    });
+    await saveReview(projectId, {
+      status: 'success',
+      inputSignature: input.signature,
+      tenderName: tenderNameFallback,
+      review: result.review,
+      error: null,
+      updatedAt: now(),
+    });
+    return loadState(projectId);
+  } catch (error) {
+    await saveReview(projectId, {
+      status: 'error',
+      inputSignature: input.signature,
+      tenderName: tenderNameFallback,
+      review: null,
+      error: errorMessage(error, 'AI 复核失败'),
+      updatedAt: now(),
+    });
     return loadState(projectId);
   }
 }

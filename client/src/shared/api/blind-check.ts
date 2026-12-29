@@ -56,6 +56,9 @@ export const blindCheckApi = {
   runCheck(): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>('/blind-check/run-check', {}, { timeout: LONG_TIMEOUT }).then((res) => res.data);
   },
+  runReview(): Promise<BlindCheckWebState> {
+    return http.post<BlindCheckWebState>('/blind-check/run-review', {}, { timeout: LONG_TIMEOUT }).then((res) => res.data);
+  },
   runFix(payload: { fixRules?: string[] } = {}): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>('/blind-check/run-fix', payload, { timeout: LONG_TIMEOUT }).then((res) => res.data);
   },

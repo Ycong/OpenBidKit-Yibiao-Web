@@ -533,6 +533,125 @@
 .blind-check-summary-cards .is-low strong { color: #3b6fc4; }
 .blind-check-summary-cards .is-total strong { color: var(--yb-text); }
 
+.blind-check-review-summary {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  background: #f3f7ff;
+  border: 1px solid rgba(73, 126, 255, 0.18);
+  border-radius: 14px;
+}
+
+.blind-check-review-summary-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.blind-check-review-summary-head strong {
+  font-size: 14px;
+}
+
+.blind-check-review-summary-head span {
+  color: var(--yb-text-soft);
+  font-size: 12px;
+}
+
+.blind-check-review-summary p {
+  margin: 0;
+  color: var(--yb-text-soft);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.blind-check-clauses {
+  background: #fff;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 14px;
+}
+
+.blind-check-clauses > summary {
+  padding: 12px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.blind-check-clause-list {
+  display: grid;
+  gap: 8px;
+  padding: 0 14px 14px;
+}
+
+.blind-check-clause {
+  padding: 10px 12px;
+  background: #f8faff;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 10px;
+}
+
+.blind-check-clause.is-fail {
+  background: #fff6f4;
+  border-color: rgba(192, 57, 43, 0.2);
+}
+
+.blind-check-clause.is-unknown {
+  background: #fffaf0;
+  border-color: rgba(255, 184, 0, 0.24);
+}
+
+.blind-check-clause-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.blind-check-clause-head strong {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.blind-check-clause-status {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-style: normal;
+  color: #2d6a3e;
+  background: #e9f7ee;
+  border-radius: 999px;
+}
+
+.blind-check-clause-status.is-fail {
+  color: #92251a;
+  background: #fde8e4;
+}
+
+.blind-check-clause-status.is-unknown {
+  color: #8a5a00;
+  background: #fff0cf;
+}
+
+.blind-check-clause blockquote {
+  margin: 8px 0 0;
+  padding-left: 10px;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  line-height: 1.6;
+  border-left: 2px solid var(--yb-border-soft);
+}
+
+.blind-check-clause p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.blind-check-clause p.blind-check-origin {
+  color: var(--yb-text-soft);
+}
+
 .blind-check-group-list {
   display: grid;
   gap: 8px;

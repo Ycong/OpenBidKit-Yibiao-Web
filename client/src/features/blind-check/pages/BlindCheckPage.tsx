@@ -14,7 +14,9 @@ import {
 } from '../presetFields';
 import type {
   BlindCheckCategory,
+  BlindCheckClause,
   BlindCheckFindingGroup,
+  BlindCheckIssue,
   BlindCheckPreset,
   BlindCheckPresetTab,
   BlindCheckProfile,
@@ -307,13 +309,110 @@ function FindingGroupList({ groups, emptyText }: { groups: BlindCheckFindingGrou
   );
 }
 
+function IssueList({ issues, emptyText }: { issues: BlindCheckIssue[]; emptyText: string }) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  if (!issues.length) return <div className="blind-check-empty">{emptyText}</div>;
+  const toggle = (key: string) => setExpanded((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  return (
+    <div className="blind-check-group-list">
+      {issues.map((issue) => {
+        const open = expanded.has(issue.id);
+        return (
+          <article className={`blind-check-group is-${issue.severity}${open ? ' is-expanded' : ''}`} key={issue.id}>
+            <button type="button" className="blind-check-group-row" onClick={() => toggle(issue.id)} aria-expanded={open}>
+              <span className="blind-check-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+              <em className={`blind-check-severity is-${issue.severity}`}>{SEVERITY_LABELS[issue.severity] || issue.severity}</em>
+              <strong title={issue.message}>{issue.message}</strong>
+              {issue.uncertain && <em className="blind-check-group-tag">需人工确认</em>}
+              <span className="blind-check-category-tag">{CATEGORY_LABELS[issue.category] || issue.category}</span>
+              {issue.kind === 'ai' && <span className="blind-check-category-tag">AI 补充</span>}
+              <span className="blind-check-group-count">{issue.count} 处</span>
+            </button>
+            {open && (
+              <div className="blind-check-group-detail">
+                {issue.requirements.length > 0 && (
+                  <div className="blind-check-locations">
+                    <h4>招标要求</h4>
+                    {issue.requirements.map((requirement, index) => (
+                      <div className="blind-check-location" key={index}>
+                        <blockquote>{requirement.text}</blockquote>
+                        {requirement.unverified && <p className="blind-check-hint">未在招标原文或预设条款中核实</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {issue.explanation && <p className="blind-check-rule-title">问题说明：{issue.explanation}</p>}
+                {issue.hint && <p className="blind-check-hint">修改建议：{issue.hint}</p>}
+                {issue.occurrences.length > 0 && (
+                  <div className="blind-check-locations">
+                    <h4>出现位置（{issue.occurrences.length}）</h4>
+                    {issue.occurrences.slice(0, 50).map((occurrence, index) => (
+                      <div className="blind-check-location" key={`${occurrence.where}-${index}`}>
+                        <strong>{occurrence.where}</strong>
+                        <blockquote>{occurrence.text || '（无原文摘录）'}</blockquote>
+                        {occurrence.notes.map((note, noteIndex) => <p key={noteIndex}>{note}</p>)}
+                      </div>
+                    ))}
+                    {issue.more > 0 && <p className="blind-check-more">另有 {issue.more} 处同类问题未逐一列出。</p>}
+                  </div>
+                )}
+              </div>
+            )}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function ClauseList({ clauses }: { clauses: BlindCheckClause[] }) {
+  if (!clauses.length) return null;
+  const labels: Record<string, string> = { pass: '符合', fail: '不符合', unknown: '无法判断' };
+  const counts = { pass: 0, fail: 0, unknown: 0 };
+  for (const clause of clauses) if (clause.status in counts) counts[clause.status] += 1;
+  const hasOpen = clauses.some((clause) => clause.status !== 'pass');
+  return (
+    <details className="blind-check-clauses" open={hasOpen}>
+      <summary>招标条款对照（{clauses.length} 条：符合 {counts.pass} / 不符合 {counts.fail} / 无法判断 {counts.unknown}）</summary>
+      <div className="blind-check-clause-list">
+        {clauses.map((clause) => (
+          <article className={`blind-check-clause is-${clause.status}`} key={clause.id}>
+            <div className="blind-check-clause-head">
+              <em className={`blind-check-clause-status is-${clause.status}`}>{labels[clause.status] || clause.status}</em>
+              <strong>{clause.requirement}</strong>
+            </div>
+            {clause.basis && <blockquote>{clause.basis}</blockquote>}
+            {clause.explanation && <p>{clause.explanation}</p>}
+            {clause.basisUnverified && <p className="blind-check-hint">依据未在招标原文中核实</p>}
+            {clause.issues && clause.issues.length > 0 && <p className="blind-check-origin">关联问题：{clause.issues.join('、')}</p>}
+          </article>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function summarizeIssues(issues: BlindCheckIssue[]): { high: number; medium: number; low: number; total: number } {
+  const summary = { high: 0, medium: 0, low: 0, total: 0 };
+  for (const issue of issues) {
+    summary[issue.severity] += issue.count;
+    summary.total += issue.count;
+  }
+  return summary;
+}
+
 export default function BlindCheckPage() {
   const { showToast } = useToast();
   const { activeProjectId, resolved } = useProject();
   const [state, setState] = useState<BlindCheckWebState>(EMPTY_STATE);
   const [presets, setPresets] = useState<BlindCheckPreset[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'upload' | 'check' | 'fix' | 'download' | 'preset' | 'name' | null>(null);
+  const [busy, setBusy] = useState<'upload' | 'check' | 'review' | 'fix' | 'download' | 'preset' | 'name' | null>(null);
   const [presetTab, setPresetTab] = useState<BlindCheckPresetTab>('page');
   const [resultTab, setResultTab] = useState<BlindCheckResultTab>('all');
   const [step, setStep] = useState<BlindCheckStep>('upload');
@@ -510,6 +609,22 @@ export default function BlindCheckPage() {
     }
   };
 
+  const runReview = async () => {
+    setBusy('review');
+    try {
+      const next = await blindCheckApi.runReview();
+      applyState(next);
+      setStep('results');
+      void blindCheckApi.saveUiState({ step: 'results' }).catch(() => undefined);
+      if (next.review?.status === 'error') showToast(next.review.error || 'AI 复核失败', 'error');
+      else showToast('AI 复核完成', 'success');
+    } catch (error) {
+      showToast(errorMessage(error, 'AI 复核失败'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const toggleFixRule = (ruleId: string, enabled: boolean) => {
     const nextRules = enabled ? [...state.fixRules, ruleId] : state.fixRules.filter((item) => item !== ruleId);
     const unique = Array.from(new Set(nextRules));
@@ -561,13 +676,23 @@ export default function BlindCheckPage() {
   const fixResult = state.fixResult;
   const groups = result.groups || [];
   const fixGroupsRemaining = fixResult.groups || [];
+  const review = state.review;
+  const reviewValid = review?.status === 'success' && review.inputSignature === state.currentSignature && Boolean(review.review);
+  const aiReview = reviewValid ? review?.review : null;
+  const finalIssues = reviewValid ? state.issues || [] : [];
+  const activeSummary = reviewValid ? summarizeIssues(finalIssues) : result.summary;
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const group of groups) counts[group.category] = (counts[group.category] || 0) + group.count;
+    if (reviewValid) {
+      for (const issue of finalIssues) counts[issue.category] = (counts[issue.category] || 0) + issue.count;
+    } else {
+      for (const group of groups) counts[group.category] = (counts[group.category] || 0) + group.count;
+    }
     return counts;
-  }, [groups]);
+  }, [groups, finalIssues, reviewValid]);
   const filteredGroups = resultTab === 'all' ? groups : groups.filter((group) => group.category === resultTab);
+  const filteredIssues = resultTab === 'all' ? finalIssues : finalIssues.filter((issue) => issue.category === resultTab);
 
   const ruleCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -745,9 +870,15 @@ export default function BlindCheckPage() {
               <button type="button" className="blind-check-secondary" onClick={() => void runCheck()} disabled={!state.file || busy !== null}>
                 {busy === 'check' ? '检查中…' : '重新检查'}
               </button>
+              <button type="button" className="blind-check-secondary" onClick={() => void runReview()} disabled={!checkReady || busy !== null}>
+                {busy === 'review' ? 'AI 复核中…' : reviewValid ? '重新复核' : 'AI 复核'}
+              </button>
               <button type="button" className="primary-action" onClick={() => changeStep('fix')} disabled={!checkReady || busy !== null}>下一步：自动修复</button>
             </div>
           </div>
+          {busy === 'review' && (
+            <div className="blind-check-warning">AI 正在对照招标文件复核，通常需要几分钟，请勿关闭页面。</div>
+          )}
           {!state.file && <div className="blind-check-empty">请先选择要检查的投标文件。</div>}
           {state.file && result.status === 'idle' && !state.resultStale && (
             <div className="blind-check-empty">
@@ -770,7 +901,33 @@ export default function BlindCheckPage() {
                 <span>预设：{result.presetName || activePreset?.name || '-'}</span>
                 {result.stats && <span>段落 {result.stats.paragraphs} · 表格 {result.stats.tables} · 图片 {result.stats.images} · 检查项 {result.stats.rulesChecked} · 耗时 {formatDuration(result.stats.durationMs)}</span>}
               </div>
-              <SummaryCards summary={result.summary} />
+              {review?.status === 'error' && review.inputSignature === state.currentSignature && (
+                <div className="blind-check-error">
+                  <strong>AI 复核失败</strong>
+                  <pre>{review.error || 'AI 复核失败'}</pre>
+                </div>
+              )}
+              {review?.status === 'success' && !reviewValid && (
+                <div className="blind-check-warning">之前的 AI 复核结果已失效，请重新复核。</div>
+              )}
+              <SummaryCards summary={activeSummary} />
+              {reviewValid && aiReview && (
+                <>
+                  <section className="blind-check-review-summary">
+                    <div className="blind-check-review-summary-head">
+                      <strong>AI 复核结论</strong>
+                      <span>
+                        条款 {aiReview.clauses.length} 条 · 候选判定 {Object.keys(aiReview.verdicts || {}).length} 项 · AI 补充问题 {aiReview.issues.length} 项
+                      </span>
+                    </div>
+                    <p>{aiReview.summary}</p>
+                    {!aiReview.hasTender && (
+                      <div className="blind-check-warning">未找到招标文件正文，本次复核只依据格式预设与程序检查结果。</div>
+                    )}
+                  </section>
+                  <ClauseList clauses={aiReview.clauses} />
+                </>
+              )}
               {result.ruleErrors && result.ruleErrors.length > 0 && (
                 <div className="blind-check-warning">
                   <strong>部分规则执行失败</strong>
@@ -779,7 +936,9 @@ export default function BlindCheckPage() {
               )}
               <nav className="blind-check-result-tabs" aria-label="问题分类">
                 {RESULT_TABS.map((tab) => {
-                  const count = tab.id === 'all' ? groups.reduce((sum, group) => sum + group.count, 0) : categoryCounts[tab.id] || 0;
+                  const count = tab.id === 'all'
+                    ? (reviewValid ? finalIssues.reduce((sum, issue) => sum + issue.count, 0) : groups.reduce((sum, group) => sum + group.count, 0))
+                    : categoryCounts[tab.id] || 0;
                   if (tab.id !== 'all' && count === 0) return null;
                   return (
                     <button type="button" key={tab.id} className={resultTab === tab.id ? 'is-active' : ''} onClick={() => changeResultTab(tab.id)}>
@@ -788,7 +947,11 @@ export default function BlindCheckPage() {
                   );
                 })}
               </nav>
-              <FindingGroupList groups={filteredGroups} emptyText={result.summary?.total ? '该分类没有问题。' : '未发现问题。'} />
+              {reviewValid && aiReview ? (
+                <IssueList issues={filteredIssues} emptyText={activeSummary?.total ? '该分类没有问题。' : '未发现问题。'} />
+              ) : (
+                <FindingGroupList groups={filteredGroups} emptyText={result.summary?.total ? '该分类没有问题。' : '未发现问题。'} />
+              )}
             </>
           )}
         </section>

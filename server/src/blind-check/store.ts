@@ -12,6 +12,7 @@ import {
   normalizeFixRules,
   normalizeProfile,
 } from './presets';
+import { buildIssueList, reviewForResult } from './review';
 import type {
   BlindCheckCategory,
   BlindCheckFile,
@@ -265,6 +266,9 @@ async function stateToWorkspace(projectId: number, state: PersistedState): Promi
     fixedDocumentAvailable = await fs.access(createWorkspacePaths(projectId).resolve(fixResult.outputPath)).then(() => true, () => false);
   }
   const review = state.review || { status: 'idle' };
+  const issues = result.status === 'success' && review.status !== 'running'
+    ? buildIssueList(result.groups || [], reviewForResult(result, review))
+    : [];
   return {
     step: state.step,
     presetId: preset.id,
@@ -276,7 +280,7 @@ async function stateToWorkspace(projectId: number, state: PersistedState): Promi
     file: state.file,
     result,
     review,
-    issues: [],
+    issues,
     checkTask: undefined,
     fixRules: state.fixRules,
     fixResult,
@@ -452,6 +456,12 @@ export async function saveResult(projectId: number, result: BlindCheckResultStat
   state.result = result;
   await writeState(projectId, state);
   return loadState(projectId);
+}
+
+export async function saveReview(projectId: number, review: BlindCheckReviewState): Promise<void> {
+  const state = await readState(projectId);
+  state.review = review;
+  await writeState(projectId, state);
 }
 
 export async function saveFixResult(projectId: number, fixResult: BlindCheckFixResultState): Promise<BlindCheckWebState> {

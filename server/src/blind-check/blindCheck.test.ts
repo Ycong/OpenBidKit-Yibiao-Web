@@ -43,11 +43,12 @@ const fakeInspectReport = {
   ],
 };
 
-function fakeService(written: Buffer): Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix'> {
+function fakeService(written: Buffer): Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump'> {
   return {
     isAvailable: () => true,
     executablePath: '/fake/openxmlhelper',
     blindCheckInspect: async () => ({ report: fakeInspectReport, result: { ok: true } as never }),
+    blindCheckDump: async () => ({ report: { text: '[p1] 测试正文', images: [] }, result: { ok: true } as never }),
     blindCheckFix: async (_workspaceDir, request) => {
       const output = String((request as { output?: string }).output || '');
       await fs.writeFile(path.join(dataDir, '1', 'workspace', output), written);
@@ -70,7 +71,7 @@ function fakeService(written: Buffer): Pick<OpenXmlHelperService, 'isAvailable' 
         result: { ok: true } as never,
       };
     },
-  } as Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix'>;
+  } as Pick<OpenXmlHelperService, 'isAvailable' | 'executablePath' | 'blindCheckInspect' | 'blindCheckFix' | 'blindCheckDump'>;
 }
 
 test('presets: 内置预设与默认修复项', () => {

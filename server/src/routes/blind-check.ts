@@ -1,6 +1,9 @@
 // 暗标合规检查命名空间路由（受保护，按项目隔离，叠加 bid-check 模块门禁）。
-// 程序检查与自动修复走 OpenXmlHelper 的 blind-check-inspect / blind-check-fix；AI 复核与 AI 预设提取后续增量接入。
+// 程序检查与自动修复走 OpenXmlHelper 的 blind-check-inspect / blind-check-fix；
+// AI 复核走 Agent（blind-check-dump 导出正文），AI 预设提取与 AI 修复后续增量接入。
 import type { FastifyInstance, FastifyPluginOptions, FastifyReply, FastifyRequest } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+import type { AgentService } from '../agent/types';
 import { getProjectId } from '../auth/middleware';
 import { collectRawUploads } from '../document/multipart';
 import {
@@ -15,7 +18,7 @@ import {
   selectPreset,
   updatePreset,
 } from '../blind-check/store';
-import { readFixedDocument, runBlindCheckFix, runBlindCheckInspection } from '../blind-check/service';
+import { readFixedDocument, runBlindCheckAiReview, runBlindCheckFix, runBlindCheckInspection } from '../blind-check/service';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -26,6 +29,8 @@ function bad(reply: FastifyReply, error: unknown, fallback: string, code = 400):
 }
 
 export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
+  const prisma = (app as unknown as { prisma?: PrismaClient }).prisma;
+  const agentService = (app as unknown as { agentService?: AgentService }).agentService;
   const bodyOf = (req: FastifyRequest): Record<string, unknown> => {
     const body = (req as FastifyRequest & { body: unknown }).body;
     return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
@@ -103,6 +108,19 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
       return await runBlindCheckInspection(getProjectId(req));
     } catch (error) {
       return bad(reply, error, '暗标合规检查失败');
+    }
+  });
+
+  app.post('/blind-check/run-review', async (req, reply) => {
+    const projectId = getProjectId(req);
+    try {
+      const project = prisma ? await prisma.project.findUnique({ where: { id: projectId }, select: { name: true } }) : null;
+      return await runBlindCheckAiReview(projectId, {
+        projectName: project?.name,
+        deps: { agentService },
+      });
+    } catch (error) {
+      return bad(reply, error, '暗标 AI 复核失败');
     }
   });
 
