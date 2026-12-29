@@ -1821,3 +1821,42 @@ html[data-theme='soc-dark'] :where(
     transform: none !important;
   }
 }
+
+/* 已有方案扩写 STEP 06 */
+html[data-theme='soc-dark'] :where(
+  .expansion-task-card,
+  .expansion-outline-setup,
+  .expansion-upload-card,
+  .expansion-markdown-viewer,
+  .expansion-task-logs pre
+) {
+  color: var(--yb-text) !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html[data-theme='soc-dark'] :where(.expansion-side-tab, .expansion-task-metrics span) {
+  color: var(--yb-text-soft) !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+}
+
+html[data-theme='soc-dark'] .expansion-side-tab.is-active {
+  color: var(--yb-primary) !important;
+  background: rgba(53, 216, 131, 0.12) !important;
+  border-color: rgba(53, 216, 131, 0.26) !important;
+}
+
+html[data-theme='soc-dark'] .expansion-outline-mode:has(input:checked) {
+  background: rgba(53, 216, 131, 0.08) !important;
+  border-color: rgba(53, 216, 131, 0.3) !important;
+}
+
+html[data-theme='soc-dark'] .expansion-hint {
+  color: #f0c36b !important;
+  background: rgba(240, 160, 32, 0.1) !important;
+  border-color: rgba(240, 160, 32, 0.24) !important;
+}
+
+html[data-theme='soc-dark'] .expansion-task-error {
+  color: #ff8b91 !important;
+}

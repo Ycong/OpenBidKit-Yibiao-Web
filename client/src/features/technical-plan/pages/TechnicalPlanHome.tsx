@@ -5,6 +5,7 @@ import BidAnalysisPage from './BidAnalysisPage';
 import OutlineEditPage from './OutlineEditPage';
 import GlobalFactsPage from './GlobalFactsPage';
 import ContentEditPage from './ContentEditPage';
+import ExistingPlanExpandPage from './ExistingPlanExpandPage';
 import AgentQuestionDialog from '../components/AgentQuestionDialog';
 import { TemplatePreview } from '../../export-format/pages/ExportFormatPage';
 import { useTechnicalPlanWorkflow } from '../hooks/useTechnicalPlanWorkflow';
@@ -1000,7 +1001,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
     ? '原方案、目录、全局事实、正文和生成进度'
     : '目录、全局事实、正文和生成进度';
 
-  const navigationActions = state.step === 'content-edit'
+  const navigationActions = state.step === 'content-edit' || state.step === 'expand'
     ? [
       {
         id: 'previous-step',
@@ -1166,15 +1167,22 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
         />
       )}
       {state.step === 'expand' && (
-        <section className="empty-panel compact-placeholder">
-          <div className="feature-under-development-overlay" role="status" aria-live="polite">
-            <strong>正在开发中，敬请期待</strong>
-            <span>此功能尚未完成，请先不要使用。</span>
-          </div>
-          <span className="section-kicker">STEP 06</span>
-          <h3>扩写改写</h3>
-          <p>后续接入旧方案导入、章节扩写和人工校准。</p>
-        </section>
+        <ExistingPlanExpandPage
+          workflowKind={workflowKind}
+          state={state}
+          bidAnalysisReady={bidAnalysisReady}
+          globalFactsReady={globalFactsReady}
+          exporting={isExporting}
+          onOriginalPlanImported={(nextState, markdown) => {
+            setState((prev) => ({ ...prev, ...nextState }));
+            setOriginalPlanMarkdown(markdown);
+          }}
+          onStateMerged={(partial) => setState((prev) => ({ ...prev, ...partial }))}
+          onContentSaved={saveChapterContent}
+          onGoToStep={(step) => { void switchStep(step); }}
+          onExport={() => { void openExportTemplateDialog(); }}
+          onSwitchWorkflow={() => onSectionChange?.('existing-plan-expansion')}
+        />
       )}
 
       <Dialog.Root open={sortLeaveDialogOpen} onOpenChange={(open) => !open && continueSorting()}>

@@ -135,6 +135,7 @@ import {
 } from '../utils/contentGenerationHelpers';
 import { applySubjectReplacement, normalizeSubjectReplacements } from '../utils/subjectReplacement';
 import { applyMirrorToneRewrite, normalizeMirrorTextForCarry } from '../utils/mirrorProcurement';
+import { calculateOriginalPlanRestoration } from '../../technical-plan/originalPlanRestoration';
 
 // ---- 本地常量（helpers 中为 module-private，entry 自带同值副本） ----
 
@@ -563,6 +564,23 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
         : `原方案覆盖审计已启用，本次将使用${originalPlanCoverageRepairMode === 'agent' ? ' Agent' : '普通模式'}检查并补回原文保留情况。`
       : '原方案覆盖审计未启用。'];
   }
+
+  // 原方案还原统计：按已落库的还原计划实时计算，任务续跑/页面刷新后仍保持一致。
+  function refreshOriginalPlanRestorationStats(): void {
+    if (!isExpansionWorkflow || !originalPlanMarkdown || !originalPlanSegments.length) return;
+    try {
+      contentStats.original_restoration = calculateOriginalPlanRestoration({
+        originalMarkdown: originalPlanMarkdown,
+        sourceHash: String(storedPlan.originalPlanFile?.contentHash || ''),
+        segments: originalPlanSegments,
+        plans: storedContentPlans,
+        nodeIds: leaves.map(({ item }: any) => item.id).filter(Boolean),
+      });
+    } catch {
+      // 统计失败不影响正文生成主流程。
+    }
+  }
+  refreshOriginalPlanRestorationStats();
 
   const developerLogger: any = createContentDeveloperLogger(aiService, {
     name: targetItemId ? `content-generation-${targetItemId}` : 'content-generation',
@@ -1455,6 +1473,11 @@ export const runContentGenerationTask: TaskRunner = async (ctx) => {
 
     const unassignedCount = originalPlanSegments.filter((segment: any) => !assignedSourceIds.has(segment.id)).length;
     logs = [...logs, `原方案还原完成：已还原 ${restoredCount} 个小节，未分配原文段 ${unassignedCount} 个。`];
+    refreshOriginalPlanRestorationStats();
+    const restoration = contentStats.original_restoration as { rate?: number | null } | undefined;
+    if (restoration && typeof restoration.rate === 'number') {
+      logs = [...logs, `原方案还原率：${restoration.rate.toFixed(1)}%。`];
+    }
     contentStats.phase = 'generating';
     technicalPlan = await workspaceStore.updateTechnicalPlan({ contentGenerationRuntime: syncRuntime({ phase: 'generating' }) });
     await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);

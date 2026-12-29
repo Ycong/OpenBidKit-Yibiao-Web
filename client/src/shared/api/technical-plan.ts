@@ -15,6 +15,22 @@ export interface ImportResult {
   markdown: string;
 }
 
+export interface OriginalPlanRestorationStats {
+  source_hash: string;
+  total_words: number;
+  restored_words: number;
+  rate: number | null;
+  total_images: number;
+  restored_images: number;
+  total_segments: number;
+  restored_segments: number;
+}
+
+export interface OriginalPlanRestorationResult extends OriginalPlanRestorationStats {
+  ok: boolean;
+  available: boolean;
+}
+
 export const technicalPlanApi = {
   loadState(): Promise<TechnicalPlanState> {
     return http.get<TechnicalPlanState>('/technical-plan/state').then((r) => r.data);
@@ -62,6 +78,9 @@ export const technicalPlanApi = {
   },
   readOriginalPlanMarkdown(): Promise<string> {
     return http.get<string>('/technical-plan/original-plan-markdown').then((r) => r.data ?? '');
+  },
+  getOriginalPlanRestoration(): Promise<OriginalPlanRestorationResult> {
+    return http.get<OriginalPlanRestorationResult>('/technical-plan/original-plan-restoration').then((r) => r.data);
   },
   checkBidSections(): Promise<{ hasMultiple: boolean; totalDeclared: number | null }> {
     return http.get<{ hasMultiple: boolean; totalDeclared: number | null }>('/technical-plan/bid-sections').then((r) => r.data);
