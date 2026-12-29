@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  buildTemplateFieldSelections,
   collectTemplateOutlineLeaves,
+  deriveTemplateFieldName,
   locateChaptersInBlocks,
   type BidTemplateOutlineLeaf,
 } from './bidTemplate';
@@ -118,4 +120,52 @@ test('collectTemplateOutlineLeaves: 过滤目录生成与非抽取类叶子，�
   ];
   const leaves = collectTemplateOutlineLeaves(outline);
   assert.deepEqual(leaves.map((leaf) => leaf.id), ['1.1', '1.4']);
+});
+
+test('deriveTemplateFieldName: 优先 suggested_name，其次上下文原句，最后兜底编号', () => {
+  assert.equal(deriveTemplateFieldName({ suggested_name: ' 投标人名称：' }, 0), '投标人名称');
+  assert.equal(deriveTemplateFieldName({ context: '法定代表人：【▢】签字' }, 1), '法定代表人');
+  assert.equal(deriveTemplateFieldName({ context: '【▢】' }, 2), '字段3');
+});
+
+test('buildTemplateFieldSelections: 字段候选归类为字段，位置/格式候选忽略，重名去重', () => {
+  const chapters = [
+    { id: '2', title: '资格证明文件', auto_fill: true, start_block: 0, end_block: 5 },
+    { id: '1', title: '投标函', auto_fill: false, start_block: 5, end_block: 8 },
+  ];
+  const result = buildTemplateFieldSelections([
+    { candidate_id: 'c1', kind: 'text-placeholder', suggested_name: '投标人名称', chapter_id: '2' },
+    { candidate_id: 'c2', kind: 'checkbox-group', suggested_name: '投标人名称', chapter_id: '2', options: ['独立法人', '联合体'] },
+    { candidate_id: 'c3', kind: 'after-label', context: '法定代表人：【▢】', chapter_id: '1' },
+    { candidate_id: 'c4', kind: 'table-slot', chapter_id: '1' },
+    { candidate_id: 'c5', kind: 'format-text', chapter_id: '1' },
+    { candidate_id: 'c1', kind: 'text-placeholder', suggested_name: '重复候选', chapter_id: '2' },
+  ], chapters);
+  assert.deepEqual(result.fields.map((field) => field.candidate_id), ['c1', 'c2', 'c3']);
+  assert.deepEqual(result.fields.map((field) => field.name), ['投标人名称', '投标人名称（2）', '法定代表人']);
+  assert.equal(result.fields[0].subject, '资格证明文件');
+  assert.equal(result.fields[0].fill_by, 'ai');
+  assert.equal(result.fields[2].subject, '投标函');
+  assert.equal(result.fields[2].fill_by, 'manual');
+  assert.deepEqual(result.ignored_candidate_ids, ['c4', 'c5']);
+});
+
+test('buildTemplateFieldSelections: 未知章节的候选按自动填写章节处理', () => {
+  const result = buildTemplateFieldSelections([
+    { candidate_id: 'c9', kind: 'existing-content-control', suggested_name: '项目名称' },
+  ]);
+  assert.equal(result.fields.length, 1);
+  assert.equal(result.fields[0].subject, '投标文件');
+  assert.equal(result.fields[0].fill_by, 'ai');
+  assert.equal(result.ignored_candidate_ids.length, 0);
+});
+
+test('buildTemplateFieldSelections: 同段已有空位候选时忽略重复的 after-label', () => {
+  const result = buildTemplateFieldSelections([
+    { candidate_id: 'b1', kind: 'underlined-space', location: 'body/2:p', suggested_name: '投标人名称', chapter_id: '1' },
+    { candidate_id: 'a1', kind: 'after-label', location: 'body/2:p', suggested_name: '投标人名称', chapter_id: '1' },
+    { candidate_id: 'a2', kind: 'after-label', location: 'body/9:p', suggested_name: '联系电话', chapter_id: '1' },
+  ], [{ id: '1', title: '投标函', auto_fill: true, start_block: 0, end_block: 5 }]);
+  assert.deepEqual(result.fields.map((field) => field.candidate_id), ['b1', 'a2']);
+  assert.deepEqual(result.ignored_candidate_ids, ['a1']);
 });

@@ -26,7 +26,10 @@ import {
 export const BID_TEMPLATE_DIR_NAME = 'bid-template';
 export const BID_TEMPLATE_SOURCE_NAME = 'template-source.docx';
 export const BID_TEMPLATE_CHAPTERS_NAME = 'template-source.chapters.json';
+export const BID_TEMPLATE_FINAL_NAME = 'template-final.docx';
+export const BID_TEMPLATE_CANDIDATES_NAME = 'candidates.json';
 export const BID_TEMPLATE_FIELDS_NAME = 'fields.json';
+export const BID_TEMPLATE_VALUES_NAME = 'field-values.json';
 export const BID_TEMPLATE_FILLED_NAME = 'template-filled.docx';
 export const BID_TEMPLATE_META_NAME = 'meta.json';
 
@@ -64,6 +67,8 @@ export interface BidTemplateChapterMeta {
   rule_page?: boolean;
   /** 章节在招标原件中的原始纸张方向；C# 缺省时沿用模板底稿末尾分节方向。 */
   orientation?: 'portrait' | 'landscape';
+  /** 章节标题段：true 表示标题段带标题书签，false 表示本章没有标题段、导出时按目录标题插入一段。 */
+  heading?: boolean;
   start_block: number;
   end_block: number;
 }
@@ -74,6 +79,68 @@ export interface BidTemplateMeta {
   sourceDocxPaths: string[];
   chapters: BidTemplateChapterMeta[];
   warnings: string[];
+  /** 最终可填字段数（apply-template-fields 产出的字段定义数）。 */
+  fieldCount?: number;
+  /** 扫描到的候选字段数。 */
+  candidateCount?: number;
+}
+
+/** scan-template-fields 产出的候选字段（只保留 Web 端用到的字段）。 */
+export interface BidTemplateCandidate {
+  candidate_id?: string;
+  kind?: string;
+  text?: string;
+  context?: string;
+  suggested_name?: string;
+  context_id?: string;
+  chapter_id?: string;
+  /** 候选所在段落路径（如 body/2:p），用于识别同段重复候选。 */
+  location?: string;
+  table_id?: string;
+  row_number?: number;
+  column_number?: number;
+  options?: string[];
+}
+
+/** apply-template-fields 产出的最终字段定义（fields.json）。 */
+export interface BidTemplateFieldDefinition {
+  id: string;
+  name: string;
+  subject?: string;
+  section?: string;
+  fill_by?: string;
+  signature?: boolean;
+  instruction?: string;
+  kind?: string;
+  options?: string[];
+  table_id?: string;
+  row?: number;
+  entry?: boolean;
+  context?: string;
+}
+
+export interface BidTemplateFieldDefinitions {
+  version?: number;
+  chapters?: BidTemplateChapterMeta[];
+  fields?: BidTemplateFieldDefinition[];
+}
+
+/** 回填一个字段的值（与 C# TemplateFieldFillValue 对应）：文字 / 勾选项 / 择一 / 附件图片 / 留空 五选一。 */
+export interface BidTemplateFieldFillValue {
+  id: string;
+  value?: string;
+  selected?: string[];
+  option?: string;
+  image?: string;
+  blank?: boolean;
+}
+
+export interface TemplateFieldSelection {
+  candidate_id: string;
+  name: string;
+  subject: string;
+  fill_by: 'ai' | 'manual' | 'rule';
+  instruction?: string;
 }
 
 const TITLE_PREFIX_PATTERNS: RegExp[] = [
@@ -246,6 +313,101 @@ export function collectTemplateOutlineLeaves(outline: unknown): BidTemplateOutli
     .filter((leaf) => leaf.id && leaf.title);
 }
 
+/** 扫描候选里可作为最终字段的类型（与 C# TemplateFieldKinds 对应）。 */
+const FIELD_CANDIDATE_KINDS = new Set<string>([
+  'existing-content-control',
+  'text-placeholder',
+  'underlined-space',
+  'hint-placeholder',
+  'blank-gap',
+  'after-label',
+  'empty-table-cell',
+  'checkbox-group',
+  'attachment-slot',
+  'attachment-note',
+]);
+
+/** 仅由桌面 Agent 生成的位置/格式类候选：Web 简化版直接忽略，保持原文不变。 */
+const NON_FIELD_CANDIDATE_KINDS = new Set<string>(['table-slot', 'format-text', 'heading-number']);
+
+function cleanFieldName(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[【】[\]▣▢□■＿_]+/g, '')
+    .replace(/^[\s：:、，,。.;；\-—]+|[\s：:、，,。.;；\-—]+$/g, '')
+    .trim();
+}
+
+/** 从候选的 suggested_name 或上下文原句推导字段名称。 */
+export function deriveTemplateFieldName(candidate: BidTemplateCandidate, index: number): string {
+  const suggested = cleanFieldName(candidate.suggested_name);
+  if (suggested) return suggested.slice(0, 40);
+  const context = String(candidate.context || '');
+  const markerIndex = context.search(/【/);
+  const prefix = markerIndex > 0 ? cleanFieldName(context.slice(0, markerIndex)) : '';
+  if (prefix) return prefix.slice(0, 24);
+  const cleaned = cleanFieldName(context.replace(/【[^】]*】/g, ''));
+  if (cleaned) return cleaned.slice(0, 24);
+  return `字段${index + 1}`;
+}
+
+/**
+ * 把扫描候选确定性地分类为 apply-template-fields 的 fields / ignored_candidate_ids。
+ * 桌面版由 Agent 语义分类；Web 简化版按候选类型直接归类：字段类候选生成同名去重的字段，
+ * 位置/格式类候选忽略。每个候选必须且只能归入一类，否则 apply-template-fields 会拒绝。
+ */
+export function buildTemplateFieldSelections(
+  candidates: BidTemplateCandidate[],
+  chapters: BidTemplateChapterMeta[] = [],
+): { fields: TemplateFieldSelection[]; ignored_candidate_ids: string[]; warnings: string[] } {
+  const chapterById = new Map(chapters.map((chapter) => [String(chapter.id || ''), chapter]));
+  const usedNames = new Map<string, number>();
+  const fields: TemplateFieldSelection[] = [];
+  const ignored: string[] = [];
+  const warnings: string[] = [];
+  const seen = new Set<string>();
+  // 同一段落里已有具体空位候选（下划线/占位符/空单元格等）时，段落末尾的 after-label 是重复候选，直接忽略。
+  const blankNamesByLocation = new Map<string, Set<string>>();
+  for (const candidate of candidates) {
+    const kind = String(candidate?.kind || '').trim();
+    if (kind === 'after-label' || NON_FIELD_CANDIDATE_KINDS.has(kind)) continue;
+    const location = String(candidate?.location || '').trim();
+    if (!location) continue;
+    const name = cleanFieldName(candidate?.suggested_name);
+    if (!name) continue;
+    if (!blankNamesByLocation.has(location)) blankNamesByLocation.set(location, new Set());
+    blankNamesByLocation.get(location)!.add(name);
+  }
+  candidates.forEach((candidate, index) => {
+    const id = String(candidate?.candidate_id || '').trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const kind = String(candidate.kind || '').trim();
+    if (NON_FIELD_CANDIDATE_KINDS.has(kind) || (kind && !FIELD_CANDIDATE_KINDS.has(kind))) {
+      ignored.push(id);
+      return;
+    }
+    if (kind === 'after-label') {
+      const location = String(candidate.location || '').trim();
+      const sameName = blankNamesByLocation.get(location)?.has(cleanFieldName(candidate.suggested_name));
+      if (sameName) {
+        ignored.push(id);
+        return;
+      }
+    }
+    const baseName = deriveTemplateFieldName(candidate, index);
+    const count = usedNames.get(baseName) || 0;
+    usedNames.set(baseName, count + 1);
+    const name = count === 0 ? baseName : `${baseName}（${count + 1}）`;
+    const chapter = candidate.chapter_id ? chapterById.get(String(candidate.chapter_id)) : undefined;
+    const subject = cleanFieldName(chapter?.title) || '投标文件';
+    // 自动填写章节的字段标为 ai（不附加签章标记）；非自动填写章节标为 manual。
+    const fillBy: TemplateFieldSelection['fill_by'] = chapter && chapter.auto_fill === false ? 'manual' : 'ai';
+    fields.push({ candidate_id: id, name, subject, fill_by: fillBy });
+  });
+  if (!fields.length && candidates.length) warnings.push('模板候选字段均无法生成可填字段');
+  return { fields, ignored_candidate_ids: ignored, warnings };
+}
+
 function readJsonFile<T>(filePath: string, fallback: T): T {
   try {
     return JSON.parse(fsSync.readFileSync(filePath, 'utf8')) as T;
@@ -281,7 +443,10 @@ export interface BidTemplateServiceDeps {
 export interface ExtractBidTemplateResult {
   ok: true;
   meta: BidTemplateMeta;
+  /** 最终可填字段数（apply-template-fields 产出）。 */
   fieldCount: number;
+  /** 扫描候选字段数。 */
+  candidateCount: number;
   candidates: unknown[];
 }
 
@@ -297,7 +462,10 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       dir,
       sourceAbs: path.join(dir, BID_TEMPLATE_SOURCE_NAME),
       chaptersAbs: path.join(dir, BID_TEMPLATE_CHAPTERS_NAME),
+      finalAbs: path.join(dir, BID_TEMPLATE_FINAL_NAME),
+      candidatesAbs: path.join(dir, BID_TEMPLATE_CANDIDATES_NAME),
       fieldsAbs: path.join(dir, BID_TEMPLATE_FIELDS_NAME),
+      valuesAbs: path.join(dir, BID_TEMPLATE_VALUES_NAME),
       filledAbs: path.join(dir, BID_TEMPLATE_FILLED_NAME),
       metaAbs: path.join(dir, BID_TEMPLATE_META_NAME),
     };
@@ -352,17 +520,45 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         end_block: chapter.endBlock,
       }));
 
-    // 扫描候选字段；扫描失败不阻断模板抽取（仍可整本导出原样商务章节）。
-    let candidates: unknown[] = [];
+    // 章节调整后旧的候选、字段定义、填写值与回填结果全部作废。
+    await Promise.all([
+      fs.rm(files.candidatesAbs, { force: true }),
+      fs.rm(files.fieldsAbs, { force: true }),
+      fs.rm(files.valuesAbs, { force: true }),
+      fs.rm(files.finalAbs, { force: true }),
+      fs.rm(files.filledAbs, { force: true }),
+    ]).catch(() => undefined);
+
+    // 扫描候选字段 → 生成字段分类 → apply-template-fields 生成带内容控件的最终模板与字段清单。
+    // 扫描/生成失败不阻断模板抽取（仍可整本导出原样商务章节）。
+    let candidates: BidTemplateCandidate[] = [];
+    let fieldCount = 0;
     const warnings = [...located.warnings];
     try {
       const scanned = await service.scanTemplateFields(workspaceDir, outputRel);
-      candidates = Array.isArray((scanned.payload as { candidates?: unknown[] }).candidates)
-        ? (scanned.payload as { candidates: unknown[] }).candidates
-        : [];
-      await fs.writeFile(files.fieldsAbs, JSON.stringify({ ...scanned.payload, scannedAt: new Date().toISOString() }, null, 2), 'utf8');
+      const rawCandidates = (scanned.payload as { candidates?: unknown }).candidates;
+      candidates = Array.isArray(rawCandidates) ? (rawCandidates as BidTemplateCandidate[]) : [];
+      await fs.writeFile(files.candidatesAbs, JSON.stringify({ ...scanned.payload, scannedAt: new Date().toISOString() }, null, 2), 'utf8');
     } catch (error) {
       warnings.push(`模板字段扫描失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+
+    if (candidates.length) {
+      try {
+        const selections = buildTemplateFieldSelections(candidates, chapters);
+        warnings.push(...selections.warnings);
+        await service.applyTemplateFields(workspaceDir, {
+          input: outputRel,
+          output: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
+          fields_output: bidTemplateRelativePath(BID_TEMPLATE_FIELDS_NAME),
+          fields: selections.fields,
+          ignored_candidate_ids: selections.ignored_candidate_ids,
+        });
+        const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
+        fieldCount = Array.isArray(definitions?.fields) ? definitions!.fields!.length : selections.fields.length;
+      } catch (error) {
+        warnings.push(`模板字段生成失败：${error instanceof Error ? error.message : String(error)}`);
+      }
     }
 
     const meta: BidTemplateMeta = {
@@ -371,21 +567,29 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       sourceDocxPaths: docxPaths,
       chapters,
       warnings,
+      fieldCount,
+      candidateCount: candidates.length,
     };
     await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8');
-    // 章节调整后旧填写结果作废。
-    await fs.rm(files.filledAbs, { force: true }).catch(() => undefined);
-    return { ok: true, meta, fieldCount: candidates.length, candidates };
+    return { ok: true, meta, fieldCount, candidateCount: candidates.length, candidates };
   }
 
   async function readBidTemplateState(projectId: number): Promise<{
     meta: BidTemplateMeta | null;
-    fields: Record<string, unknown> | null;
+    fields: BidTemplateFieldDefinitions | null;
+    candidates: BidTemplateCandidate[];
+    values: Record<string, unknown> | null;
     hasFilled: boolean;
   }> {
     const files = pathsFor(projectId);
     const meta = readJsonFile<BidTemplateMeta | null>(files.metaAbs, null);
-    const fields = readJsonFile<Record<string, unknown> | null>(files.fieldsAbs, null);
+    const rawFields = readJsonFile<Record<string, unknown> | null>(files.fieldsAbs, null);
+    // 兼容旧数据：早期 fields.json 直接存的是 scan 候选（含 candidates 数组）；新格式为字段定义（含 fields 数组）。
+    const fields: BidTemplateFieldDefinitions | null = rawFields && Array.isArray(rawFields.fields)
+      ? (rawFields as unknown as BidTemplateFieldDefinitions)
+      : null;
+    const candidates = readJsonFile<BidTemplateCandidate[]>(files.candidatesAbs, []);
+    const values = readJsonFile<Record<string, unknown> | null>(files.valuesAbs, null);
     let hasFilled = false;
     try {
       await fs.access(files.filledAbs);
@@ -393,30 +597,56 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch {
       hasFilled = false;
     }
-    return { meta, fields, hasFilled };
+    return { meta, fields, candidates, values, hasFilled };
   }
 
   /** 保存字段值并回填生成 template-filled.docx（values 需为 C# fill-template-fields 的字段值形状）。 */
   async function saveBidTemplateFields(projectId: number, values: unknown[]): Promise<{ ok: true; filled: boolean; fieldCount: number }> {
     assertHelperAvailable(service);
     const files = pathsFor(projectId);
-    try {
-      await fs.access(files.sourceAbs);
-    } catch {
-      throw new Error('尚未生成商务模板，请先执行商务模板抽取。');
+    const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
+    const fields = Array.isArray(definitions?.fields) ? definitions!.fields! : [];
+    if (!fields.length) {
+      throw new Error('尚未生成商务模板字段，请先重新抽取商务模板。');
     }
-    const normalized = (Array.isArray(values) ? values : []).filter((item) => item && typeof item === 'object') as Array<Record<string, unknown>>;
-    await service.fillTemplateFields(files.workspaceDir, {
-      input: bidTemplateRelativePath(BID_TEMPLATE_SOURCE_NAME),
-      output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
-      values: normalized,
+    try {
+      await fs.access(files.finalAbs);
+    } catch {
+      throw new Error('商务模板最终底稿不存在，请重新抽取商务模板。');
+    }
+    const knownIds = new Set(fields.map((field) => String(field.id || '')));
+    const normalized = (Array.isArray(values) ? values : [])
+      .filter((item) => item && typeof item === 'object') as Array<Record<string, unknown>>;
+    const unknownIds = normalized
+      .map((item) => String(item.id || '').trim())
+      .filter((id) => !id || !knownIds.has(id));
+    if (unknownIds.length) {
+      throw new Error(`模板字段不存在：${unknownIds.map((id) => id || '（空）').join('、')}`);
+    }
+    const payload = normalized.map((item) => {
+      const value: BidTemplateFieldFillValue = { id: String(item.id || '').trim() };
+      if (Array.isArray(item.selected)) value.selected = item.selected.map((entry) => String(entry ?? '').trim()).filter(Boolean);
+      else if (item.option !== undefined && item.option !== null) value.option = String(item.option).trim();
+      else if (item.image !== undefined && item.image !== null) value.image = String(item.image).trim();
+      else if (item.blank === true) value.blank = true;
+      else value.value = String(item.value ?? '').trim();
+      return value;
     });
-    return { ok: true, filled: true, fieldCount: normalized.length };
+    await service.fillTemplateFields(files.workspaceDir, {
+      input: bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME),
+      output: bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME),
+      values: payload,
+    });
+    const valueMap: Record<string, unknown> = {};
+    for (const item of normalized) valueMap[String(item.id || '').trim()] = item;
+    await fs.writeFile(files.valuesAbs, JSON.stringify(valueMap, null, 2), 'utf8');
+    return { ok: true, filled: true, fieldCount: payload.length };
   }
 
   /**
-   * 导出时解析商务模板：优先使用已填写的 template-filled.docx，其次原始 template-source.docx；
-   * 章节范围取 meta.chapters（按当前大纲活跃章节过滤）。
+   * 导出时解析商务模板：优先使用已填写的 template-filled.docx，其次带字段控件的 template-final.docx，
+   * 最后原始 template-source.docx；章节范围优先取字段清单里的最终章节（apply 后块号会变化），
+   * 按当前大纲活跃章节过滤。
    */
   async function resolveBidTemplateForExport(projectId: number, activeChapterIds?: Set<string>): Promise<{
     input: string;
@@ -425,21 +655,40 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     const files = pathsFor(projectId);
     const meta = readJsonFile<BidTemplateMeta | null>(files.metaAbs, null);
     if (!meta || !Array.isArray(meta.chapters) || !meta.chapters.length) return null;
+    const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
+    const definitionChapters = Array.isArray(definitions?.chapters) ? definitions!.chapters! : [];
     let input = '';
+    let chaptersSource = meta.chapters;
     try {
       await fs.access(files.filledAbs);
       input = bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME);
+      if (definitionChapters.length) chaptersSource = definitionChapters;
     } catch {
       try {
-        await fs.access(files.sourceAbs);
-        input = bidTemplateRelativePath(BID_TEMPLATE_SOURCE_NAME);
+        await fs.access(files.finalAbs);
+        input = bidTemplateRelativePath(BID_TEMPLATE_FINAL_NAME);
+        if (definitionChapters.length) chaptersSource = definitionChapters;
       } catch {
-        return null;
+        try {
+          await fs.access(files.sourceAbs);
+          input = bidTemplateRelativePath(BID_TEMPLATE_SOURCE_NAME);
+        } catch {
+          return null;
+        }
       }
     }
-    const chapters = activeChapterIds
-      ? meta.chapters.filter((chapter) => !chapter.id || activeChapterIds.has(chapter.id))
-      : meta.chapters;
+    const chapters = chaptersSource
+      .map((chapter) => ({
+        id: String(chapter.id || ''),
+        title: String(chapter.title || ''),
+        auto_fill: chapter.auto_fill !== false,
+        ...(chapter.rule_page ? { rule_page: true } : {}),
+        ...(chapter.orientation === 'landscape' || chapter.orientation === 'portrait' ? { orientation: chapter.orientation } : {}),
+        ...(typeof chapter.heading === 'boolean' ? { heading: chapter.heading } : {}),
+        start_block: Number(chapter.start_block || 0),
+        end_block: Number(chapter.end_block || 0),
+      }))
+      .filter((chapter) => !activeChapterIds || !chapter.id || activeChapterIds.has(chapter.id));
     if (!chapters.length) return null;
     return { input, chapters };
   }

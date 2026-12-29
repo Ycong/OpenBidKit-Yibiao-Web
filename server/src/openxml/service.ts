@@ -120,6 +120,8 @@ export interface OpenXmlHelperService {
   scanTemplateFields(workspaceDir: string, input: string, options?: { signal?: AbortSignal }): Promise<{ payload: Record<string, unknown>; templateText: string }>;
   /** 以空白底稿为基准写入字段值（fill-template-fields），输出到 output 相对路径。 */
   fillTemplateFields(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<RunJobResult>;
+  /** 按候选分类把模板源文件转成带字段内容控件的最终模板（apply-template-fields），并写出字段清单。 */
+  applyTemplateFields(workspaceDir: string, request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<RunJobResult>;
   createRestrictedHtmlDocx(
     workspaceDir: string,
     html: string,
@@ -347,6 +349,28 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
     }
   }
 
+  async function applyTemplateFields(
+    workspaceDir: string,
+    request: Record<string, unknown>,
+    applyOptions: { signal?: AbortSignal } = {},
+  ): Promise<RunJobResult> {
+    assertAvailable();
+    let result: RunJobResult | null = null;
+    activeJobCount += 1;
+    try {
+      result = await runnersFor(workspaceDir).main.runJob({
+        action: 'apply-template-fields',
+        request,
+        timeoutMs: TEMPLATE_PREVIEW_TIMEOUT_MS,
+        signal: applyOptions.signal,
+      });
+      return result;
+    } finally {
+      if (result) await removeDirQuietly(String(result.jobDir || ''));
+      activeJobCount -= 1;
+    }
+  }
+
   async function createRestrictedHtmlDocx(
     workspaceDir: string,
     html: string,
@@ -492,6 +516,7 @@ export function createOpenXmlHelperService(options: CreateOpenXmlHelperServiceOp
     listBlocks,
     scanTemplateFields,
     fillTemplateFields,
+    applyTemplateFields,
     createRestrictedHtmlDocx,
     fillTocPageNumbers,
     createTemplateChapterDocx,

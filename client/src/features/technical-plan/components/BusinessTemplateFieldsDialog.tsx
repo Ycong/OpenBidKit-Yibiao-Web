@@ -1,0 +1,255 @@
+// 商务模板字段填写对话框（Web 简化版）：
+// 展示 apply-template-fields 生成的最终字段清单，按模板原句手工填写文字 / 勾选 / 择一 / 附件路径，
+// 保存后由服务端 fill-template-fields 回填生成 template-filled.docx，整本导出自动使用。
+import * as Dialog from '@radix-ui/react-dialog';
+import { useEffect, useMemo, useState } from 'react';
+import type { BidTemplateFieldDefinition } from '../../../shared/api/technical-plan';
+
+interface BusinessTemplateFieldsDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  fields: BidTemplateFieldDefinition[];
+  values?: Record<string, unknown> | null;
+  hasFilled?: boolean;
+  saving?: boolean;
+  onSave: (values: Array<Record<string, unknown>>) => Promise<void> | void;
+}
+
+interface FieldDraft {
+  text: string;
+  selected: string[];
+  option: string;
+  image: string;
+}
+
+type FieldKind = 'text' | 'choice' | 'select' | 'attachment' | 'table';
+
+function resolveFieldKind(field: BidTemplateFieldDefinition): FieldKind {
+  const kind = String(field.kind || 'text');
+  if (kind === 'choice' || kind === 'select' || kind === 'attachment' || kind === 'table') return kind;
+  return 'text';
+}
+
+function createDraft(field: BidTemplateFieldDefinition, values?: Record<string, unknown> | null): FieldDraft {
+  const saved = values?.[field.id] as { value?: unknown; selected?: unknown; option?: unknown; image?: unknown } | undefined;
+  return {
+    text: typeof saved?.value === 'string' ? saved.value : '',
+    selected: Array.isArray(saved?.selected) ? saved.selected.map((entry) => String(entry)) : [],
+    option: typeof saved?.option === 'string' ? saved.option : '',
+    image: typeof saved?.image === 'string' ? saved.image : '',
+  };
+}
+
+export default function BusinessTemplateFieldsDialog({
+  open,
+  onOpenChange,
+  fields,
+  values,
+  hasFilled,
+  saving,
+  onSave,
+}: BusinessTemplateFieldsDialogProps) {
+  const [drafts, setDrafts] = useState<Record<string, FieldDraft>>({});
+  const [keyword, setKeyword] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setDrafts(Object.fromEntries(fields.map((field) => [field.id, createDraft(field, values)])));
+    setKeyword('');
+  }, [open, fields, values]);
+
+  const editableFields = useMemo(
+    () => fields.filter((field) => resolveFieldKind(field) !== 'table'),
+    [fields],
+  );
+
+  const filteredFields = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    if (!kw) return editableFields;
+    return editableFields.filter((field) => `${field.name} ${field.section || ''} ${field.subject || ''} ${field.context || ''}`.toLowerCase().includes(kw));
+  }, [editableFields, keyword]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, BidTemplateFieldDefinition[]>();
+    for (const field of filteredFields) {
+      const key = (field.section || field.subject || '未分章节').trim() || '未分章节';
+      const list = map.get(key) || [];
+      list.push(field);
+      map.set(key, list);
+    }
+    return [...map.entries()];
+  }, [filteredFields]);
+
+  const buildValues = () => {
+    const list: Array<Record<string, unknown>> = [];
+    for (const field of editableFields) {
+      const kind = resolveFieldKind(field);
+      const draft = drafts[field.id];
+      if (!draft) continue;
+      if (kind === 'choice') {
+        if (draft.selected.length) list.push({ id: field.id, selected: draft.selected });
+      } else if (kind === 'select') {
+        if (draft.option.trim()) list.push({ id: field.id, option: draft.option.trim() });
+      } else if (kind === 'attachment') {
+        if (draft.image.trim()) list.push({ id: field.id, image: draft.image.trim() });
+      } else if (draft.text.trim()) {
+        list.push({ id: field.id, value: draft.text.trim() });
+      }
+    }
+    return list;
+  };
+
+  const filledCount = useMemo(() => buildValues().length, [drafts, editableFields]);
+
+  const updateDraft = (id: string, patch: Partial<FieldDraft>) => {
+    setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] || { text: '', selected: [], option: '', image: '' }), ...patch } }));
+  };
+
+  const toggleOption = (id: string, option: string) => {
+    setDrafts((prev) => {
+      const draft = prev[id] || { text: '', selected: [], option: '', image: '' };
+      const selected = draft.selected.includes(option)
+        ? draft.selected.filter((entry) => entry !== option)
+        : [...draft.selected, option];
+      return { ...prev, [id]: { ...draft, selected } };
+    });
+  };
+
+  const handleSave = async () => {
+    const payload = buildValues();
+    if (!payload.length) return;
+    await onSave(payload);
+  };
+
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Content className="outline-coverage-dialog business-template-dialog">
+          <div className="outline-coverage-dialog-titlebar">
+            <div>
+              <Dialog.Title>填写商务模板字段</Dialog.Title>
+              <Dialog.Description>
+                按模板原句填写字段值；留空的字段将保持模板占位文字。保存后生成填写后的商务模板，整本导出自动使用。
+              </Dialog.Description>
+            </div>
+            <div className="outline-coverage-dialog-stats">
+              <span className={`outline-coverage-status-pill ${hasFilled ? 'is-covered' : 'is-partial'}`}>
+                {hasFilled ? '已回填 Word' : '未回填'}
+              </span>
+              <span className="outline-coverage-status-pill is-repaired">
+                已填 {filledCount} / {editableFields.length}
+              </span>
+            </div>
+          </div>
+
+          <div className="outline-coverage-source-card">
+            <span>字段来自商务模板抽取：系统按模板原文候选自动生成字段清单（桌面版的语义分类由本地规则替代）。</span>
+            <p>文字字段直接填写；勾选项可多选；择一字段从模板选项中选一项；附件字段填写工作区内的图片相对路径。</p>
+          </div>
+
+          {editableFields.length > 0 ? (
+            <div className="business-template-fields">
+              <div className="business-template-fields-toolbar">
+                <input
+                  type="search"
+                  value={keyword}
+                  onChange={(event) => setKeyword(event.target.value)}
+                  placeholder="搜索字段名称、章节或原句"
+                  aria-label="搜索模板字段"
+                />
+              </div>
+              {groups.length ? (
+                groups.map(([section, list]) => (
+                  <section className="business-template-group" key={section}>
+                    <h3>{section}</h3>
+                    <div className="business-template-group-body">
+                      {list.map((field) => {
+                        const kind = resolveFieldKind(field);
+                        const draft = drafts[field.id] || { text: '', selected: [], option: '', image: '' };
+                        return (
+                          <div className="business-template-field" key={field.id}>
+                            <div className="business-template-field-label">
+                              <strong>{field.name}</strong>
+                              {field.signature && <em className="business-template-badge">线下签章</em>}
+                              {field.fill_by === 'manual' && !field.signature && <em className="business-template-badge">人工填写</em>}
+                              {field.context && <code title={field.context}>{field.context}</code>}
+                            </div>
+                            <div className="business-template-field-input">
+                              {kind === 'choice' && field.options?.length ? (
+                                <div className="business-template-options">
+                                  {field.options.map((option) => (
+                                    <label key={option} className="business-template-option">
+                                      <input
+                                        type="checkbox"
+                                        checked={draft.selected.includes(option)}
+                                        onChange={() => toggleOption(field.id, option)}
+                                      />
+                                      <span>{option}</span>
+                                    </label>
+                                  ))}
+                                </div>
+                              ) : kind === 'select' && field.options?.length ? (
+                                <select
+                                  value={draft.option}
+                                  onChange={(event) => updateDraft(field.id, { option: event.target.value })}
+                                >
+                                  <option value="">请选择</option>
+                                  {field.options.map((option) => (
+                                    <option key={option} value={option}>{option}</option>
+                                  ))}
+                                </select>
+                              ) : kind === 'attachment' ? (
+                                <input
+                                  type="text"
+                                  value={draft.image}
+                                  onChange={(event) => updateDraft(field.id, { image: event.target.value })}
+                                  placeholder="工作区相对路径，如 asset-library/营业执照.png"
+                                />
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={draft.text}
+                                  onChange={(event) => updateDraft(field.id, { text: event.target.value })}
+                                  placeholder={field.instruction || '请输入字段值'}
+                                />
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))
+              ) : (
+                <div className="business-template-fields-empty">没有匹配的字段</div>
+              )}
+            </div>
+          ) : (
+            <div className="markdown-empty-state outline-empty-state">
+              <strong>暂无可填字段</strong>
+              <p>当前商务模板未扫描到可填字段；请确认招标原件含可填写的表格或下划线占位，或重新抽取商务模板。</p>
+            </div>
+          )}
+
+          <div className="outline-coverage-dialog-footer">
+            <p>保存会调用 Open XML 助手回填字段并覆盖上一次填写结果。</p>
+            <div>
+              <Dialog.Close asChild>
+                <button type="button" className="secondary-action" disabled={saving}>取消</button>
+              </Dialog.Close>
+              <button
+                type="button"
+                className="primary-action"
+                onClick={() => void handleSave()}
+                disabled={saving || filledCount === 0}
+              >
+                {saving ? '正在回填 Word' : `保存并回填 Word（${filledCount}）`}
+              </button>
+            </div>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

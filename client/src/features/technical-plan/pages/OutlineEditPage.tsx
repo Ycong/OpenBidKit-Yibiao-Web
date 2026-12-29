@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
 import { useToast } from '../../../shared/ui';
 import { useConfirmAction } from '../hooks/useConfirmAction';
+import BusinessTemplateFieldsDialog from '../components/BusinessTemplateFieldsDialog';
+import type { BidTemplateFieldDefinition } from '../../../shared/api/technical-plan';
 import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
 import type { KnowledgeBaseIndex, KnowledgeDocument } from '../../knowledge-base/types';
 import type {
@@ -392,8 +394,13 @@ function OutlineEditPage({
   const [dropTarget, setDropTarget] = useState<DropTargetState | null>(null);
   const [coverageDialogOpen, setCoverageDialogOpen] = useState(false);
   const [activeCoverageIndex, setActiveCoverageIndex] = useState<number | null>(null);
-  const [bidTemplateMeta, setBidTemplateMeta] = useState<{ chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string } | null>(null);
+  const [bidTemplateMeta, setBidTemplateMeta] = useState<{ chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number } | null>(null);
   const [bidTemplateBusy, setBidTemplateBusy] = useState(false);
+  const [bidTemplateFields, setBidTemplateFields] = useState<BidTemplateFieldDefinition[]>([]);
+  const [bidTemplateValues, setBidTemplateValues] = useState<Record<string, unknown> | null>(null);
+  const [bidTemplateHasFilled, setBidTemplateHasFilled] = useState(false);
+  const [bidTemplateFieldsOpen, setBidTemplateFieldsOpen] = useState(false);
+  const [bidTemplateFieldsSaving, setBidTemplateFieldsSaving] = useState(false);
   const [businessTablesBusy, setBusinessTablesBusy] = useState(false);
   const logListRef = useRef<HTMLDivElement | null>(null);
   const sortIdMapRef = useRef<Record<string, string>>({});
@@ -550,8 +557,14 @@ function OutlineEditPage({
     try {
       const state = await window.yibiao?.technicalPlan.getBidTemplate();
       setBidTemplateMeta(state?.meta || null);
+      setBidTemplateFields(Array.isArray(state?.fields?.fields) ? state.fields.fields : []);
+      setBidTemplateValues(state?.values || null);
+      setBidTemplateHasFilled(Boolean(state?.hasFilled));
     } catch {
       setBidTemplateMeta(null);
+      setBidTemplateFields([]);
+      setBidTemplateValues(null);
+      setBidTemplateHasFilled(false);
     }
   };
 
@@ -561,13 +574,29 @@ function OutlineEditPage({
       setBidTemplateBusy(true);
       const result = await window.yibiao?.technicalPlan.extractBidTemplate();
       setBidTemplateMeta(result?.meta || null);
+      await loadBidTemplateState();
       const chapterCount = result?.meta?.chapters?.length || 0;
       const warningCount = result?.meta?.warnings?.length || 0;
-      showToast(`商务模板已抽取：${chapterCount} 个章节，扫描到 ${result?.fieldCount || 0} 个候选字段${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
+      showToast(`商务模板已抽取：${chapterCount} 个章节，扫描候选 ${result?.candidateCount ?? 0} 个，生成可填字段 ${result?.fieldCount || 0} 个${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '商务模板抽取失败', 'error');
     } finally {
       setBidTemplateBusy(false);
+    }
+  };
+
+  const saveBidTemplateFields = async (values: Array<Record<string, unknown>>) => {
+    if (bidTemplateFieldsSaving) return;
+    try {
+      setBidTemplateFieldsSaving(true);
+      const result = await window.yibiao?.technicalPlan.saveBidTemplateFields(values);
+      showToast(`已回填 ${result?.fieldCount || values.length} 个字段，整本导出将使用填写后的商务模板`, 'success');
+      setBidTemplateFieldsOpen(false);
+      await loadBidTemplateState();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '商务模板字段回填失败', 'error');
+    } finally {
+      setBidTemplateFieldsSaving(false);
     }
   };
 
@@ -1299,6 +1328,17 @@ function OutlineEditPage({
               {bidTemplateBusy ? '正在抽取商务模板' : bidTemplateMeta ? `重新抽取商务模板（${bidTemplateMeta.chapters?.length || 0} 章）` : '抽取商务模板'}
             </button>
           )}
+          {bidTemplateMeta && bidTemplateFields.length > 0 && (
+            <button
+              type="button"
+              className="secondary-action"
+              onClick={() => setBidTemplateFieldsOpen(true)}
+              disabled={bidTemplateBusy || generating}
+              title="填写商务模板字段并回填生成填写后的 Word 模板（整本导出自动使用）"
+            >
+              {bidTemplateHasFilled ? `修改商务模板字段（${bidTemplateFields.length}）` : `填写商务模板字段（${bidTemplateFields.length}）`}
+            </button>
+          )}
           {businessTableLeafCount > 0 && (
             <button
               type="button"
@@ -1741,6 +1781,15 @@ function OutlineEditPage({
       </Dialog.Root>
 
       {outlineConfirmDialog}
+      <BusinessTemplateFieldsDialog
+        open={bidTemplateFieldsOpen}
+        onOpenChange={setBidTemplateFieldsOpen}
+        fields={bidTemplateFields}
+        values={bidTemplateValues}
+        hasFilled={bidTemplateHasFilled}
+        saving={bidTemplateFieldsSaving}
+        onSave={saveBidTemplateFields}
+      />
     </div>
   );
 }

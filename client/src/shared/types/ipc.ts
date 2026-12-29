@@ -494,8 +494,8 @@ export interface YibiaoBridge {
     saveContentGenerationOptions: (options: ContentGenerationOptions) => Promise<TechnicalPlanState>;
     saveChapterContent: (payload: { nodeId: string; content: string }) => Promise<TechnicalPlanState>;
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
-    getBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string } | null; fields: Record<string, unknown> | null; hasFilled: boolean }>;
-    extractBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string } | null; fieldCount: number; candidates: unknown[] }>;
+    getBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number } | null; fields: { version?: number; chapters?: Array<Record<string, unknown>>; fields?: Array<{ id: string; name: string; subject?: string; section?: string; fill_by?: string; signature?: boolean; instruction?: string; kind?: string; options?: string[]; table_id?: string; row?: number; entry?: boolean; context?: string }> } | null; candidates?: unknown[]; values?: Record<string, unknown> | null; hasFilled: boolean }>;
+    extractBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number } | null; fieldCount: number; candidateCount?: number; candidates: unknown[] }>;
     saveBidTemplateFields: (values: unknown[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number }>;
     generateBusinessTables: (payload?: { itemId?: string; itemIds?: string[] }) => Promise<{ ok: boolean; generated: Array<{ id: string; title: string; contentMode: string; content: string }>; warnings: string[]; state: TechnicalPlanState }>;
   };

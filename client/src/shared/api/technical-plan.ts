@@ -97,10 +97,34 @@ export interface BusinessTablesGenerateResult {
   state: TechnicalPlanState;
 }
 
+export interface BidTemplateFieldDefinition {
+  id: string;
+  name: string;
+  subject?: string;
+  section?: string;
+  fill_by?: string;
+  signature?: boolean;
+  instruction?: string;
+  kind?: string;
+  options?: string[];
+  table_id?: string;
+  row?: number;
+  entry?: boolean;
+  context?: string;
+}
+
+export interface BidTemplateFieldsDefinition {
+  version?: number;
+  chapters?: Array<Record<string, unknown>>;
+  fields?: BidTemplateFieldDefinition[];
+}
+
 export interface BidTemplateState {
   ok: boolean;
-  meta: { chapters?: Array<{ id?: string; title?: string; auto_fill?: boolean; rule_page?: boolean; start_block?: number; end_block?: number }>; warnings?: string[]; extractedAt?: string } | null;
-  fields: Record<string, unknown> | null;
+  meta: { chapters?: Array<{ id?: string; title?: string; auto_fill?: boolean; rule_page?: boolean; start_block?: number; end_block?: number }>; warnings?: string[]; extractedAt?: string; fieldCount?: number; candidateCount?: number } | null;
+  fields: BidTemplateFieldsDefinition | null;
+  candidates?: unknown[];
+  values?: Record<string, unknown> | null;
   hasFilled: boolean;
 }
 
@@ -108,5 +132,6 @@ export interface BidTemplateExtractResult {
   ok: boolean;
   meta: BidTemplateState['meta'];
   fieldCount: number;
+  candidateCount?: number;
   candidates: unknown[];
 }
