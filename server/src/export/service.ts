@@ -3,7 +3,7 @@
 //  - 去掉 dialog.showSaveDialog（浏览器用 Content-Disposition 触发下载，无需选保存路径）。
 //  - 去掉 fs.writeFileSync（直接把 buffer 经 HTTP 返回）。
 //  - 去掉 shell.openPath（浏览器无此能力；下载完成后由用户自行打开）。
-//  - executeRequiredOnlineService ping gate 去掉：mermaid.ink 联网失败由 loadImageWithRetry 兜底降级。
+//  - executeRequiredOnlineService ping gate 去掉：Mermaid 图改为本地无头 Chromium 渲染（不再依赖 mermaid.ink）。
 //  - developerLogger no-op（不落 JSONL 调试日志）。
 import { buildDocxResult } from './docxBuilder';
 import type { BuildProgress } from './docxBuilder';

@@ -44,6 +44,8 @@
     "markdown-it": "^14.2.0",
     "markdown-it-cjk-friendly": "^2.0.2",
     "markdown-it-task-lists": "^2.1.1",
+    "mermaid": "11.14.0",
+    "playwright-core": "1.66.1",
     "undici": "^6.21.2",
     "better-sqlite3": "^11.8.1",
     "@earendil-works/pi-coding-agent": "0.80.10",

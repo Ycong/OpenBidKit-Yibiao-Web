@@ -18,6 +18,7 @@ import { duplicateCheckRoutes } from './routes/duplicate-check';
 import { rejectionCheckRoutes } from './routes/rejection-check';
 import { documentRoutes } from './routes/documents';
 import { exportRoutes } from './routes/export';
+import { illustrationRoutes } from './routes/illustrations';
 import { eventRoutes } from './routes/events';
 import { taskRoutes } from './routes/tasks';
 import { feedbackRoutes } from './routes/feedback';
@@ -45,6 +46,7 @@ import { getAiDiagnosticsRoot } from './document/paths';
 import { createProjectTenderSourceService } from './response-deviation/tenderSource';
 import { createResponseDeviationStore } from './response-deviation/store';
 import { responseDeviationRoutes } from './routes/response-deviation';
+import { closeImageRenderer } from './illustration/render';
 
 const prisma = new PrismaClient({
   // 默认交互事务超时 5s → 30s：正文落库会逐行写大纲/章节，大目录 + 高并发下顶破 5s
@@ -197,6 +199,7 @@ await app.register(
       projectApp.addHook('onRequest', requireProject);
       await projectApp.register(technicalPlanRoutes, { prefix: '/api' });
       await projectApp.register(exportRoutes, { prefix: '/api' });
+      await projectApp.register(illustrationRoutes, { prefix: '/api' });
       await projectApp.register(taskRoutes, { prefix: '/api' });
       await projectApp.register(responseDeviationRoutes, { prefix: '/api' });
       await projectApp.register(async (bidCheckApp) => {
@@ -237,6 +240,11 @@ async function shutdown(signal: string): Promise<void> {
     await agentService.close();
   } catch (err) {
     app.log.warn({ err }, 'agent sidecar close failed');
+  }
+  try {
+    await closeImageRenderer();
+  } catch (err) {
+    app.log.warn({ err }, 'image renderer close failed');
   }
   try {
     await app.close();

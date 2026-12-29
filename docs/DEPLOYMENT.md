@@ -17,7 +17,8 @@
 - PostgreSQL 15 或更高版本；
 - Nginx；
 - PM2；
-- LibreOffice 24.x，用于 Office/PDF 文档解析与转换。
+- LibreOffice 24.x，用于 Office/PDF 文档解析与转换；
+- Chromium 或 Google Chrome，用于服务端 Mermaid 图与配图本地渲染（见“配图与 Mermaid 本地渲染”）。
 
 推荐硬件：
 
@@ -60,6 +61,31 @@ pnpm exec tsx prisma/seed-docs.ts
 pm2 start deploy/pm2/ecosystem.config.example.cjs
 pm2 save
 ```
+
+## 配图与 Mermaid 本地渲染（Chromium）
+
+服务端导出 Mermaid 图（以及后续正文配图渲染）使用无头 Chromium 本地栅格化，不再依赖 mermaid.ink 联网转换。浏览器由 `playwright-core` 驱动，**不会随 `pnpm install` 自动下载**，部署时二选一：
+
+```bash
+# 方式一：安装与 playwright-core 匹配的 Chromium（推荐）
+cd /opt/openbidkit-yibiao-web/server
+pnpm exec playwright-core install chromium
+
+# 方式二：复用系统已安装的 Chrome/Chromium，并显式指定可执行文件
+export YIBIAO_CHROMIUM_EXECUTABLE=/usr/bin/google-chrome
+```
+
+Linux 服务器请安装中文字体（如 `fonts-noto-cjk`），否则渲染出的图片中文会显示为方框。
+
+可选环境变量：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `YIBIAO_CHROMIUM_EXECUTABLE` | 自动探测 | 指定 Chromium/Chrome 可执行文件路径；未设置时依次尝试 playwright 默认路径、本机 ms-playwright 缓存、系统 Chrome |
+| `YIBIAO_RENDER_CONCURRENCY` | `2` | 同时进行的渲染任务数上限 |
+| `YIBIAO_RENDER_IDLE_TTL_MS` | `120000` | 无渲染任务后浏览器实例的空闲回收时间（毫秒） |
+
+渲染结果缓存于 `<YIBIAO_DATA_DIR>/shared/mermaid-cache/`（Mermaid 图按源码哈希缓存）；生成的配图落盘在 `<YIBIAO_DATA_DIR>/<项目ID>/workspace/generated-images/`，正文通过 `yibiao-asset://generated-images/<文件名>` 引用。
 
 ## 前端
 

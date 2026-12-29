@@ -9,6 +9,7 @@ import { exportWordToBuffer } from '../export/service';
 import type { ExportWordPayload } from '../export/format';
 import { eventBus } from '../events/bus';
 import { normalizeSubjectReplacements } from '../tasks/utils/subjectReplacement';
+import { createWorkspacePaths } from '../document/paths';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -51,7 +52,8 @@ async function resolveExportPayload(
     project_name: projectName,
     outline: Array.isArray(body?.outline) ? body.outline : [],
     export_format: body?.export_format ?? null,
-    base_dir: body?.base_dir || body?.baseDir,
+    // 服务端默认以项目 workspace 根为 base_dir：相对路径图片与 yibiao-asset:// 配图都按它解析。
+    base_dir: body?.base_dir || body?.baseDir || createWorkspacePaths(Number(projectId)).workspaceDir,
     subject_replacement_comment_terms: subjectReplacementCommentTerms,
   };
 }

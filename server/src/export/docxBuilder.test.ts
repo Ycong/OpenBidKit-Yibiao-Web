@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import { buildDocxResult } from './docxBuilder';
+import { closeImageRenderer, isImageRendererAvailable } from '../illustration/render';
+
+// 64x40 纯色 PNG（与 images.test.ts 同源测试数据）
+const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAIAAADBrGu+AAAAWUlEQVR4nO3PUQkAIBTAwFfESuY3jiH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBTgaetaxwK1gAAAAASUVORK5CYII=';
 
 function readZipEntry(buffer: Buffer, entryName: string): string {
   let offset = 0;
@@ -73,4 +80,60 @@ test('HTML 表格显式 th 仍使用表头样式', async () => {
   const firstRow = documentXml.match(/<w:tr[\s\S]*?<\/w:tr>/)?.[0] || '';
   assert.match(firstRow, /系统名称/);
   assert.match(firstRow, /<w:shd[^>]*w:fill="EEF5FF"/);
+});
+
+test('yibiao-asset:// 配图按 base_dir 解析并嵌入 Word', async () => {
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-export-asset-'));
+  try {
+    const dir = path.join(workspaceDir, 'generated-images');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'demo.png'), Buffer.from(PNG_BASE64, 'base64'));
+
+    const result = await buildDocxResult({
+      project_name: '配图测试',
+      base_dir: workspaceDir,
+      outline: [{
+        id: '1',
+        title: '系统架构',
+        content: '![系统架构图](yibiao-asset://generated-images/demo.png)',
+      }],
+    });
+
+    const documentXml = readZipEntry(result.buffer, 'word/document.xml');
+    assert.match(documentXml, /<w:drawing/);
+    assert.equal(result.warnings.some((warning) => warning.includes('图片无法导出')), false);
+  } finally {
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
+  }
+});
+
+test('Mermaid 代码块本地渲染并嵌入 Word', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  const previousDataDir = process.env.YIBIAO_DATA_DIR;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-mermaid-cache-'));
+  process.env.YIBIAO_DATA_DIR = dataDir;
+  try {
+    const result = await buildDocxResult({
+      project_name: 'Mermaid 测试',
+      outline: [{
+        id: '1',
+        title: '实施流程',
+        content: '```mermaid\nflowchart TD\n  A[开始] --> B[结束]\n```',
+      }],
+    });
+
+    const documentXml = readZipEntry(result.buffer, 'word/document.xml');
+    assert.match(documentXml, /<w:drawing/);
+    assert.equal(result.warnings.some((warning) => warning.includes('Mermaid 图无法导出')), false);
+    const cacheDir = path.join(dataDir, 'shared', 'mermaid-cache');
+    assert.ok(fs.readdirSync(cacheDir).some((file) => file.endsWith('.png')), '渲染结果应写入本地缓存');
+  } finally {
+    if (previousDataDir === undefined) delete process.env.YIBIAO_DATA_DIR;
+    else process.env.YIBIAO_DATA_DIR = previousDataDir;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    await closeImageRenderer();
+  }
 });

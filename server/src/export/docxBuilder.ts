@@ -3,7 +3,8 @@
 //  - developerLogger → no-op stub（enabled=false，writeExportLog 全静默）。
 //  - executeRequiredOnlineService（ping 域名 gate）→ 直接调用，失败由 loadImageWithRetry 兜底降级。
 //  - nativeImage webp 转码 → images.normalizeImageForDocx 抛错，上游降级占位。
-//  - mermaid 缓存目录 → <dataDir>/shared/mermaid-cache/（mermaid.ts）。
+//  - mermaid 缓存目录 → <dataDir>/shared/mermaid-cache/（mermaid.ts）；Mermaid 图改为本地无头 Chromium 渲染（illustration/render.ts）。
+//  - yibiao-asset:// 配图按 baseDir（项目 workspace 根）解析到 generated-images / imported-images。
 import {
   AlignmentType,
   BorderStyle,
@@ -45,7 +46,8 @@ import {
   describeImageSourceForLog,
   type LoadedImage,
 } from './images';
-import { getMermaidCacheEntry, saveMermaidCacheImage, mermaidInkUrl } from './mermaid';
+import { getMermaidCacheEntry, saveMermaidCacheImage } from './mermaid';
+import { renderMermaidToPng } from '../illustration/render';
 import {
   chineseSizeToHalfPt,
   charsToTwips,
@@ -1251,6 +1253,7 @@ function buildHtmlBodyParaOpts(context: ExportContext): ParagraphOptions {
 }
 
 // ── Mermaid → docx ──────────────────────────────────────────────────────────
+// 本地无头 Chromium 渲染（不再依赖 mermaid.ink 联网），结果按源码哈希落本地缓存。
 async function mermaidCodeToDocxBlocks(code: string, context: ExportContext): Promise<Paragraph[]> {
   const value = String(code || '').trim();
   if (!value) return [];
@@ -1261,26 +1264,17 @@ async function mermaidCodeToDocxBlocks(code: string, context: ExportContext): Pr
     cacheEntry = getMermaidCacheEntry(value);
     reportConversionProgress(context, cacheEntry.exists
       ? `Mermaid 图 ${nextIndex}/${total} 已命中本地缓存。`
-      : `正在转换 Mermaid 图 ${nextIndex}/${total}，可能需要联网等待。`);
-    const loadRetry = {
-      retryAttempts: 2,
-      retryDelayMs: 3000,
-      onRetry: (attempt: number) => {
-        reportConversionProgress(context, `Mermaid 图 ${nextIndex}/${total} 转换失败，3 秒后第 ${attempt} 次重试。`);
-      },
-    };
+      : `正在本地渲染 Mermaid 图 ${nextIndex}/${total}。`);
     const block = cacheEntry.exists
       ? await imageParagraphFromSource(`file://${cacheEntry.filePath}`, 'Mermaid 图', context)
       : await (async () => {
-          const loaded = await loadImageWithRetry(mermaidInkUrl(cacheEntry.code), { baseDir: context.baseDir }, loadRetry);
-          if (loaded?.buffer?.length) {
-            try {
-              saveMermaidCacheImage(cacheEntry.hash, loaded.buffer);
-            } catch {
-              /* cache write failure non-fatal */
-            }
+          const png = await renderMermaidToPng(cacheEntry.code);
+          try {
+            saveMermaidCacheImage(cacheEntry.hash, png);
+          } catch {
+            /* cache write failure non-fatal */
           }
-          return imageParagraphFromLoadedImage(mermaidInkUrl(cacheEntry.code), 'Mermaid 图', loaded, context);
+          return imageParagraphFromLoadedImage(`file://${cacheEntry.filePath}`, 'Mermaid 图', { buffer: png, type: 'png' }, context);
         })();
     reportConversionProgress(context, `Mermaid 图 ${nextIndex}/${total} 已转换并缓存。`);
     return [block];

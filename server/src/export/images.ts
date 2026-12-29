@@ -1,12 +1,13 @@
 // 图片加载（移植自 exportService.cjs 1024-1174）。
 // 与桌面差异：
-//  - yibiao-asset://generated-images|imported-images → 返回 null（Web 服务端尚无 AI 生成图/导入图产物，P6/P7）。
+//  - yibiao-asset://generated-images|imported-images → 按 baseDir（项目 workspace 根）解析到 <workspace>/generated-images|imported-images 下的本地文件。
 //  - WebP→PNG 不再走 electron nativeImage；docx 库本身不支持 webp，故 webp 抛错 → 上游降级为占位 warning。
 //  - data: / http(s): / file: / 绝对/相对路径 全部保留（fs 在服务端可用）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { imageSize } from 'image-size';
+import { parseAssetUrl, resolveAssetImagePath } from '../illustration/assets';
 
 export interface LoadedImage {
   buffer: Buffer;
@@ -33,6 +34,14 @@ export function describeImageSourceForLog(source: string): Record<string, unknow
   const value = String(source || '').trim();
   if (!value) return { kind: 'empty' };
   if (/^data:/i.test(value)) return { kind: 'data-url' };
+  if (/^yibiao-asset:\/\//i.test(value)) {
+    const parsed = parseAssetUrl(value);
+    return {
+      kind: 'asset',
+      host: parsed?.bucket || '',
+      extension: path.extname(parsed?.relativePath || '').toLowerCase(),
+    };
+  }
   try {
     const url = new URL(value);
     if (url.protocol === 'http:' || url.protocol === 'https:') {
@@ -63,9 +72,16 @@ export async function loadImage(source: string, context: { baseDir?: string } = 
     return { buffer: Buffer.from(dataUrlMatch[2], 'base64'), type: imageTypeFromMime(dataUrlMatch[1]) };
   }
 
-  // yibiao-asset:// — 桌面解析到 generated-images / imported-images 目录；Web 服务端目前无此产物。
+  // yibiao-asset://<bucket>/<relative> → <workspace>/<bucket>/<relative>（baseDir 为项目 workspace 根）。
   if (/^yibiao-asset:\/\//i.test(url)) {
-    return null;
+    const assetPath = resolveAssetImagePath(context.baseDir || '', url);
+    if (!assetPath) return null;
+    try {
+      if (!fs.statSync(assetPath).isFile()) return null;
+    } catch {
+      return null;
+    }
+    return { buffer: fs.readFileSync(assetPath), type: imageTypeFromPath(assetPath) };
   }
 
   if (/^https?:\/\//i.test(url)) {
