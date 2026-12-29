@@ -3874,6 +3874,7 @@ workspace 文件说明：
     }
 
     const itemById = new Map<string, any>(targetSections.map((section: any) => [section.id, section.item]));
+    logs = [...logs, `配图阶段并发上限：${contentConcurrency}（文本并发 ${contentConcurrency}，生图并发 ${imageConcurrency}）。`];
     contentStats.phase = 'illustration-planning';
     contentStats.illustration_planning_step_total = targetSections.length;
     contentStats.illustration_planning_step_completed = 0;
@@ -3912,7 +3913,7 @@ workspace 文件说明：
       kindBudgets: { ai: aiMax, mermaid: svgMax, html: htmlMax },
       htmlImageTypes,
       replaceExisting: Boolean(options.replaceExisting),
-      concurrency: Math.max(1, Math.min(4, imageConcurrency || 2)),
+      concurrency: contentConcurrency,
       isPauseRequested,
       createPauseError: createContentGenerationPausedError,
       onPhase: async (phase, info) => {
@@ -3985,6 +3986,7 @@ workspace 文件说明：
       failedByKind: stageResult.failedByKind,
       errors: stageResult.errors,
       revision: stageResult.plan?.revision || '',
+      stageConcurrency: contentConcurrency,
     });
     await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
     return { ran: stageResult.ran, generated: stageResult.generated, failed: stageResult.failed };

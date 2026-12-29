@@ -282,3 +282,41 @@ test('runIllustrationStage 暂停时先保存已生成配图再抛出暂停错�
     await closeImageRenderer();
   }
 });
+
+test('runIllustrationStage 按传入的并发度并行处理多个小节', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-stage-concurrency-'));
+  try {
+    let inFlight = 0;
+    let peak = 0;
+    const result = await runIllustrationStage({
+      workspaceDir,
+      ai: {
+        collectJsonResponse: async () => ({
+          figures: [{ kind: 'svg', svg_mode: 'diagram', frame_size: 'wide', caption: '实施流程', prompt: '画流程' }],
+        }),
+        chat: async () => {
+          inFlight += 1;
+          peak = Math.max(peak, inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          inFlight -= 1;
+          return SVG_SOURCE;
+        },
+      },
+      sections: [
+        { id: 's1', title: '第一节', content: '第一节正文，描述实施步骤。' },
+        { id: 's2', title: '第二节', content: '第二节正文，描述保障措施。' },
+      ],
+      maxFigures: 2,
+      concurrency: 2,
+    });
+    assert.equal(result.generated, 2);
+    assert.equal(peak, 2, '并发度为 2 时两个小节应同时生成');
+  } finally {
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
+    await closeImageRenderer();
+  }
+});
