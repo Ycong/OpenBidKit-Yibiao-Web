@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
 import { useToast } from '../../../shared/ui';
 import { useConfirmAction } from '../hooks/useConfirmAction';
+import { describeAgentV2State } from '../utils/agentV2';
 import BusinessTemplateFieldsDialog from '../components/BusinessTemplateFieldsDialog';
 import type { BidTemplateFieldDefinition, BidTemplateMetaInfo, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
 import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
@@ -370,6 +371,7 @@ function OutlineEditPage({
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [startingOutline, setStartingOutline] = useState(false);
+  const [cancellingOutline, setCancellingOutline] = useState(false);
   const [progressCollapsed, setProgressCollapsed] = useState(false);
   const [generationDialogOpen, setGenerationDialogOpen] = useState(false);
   const [draftOutlineMode, setDraftOutlineMode] = useState<OutlineMode>(outlineMode);
@@ -415,6 +417,7 @@ function OutlineEditPage({
   const businessTableLeafCount = businessTableLeaves.length;
   const selectedItem = activeOutlineData && selectedItemId ? findOutlineItem(activeOutlineData.outline, selectedItemId) : null;
   const proposalCoverage = task?.stats?.proposalStructureCoverage || null;
+  const agentV2Text = describeAgentV2State(task?.stats?.agent_v2);
   const coverageByNodeId = useMemo(() => collectCoverageByNodeId(proposalCoverage), [proposalCoverage]);
   const activeCoverageItem = useMemo(
     () => proposalCoverage?.items?.find((item) => item.index === activeCoverageIndex) || null,
@@ -695,6 +698,19 @@ function OutlineEditPage({
     setDraftOutlineWordControlOptions(normalizeOutlineWordControlOptions(outlineWordControlOptions));
     setKnowledgeSearch('');
     setGenerationDialogOpen(true);
+  };
+
+  const cancelOutlineGeneration = async () => {
+    if (cancellingOutline) return;
+    try {
+      setCancellingOutline(true);
+      await window.yibiao?.tasks.cancelTask('outline-generation', '用户取消目录生成任务');
+      showToast('已请求取消目录生成任务', 'info');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '取消目录生成失败', 'error');
+    } finally {
+      setCancellingOutline(false);
+    }
   };
 
   const saveOutlineConfig = () => {
@@ -1402,6 +1418,11 @@ function OutlineEditPage({
           <button type="button" className="primary-action" onClick={openGenerationDialog} disabled={generating || sorting || contentMutationLocked || !projectOverview || !techRequirements}>
             {generating ? 'AI 正在生成目录' : outlineData ? '重新生成目录' : '生成目录'}
           </button>
+          {generating && (
+            <button type="button" className="secondary-action" onClick={() => void cancelOutlineGeneration()} disabled={cancellingOutline}>
+              {cancellingOutline ? '正在取消...' : '取消生成'}
+            </button>
+          )}
         </div>
       </section>
 
@@ -1430,6 +1451,7 @@ function OutlineEditPage({
                   </div>
                 )}
                 {taskFailed && <small>{task?.error || latestLog || '目录生成失败'}</small>}
+                {agentV2Text && <small>{agentV2Text}</small>}
               </div>
             )}
           </div>

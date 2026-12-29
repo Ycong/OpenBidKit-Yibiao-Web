@@ -43,6 +43,12 @@ export const tasksApi = {
   pauseContentGeneration(): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/pause-content-generation', {}).then((r) => r.data);
   },
+  cancelTask(type?: string, reason?: string): Promise<{ cancelled: string[]; tasks: BackgroundTaskState[] }> {
+    return http.post<{ cancelled: string[]; tasks: BackgroundTaskState[] }>('/tasks/cancel', {
+      ...(type ? { type } : {}),
+      ...(reason ? { reason } : {}),
+    }).then((r) => r.data);
+  },
   startRejectionItemsExtraction(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/start-rejection-items-extraction', payload ?? {}).then((r) => r.data);
   },

@@ -31,11 +31,15 @@ import {
   isOriginalOutlineAgentModeEnabled,
   extractOriginalOutlineWithAgent,
   formatOldOutlineForPrompt,
+  type OutlineAgentV2Options,
   type OutlineAiService,
   type OutlinePayload,
   type OutlineWorkspaceStore,
   type OutlineKnowledgeBaseService,
 } from '../utils/outlineGenerationHelpers';
+import { summarizeAgentV2State } from '../../agent/v2/stateMachine';
+import type { AgentV2State, AgentV2StateSummary } from '../../agent/v2/types';
+import { isAgentV2AbortError } from '../../agent/v2/diagnostics';
 import { loadMirrorStructureExtractPrompt } from '../../prompts/store';
 import { buildAndMergeMirrorOutline, extractProcurementListText } from '../utils/mirrorProcurement';
 import {
@@ -215,6 +219,29 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
     await persistOutline(workspaceStore, updateTask, { status: 'running', progress: currentProgress, logs }, {});
   };
 
+  const currentTaskState = await updateTask({}, false);
+  const outlineTaskId = currentTaskState.task_id || `outline-${ctx.projectId}`;
+  let latestAgentV2Summary: AgentV2StateSummary | undefined;
+  const reportAgentV2State = async (state: AgentV2State): Promise<void> => {
+    latestAgentV2Summary = summarizeAgentV2State(state);
+    const current = await updateTask({}, false);
+    const stats = {
+      ...((current.stats && typeof current.stats === 'object') ? current.stats as Record<string, unknown> : {}),
+      agent_v2: latestAgentV2Summary,
+    };
+    await updateTask({ stats }, true);
+  };
+  const payloadOptions = (payload || {}) as Record<string, unknown>;
+  const agentV2Enabled = payloadOptions.agent_v2 !== false && payloadOptions.agentV2 !== false;
+  const agentV2Resume = payloadOptions.agent_v2_resume !== false && payloadOptions.agentV2Resume !== false;
+  const agentV2Base: Omit<OutlineAgentV2Options, 'taskType'> = {
+    projectId: ctx.projectId,
+    taskId: outlineTaskId,
+    signal: ctx.taskControl?.signal,
+    onState: reportAgentV2State,
+    onLog: async (message) => { await log(`Agent V2：${message}`); },
+  };
+
   const referenceKnowledgeDocumentIds = normalizeReferenceDocumentIds(payload);
   const storedPlan = (await workspaceStore.loadTechnicalPlan()) || {};
   const payloadRecord = (payload || {}) as Record<string, unknown>;
@@ -326,11 +353,34 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
     if (!String(originalPlanMarkdown || '').trim()) {
       throw new Error('请先上传原方案，再生成目录');
     }
-    // 原方案目录 Agent 抽取：配置启用且 sidecar 在线（agentService?.runTask）时走 Agent，
-    // 否则回退 LLM 提取（与桌面无 Agent 时一致，避免 sidecar 未就绪时硬失败阻断扩写流程）。
-    oldOutline = isOriginalOutlineAgentModeEnabled(aiService) && agentService?.runTask
-      ? await extractOriginalOutlineWithAgent(agentService, workspaceStore, baseTaskPayload, originalPlanMarkdown, log)
-      : await extractOriginalOutline(aiService, workspaceStore, originalPlanMarkdown, log);
+    // 原方案目录 Agent 抽取：配置启用且 sidecar 在线（agentService?.runTask）时走 Agent V2 状态机，
+    // Agent 不可用 / V2 未通过时回退到原有 LLM 提取（与桌面无 Agent 时一致，避免阻断扩写流程）。
+    if (isOriginalOutlineAgentModeEnabled(aiService) && agentService?.runTask) {
+      try {
+        oldOutline = await extractOriginalOutlineWithAgent(
+          agentService,
+          workspaceStore,
+          baseTaskPayload,
+          originalPlanMarkdown,
+          log,
+          agentV2Enabled
+            ? {
+              ...agentV2Base,
+              taskType: 'outline-generation:original-extraction',
+              persistentTaskKey: 'technical-plan-outline-original-extraction',
+              resume: agentV2Resume,
+            }
+            : undefined,
+        );
+      } catch (error) {
+        const signal = ctx.taskControl?.signal;
+        if (signal?.aborted || isAgentV2AbortError(error, signal)) throw error;
+        await log(`Agent V2 原方案目录抽取失败，已回退到原有 AI 提取：${error instanceof Error ? error.message : String(error)}`, 12);
+        oldOutline = await extractOriginalOutline(aiService, workspaceStore, originalPlanMarkdown, log);
+      }
+    } else {
+      oldOutline = await extractOriginalOutline(aiService, workspaceStore, originalPlanMarkdown, log);
+    }
   }
 
   await persistOutline(workspaceStore, updateTask, { status: 'running', progress: currentProgress, logs }, {
@@ -384,6 +434,14 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
     workflowKind: isExpansionWorkflow ? 'existing-plan-expansion' : 'technical-plan',
     outlineExpansionMode,
     log,
+    agentV2: agentV2Enabled
+      ? {
+        ...agentV2Base,
+        taskType: 'outline-generation:final-repair',
+        persistentTaskKey: 'technical-plan-outline-final-repair',
+        resume: agentV2Resume,
+      }
+      : undefined,
   });
   outline = finalResult.outline;
   // 镜像采购需求章：AI 大纲落库前，若开启则提取需求章结构并作为独立顶级章「项目概述」插到最前。
@@ -432,9 +490,10 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
     await log(`按成册模式「${outlineMode}」裁剪目录：一级目录 ${beforeCount} → ${filtered.length}。`, currentProgress);
   }
   const finalTaskPartial: Record<string, unknown> = { status: 'success', progress: 100, logs: [...logs, '目录生成完成。'] };
-  if (proposalStructureCoverage) {
-    finalTaskPartial.stats = { proposalStructureCoverage };
-  }
+  const finalStats: Record<string, unknown> = {};
+  if (proposalStructureCoverage) finalStats.proposalStructureCoverage = proposalStructureCoverage;
+  if (latestAgentV2Summary) finalStats.agent_v2 = latestAgentV2Summary;
+  if (Object.keys(finalStats).length) finalTaskPartial.stats = finalStats;
   await persistOutline(workspaceStore, updateTask, finalTaskPartial, {
     outlineData: { ...outline, project_overview: overview },
     outlineWordControlSnapshot: buildOutlineWordControlSnapshot(outlineWordControlOptions, outline),

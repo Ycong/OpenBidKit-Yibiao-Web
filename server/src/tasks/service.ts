@@ -423,6 +423,7 @@ export class TaskService {
     const task = createTask(type, payload);
     task.diagnostic_trace_id = randomUUID();
     const queueScopeId = `${type}:${task.task_id}`;
+    const abortController = new AbortController();
     ps.activeTasks.set(type, task);
     const taskField = definition.field;
     const store = this.storeFor(definition);
@@ -441,6 +442,12 @@ export class TaskService {
         const pausedLogs = currentTask.logs?.length ? currentTask.logs : ['已请求暂停，正在等待当前 AI 请求完成。'];
         const pausingTask = await updateTask({ status: 'pausing', pause_requested: true, logs: pausedLogs }, true);
         return pausingTask;
+      },
+      signal: abortController.signal,
+      cancel(reason = '后台任务已取消') {
+        const error = new Error(reason) as Error & { code?: string };
+        error.code = 'TASK_CANCELLED';
+        if (!abortController.signal.aborted) abortController.abort(error);
       },
     };
     ps.activeTaskControls.set(type, taskControl);
@@ -662,7 +669,7 @@ export class TaskService {
     await this.recoverInterruptedBidAnalysisTask(projectId);
     await this.recoverInterruptedSimpleTask(projectId, 'outline-generation', 'outlineGenerationTask', '上次目录生成未完成，请重新生成目录；如旧方案目录提取已有进度，将自动继续。');
     await this.recoverInterruptedContentGenerationTask(projectId);
-    await this.recoverInterruptedSimpleTask(projectId, 'global-facts-generation', 'globalFactsTask', '上次全局事实设定未完成，请重新解析');
+    await this.recoverInterruptedSimpleTask(projectId, 'global-facts-generation', 'globalFactsTask', '上次全局事实设定未完成，请重新解析；如 Agent V2 已有检查点，重新解析时会自动从检查点恢复。');
     await this.recoverInterruptedRejectionCheckTasks(projectId);
     await this.recoverInterruptedDuplicateCheckTask(projectId);
     await this.recoverInterruptedResponseDeviationTask(projectId);
@@ -729,6 +736,34 @@ export class TaskService {
     const contentTask = technicalPlan.contentGenerationTask as BackgroundTaskState | undefined;
     if (contentTask?.status === 'paused' || contentTask?.status === 'pausing') return contentTask;
     throw new Error('当前没有正在生成的正文任务。');
+  }
+
+  /** 取消某项目指定类型的活动任务；runner/Agent 收到 abort 后退出，由引擎写入错误状态。 */
+  async cancelTask(projectId: number, type: string, reason = '后台任务已取消'): Promise<BackgroundTaskState> {
+    const ps = this.projectState(projectId);
+    const task = ps.activeTasks.get(type);
+    const control = ps.activeTaskControls.get(type);
+    if (!task || !isActiveTaskStatus(task.status) || !control?.cancel) {
+      throw new Error('当前没有正在执行的可取消任务。');
+    }
+    control.cancel(reason);
+    return { ...task, pause_requested: false, updated_at: now() } as BackgroundTaskState;
+  }
+
+  /** 取消某项目全部活动任务（不传类型时的批量取消）。 */
+  async cancelActiveTasks(projectId: number, reason = '后台任务已取消'): Promise<{ cancelled: string[]; tasks: BackgroundTaskState[] }> {
+    const ps = this.projectState(projectId);
+    const cancelled: string[] = [];
+    const tasks: BackgroundTaskState[] = [];
+    for (const [type, task] of ps.activeTasks.entries()) {
+      if (!isActiveTaskStatus(task.status)) continue;
+      const control = ps.activeTaskControls.get(type);
+      if (!control?.cancel) continue;
+      control.cancel(reason);
+      cancelled.push(type);
+      tasks.push({ ...task, pause_requested: false, updated_at: now() } as BackgroundTaskState);
+    }
+    return { cancelled, tasks };
   }
 
   startRejectionItemsExtraction(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {

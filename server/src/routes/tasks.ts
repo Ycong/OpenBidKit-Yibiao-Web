@@ -45,5 +45,21 @@ export async function taskRoutes(app: FastifyInstance, _opts: FastifyPluginOptio
     }
   });
 
+  app.post('/tasks/cancel', async (req, reply) => {
+    try {
+      const body = bodyOf(req) || {};
+      const type = typeof body.type === 'string' ? body.type.trim() : '';
+      const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : '后台任务已取消';
+      if (type) {
+        const task = await taskService.cancelTask(getProjectId(req), type, reason);
+        return { cancelled: [type], tasks: [task] };
+      }
+      return await taskService.cancelActiveTasks(getProjectId(req), reason);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return reply.code(409).send({ error: message });
+    }
+  });
+
   app.get('/tasks/active', async (req) => taskService.getActiveTasks(getProjectId(req)));
 }

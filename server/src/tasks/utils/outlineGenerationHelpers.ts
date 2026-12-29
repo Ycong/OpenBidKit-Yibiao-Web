@@ -28,6 +28,9 @@ import { getBidAnalysisTasks } from './bidAnalysis';
 import { OUTLINE_MODE_LABELS, normalizeOutlineMode } from '../../technical-plan/outlineModes';
 import type { AgentService, AgentActivityEvent } from '../../agent/types';
 import { isAgentBusyResult } from '../../agent/types';
+import { runAgentV2Task } from '../../agent/v2/task';
+import { loadPersistentAgentTask } from '../../agent/pi/piPersistentTaskStore';
+import type { AgentV2Issue, AgentV2State, AgentV2StateStore } from '../../agent/v2/types';
 
 // ---- 类型 ----
 
@@ -2052,6 +2055,23 @@ interface AgentRecoveryContext extends Partial<FinalOutlineContext> {
   successProgress?: number;
 }
 
+/** 目录 Agent 接入 Agent V2 状态机的可选参数；不传时保持原有单次 Agent 调用行为。 */
+export interface OutlineAgentV2Options {
+  projectId: number;
+  taskId: string;
+  /** 检查点任务类型标识（同时决定状态文件路径，按项目隔离）。 */
+  taskType: string;
+  signal?: AbortSignal;
+  store?: AgentV2StateStore | null;
+  resume?: boolean;
+  maxRepairRounds?: number;
+  maxDiagnosticRounds?: number;
+  /** 持久 Agent Session 任务标识；不同子流程需使用不同 key，避免互相覆盖工作区。 */
+  persistentTaskKey?: string;
+  onState?: (state: AgentV2State) => void | Promise<void>;
+  onLog?: (message: string, state: AgentV2State) => void | Promise<void>;
+}
+
 function getFinalAgentOutputShape(context: AgentRecoveryContext): string {
   const isAligned = context.workflowKind !== 'existing-plan-expansion';
   const outlineShape = `[
@@ -2413,10 +2433,133 @@ function createAgentActivityLogHandler(log: LogFn, progress: number): (event: Ag
   };
 }
 
-export async function runOutlineAgentRecovery(agentService: AgentService | undefined, context: AgentRecoveryContext, log: LogFn): Promise<{ groups?: RequirementGroup[]; outline: OutlinePayload }> {
+function buildOutlineAgentV2RepairPrompt(
+  basePrompt: string,
+  issues: AgentV2Issue[],
+  guidance: string | undefined,
+  outputFile: string,
+): string {
+  if (!issues.length && !guidance) return basePrompt;
+  const lines: string[] = [];
+  if (issues.length) {
+    lines.push(
+      `上次输出未通过程序校验，请仅在当前工作区修复 ${outputFile}，保留已完成内容并重新写入完整 JSON。`,
+      '本轮待修复问题：',
+      ...issues.map((issue, index) => `${index + 1}. ${issue.message}`),
+    );
+  }
+  if (guidance) lines.push(guidance);
+  lines.push('', '原任务要求：', basePrompt);
+  return lines.join('\n\n');
+}
+
+// Agent V2 路径：规划 → 执行 → 校验 → 修复 / 诊断（有限轮）→ 完成 / 失败。
+// 持久 Agent Session 跨 attempt 复用；检查点按项目与 taskType 隔离。
+async function runOutlineAgentRecoveryV2(
+  agentService: AgentService,
+  context: AgentRecoveryContext,
+  log: LogFn,
+  v2: OutlineAgentV2Options,
+): Promise<{ groups?: RequirementGroup[]; outline: OutlinePayload }> {
+  const outputFile = context.outputFile || FINAL_AGENT_OUTPUT_FILE;
+  const agentContext: AgentRecoveryContext = { ...context, outputFile };
+  const title = agentContext.title || '技术方案目录自主修复';
+  const persistentKey = `${v2.persistentTaskKey || 'technical-plan-outline-agent-v2'}-p${v2.projectId}`;
+  const basePrompt = buildOutlineAgentRecoveryPrompt(agentContext);
+  const baseFiles = buildOutlineAgentRecoveryFiles(agentContext);
+  const startProgress = agentContext.startProgress || 99;
+  const agentProgress = agentContext.agentProgress || startProgress;
+  const isOriginalExtraction = agentContext.recoveryKind === 'original-outline-extraction';
+
+  await log(agentContext.startLogMessage || '已切换到 Agent 自主修复目录。', startProgress);
+
+  let persistentReady = false;
+  let persistentSessionFile = '';
+  let persistentTaskId = '';
+  const runAgent = async (prompt: string, resumed: boolean): Promise<string> => {
+    const existing = !persistentReady ? loadPersistentAgentTask(persistentKey) : null;
+    if (existing) {
+      persistentSessionFile = String(existing.state.session_file || persistentSessionFile || '');
+      persistentTaskId = String(existing.state.task_id || persistentTaskId || '');
+    }
+    const sameRun = Boolean(existing && persistentSessionFile && persistentTaskId === v2.taskId);
+    const mode: 'create' | 'resume' = (persistentReady || sameRun || (resumed && existing && persistentSessionFile)) ? 'resume' : 'create';
+    // 最终修复的修复轮复用持久工作区，不重写 current-outline.json 等输入，避免覆盖 Agent 已改出的中间结果。
+    const includeFiles = mode === 'create' || isOriginalExtraction;
+    let validatedContent = '';
+    const agentResult = await agentService.runTask({
+      task_id: v2.taskId,
+      title,
+      prompt,
+      output_file: outputFile,
+      files: includeFiles ? baseFiles : [],
+      timeout_ms: FINAL_AGENT_TIMEOUT_MS,
+      max_retries: 0,
+      signal: v2.signal,
+      persistent_task: { task_key: persistentKey, mode, initial_stage: 'outline-agent' },
+      onActivity: createAgentActivityLogHandler(log, agentProgress),
+      validateOutput: (candidate) => {
+        validatedContent = String(candidate?.output_content || candidate?.assistant_text || '').trim();
+        return validatedContent;
+      },
+    });
+    if (isAgentBusyResult(agentResult)) throw createAgentBusyError();
+    persistentReady = true;
+    const content = String(agentResult?.output_content || agentResult?.assistant_text || validatedContent || '').trim();
+    if (!content) throw new Error(isOriginalExtraction ? 'Agent 未返回旧目录提取结果' : 'Agent 未返回目录修复结果');
+    return content;
+  };
+
+  const v2Result = await runAgentV2Task<{
+    content: string;
+    normalized?: { groups?: RequirementGroup[]; outline: OutlinePayload };
+  }>({
+    agentService,
+    projectId: v2.projectId,
+    taskType: v2.taskType,
+    taskId: v2.taskId,
+    title,
+    signal: v2.signal,
+    store: v2.store,
+    resume: v2.resume,
+    maxRepairRounds: v2.maxRepairRounds ?? 2,
+    maxDiagnosticRounds: v2.maxDiagnosticRounds ?? 2,
+    onState: v2.onState,
+    onLog: v2.onLog || (async (message) => { await log(message, agentProgress); }),
+    execute: async ({ repairIssues, guidance, resumed }) => {
+      const prompt = buildOutlineAgentV2RepairPrompt(basePrompt, repairIssues, guidance, outputFile);
+      return { value: { content: await runAgent(prompt, resumed) } };
+    },
+    repair: async ({ repairIssues, guidance, resumed }) => {
+      const prompt = buildOutlineAgentV2RepairPrompt(basePrompt, repairIssues, guidance, outputFile);
+      return { value: { content: await runAgent(prompt, resumed) } };
+    },
+    validate: (output) => {
+      try {
+        const normalized = normalizeAgentOutlineResult(parseAgentJsonContent(output.content), agentContext);
+        return { value: { content: output.content, normalized }, issues: [] };
+      } catch (error) {
+        return { issues: [{ severity: 'blocking', message: `目录输出校验失败：${getErrorMessage(error)}` }] };
+      }
+    },
+  });
+  const normalized = v2Result.value.normalized;
+  if (!normalized) throw new Error('Agent 未返回目录结果');
+  await log(agentContext.validationLogMessage || 'Agent 修复完成，正在进行程序校验。', agentContext.validationProgress || 96);
+  await log(agentContext.successLogMessage || 'Agent 修复结果通过程序校验，准备返回目录。', agentContext.successProgress || 98);
+  return normalized;
+}
+
+export async function runOutlineAgentRecovery(
+  agentService: AgentService | undefined,
+  context: AgentRecoveryContext,
+  log: LogFn,
+  v2?: OutlineAgentV2Options,
+): Promise<{ groups?: RequirementGroup[]; outline: OutlinePayload }> {
   if (!agentService?.runTask) {
     throw new Error('Agent 服务尚未初始化，无法执行目录自主修复');
   }
+  if (v2) return runOutlineAgentRecoveryV2(agentService, context, log, v2);
 
   const outputFile = context.outputFile || FINAL_AGENT_OUTPUT_FILE;
   const agentContext: AgentRecoveryContext = { ...context, outputFile };
@@ -2455,7 +2598,12 @@ export async function runOutlineAgentRecovery(agentService: AgentService | undef
   return result;
 }
 
-export async function repairFinalOutlineWithAgent(agentService: AgentService | undefined, context: AgentRecoveryContext, log: LogFn): Promise<{ groups?: RequirementGroup[]; outline: OutlinePayload }> {
+export async function repairFinalOutlineWithAgent(
+  agentService: AgentService | undefined,
+  context: AgentRecoveryContext,
+  log: LogFn,
+  v2?: OutlineAgentV2Options,
+): Promise<{ groups?: RequirementGroup[]; outline: OutlinePayload }> {
   return runOutlineAgentRecovery(agentService, {
     ...context,
     recoveryKind: context.recoveryKind || 'final-outline-repair',
@@ -2467,10 +2615,16 @@ export async function repairFinalOutlineWithAgent(agentService: AgentService | u
     validationProgress: context.validationProgress || 98,
     successLogMessage: context.successLogMessage || 'Agent 修复结果通过程序校验，准备保存目录。',
     successProgress: context.successProgress || 99,
-  }, log);
+  }, log, v2);
 }
 
-async function extractOriginalOutlineFirstPassWithAgent(agentService: AgentService | undefined, payload: Record<string, unknown> | undefined, originalPlanMarkdown: string, log: LogFn): Promise<OutlinePayload> {
+async function extractOriginalOutlineFirstPassWithAgent(
+  agentService: AgentService | undefined,
+  payload: Record<string, unknown> | undefined,
+  originalPlanMarkdown: string,
+  log: LogFn,
+  v2?: OutlineAgentV2Options,
+): Promise<OutlinePayload> {
   const result = await runOutlineAgentRecovery(agentService, {
     recoveryKind: 'original-outline-extraction',
     title: '原方案旧目录智能提取',
@@ -2484,7 +2638,7 @@ async function extractOriginalOutlineFirstPassWithAgent(agentService: AgentServi
     validationProgress: 14,
     successLogMessage: 'Agent 旧目录提取通过程序校验。',
     successProgress: 14,
-  }, log);
+  }, log, v2);
   return result.outline;
 }
 
@@ -2532,9 +2686,16 @@ async function completeOriginalOutlineWithAgent(agentService: AgentService | und
   return completed.outline;
 }
 
-export async function extractOriginalOutlineWithAgent(agentService: AgentService | undefined, workspaceStore: OutlineWorkspaceStore | undefined, payload: Record<string, unknown> | undefined, originalPlanMarkdown: string, log: LogFn): Promise<OutlinePayload> {
+export async function extractOriginalOutlineWithAgent(
+  agentService: AgentService | undefined,
+  workspaceStore: OutlineWorkspaceStore | undefined,
+  payload: Record<string, unknown> | undefined,
+  originalPlanMarkdown: string,
+  log: LogFn,
+  v2?: OutlineAgentV2Options,
+): Promise<OutlinePayload> {
   clearOriginalOutlineRuntime(workspaceStore);
-  const outline = await extractOriginalOutlineFirstPassWithAgent(agentService, payload, originalPlanMarkdown, log);
+  const outline = await extractOriginalOutlineFirstPassWithAgent(agentService, payload, originalPlanMarkdown, log, v2);
   return completeOriginalOutlineWithAgent(agentService, originalPlanMarkdown, outline, log);
 }
 
@@ -2689,6 +2850,7 @@ export async function runFinalOutlineGate(params: {
   workflowKind: string;
   outlineExpansionMode: 'original-only' | 'ai-complement';
   log: LogFn;
+  agentV2?: OutlineAgentV2Options;
 }): Promise<{ outline: OutlinePayload; groups: RequirementGroup[] }> {
   const { aiService, agentService, log } = params;
   const context: FinalOutlineContext = {
@@ -2707,7 +2869,7 @@ export async function runFinalOutlineGate(params: {
       recoveryReason: finalReview.suggestions.join('；'),
       startLogMessage: '开发者模式已强制切换到 Agent 修复目录。',
       startProgress: 98,
-    }, log);
+    }, log, params.agentV2);
     return { outline: (repaired as { outline: OutlinePayload }).outline, groups: (repaired as { groups?: RequirementGroup[] }).groups || context.groups };
   }
   let finalReview: OutlineReview;
@@ -2722,7 +2884,7 @@ export async function runFinalOutlineGate(params: {
       recoveryReason: finalReview.suggestions.join('；'),
       startLogMessage: `最终目录审核结果格式无效，已切换到 Agent 自主审查并修复目录：${getErrorMessage(error)}`,
       startProgress: 98,
-    }, log);
+    }, log, params.agentV2);
     return { outline: (repaired as { outline: OutlinePayload }).outline, groups: (repaired as { groups?: RequirementGroup[] }).groups || context.groups };
   }
   if (finalReview.passed) {
@@ -2737,7 +2899,7 @@ export async function runFinalOutlineGate(params: {
         recoveryReason: validationReview.suggestions.join('；'),
         startLogMessage: `最终目录审核通过但程序校验未通过，已切换到 Agent 修复目录：${getErrorMessage(error)}`,
         startProgress: 98,
-      }, log);
+      }, log, params.agentV2);
       return { outline: (repaired as { outline: OutlinePayload }).outline, groups: (repaired as { groups?: RequirementGroup[] }).groups || context.groups };
     }
     await log('最终目录程序校验通过，准备保存目录。', 99);
@@ -2751,7 +2913,7 @@ export async function runFinalOutlineGate(params: {
     recoveryReason,
     startLogMessage: '最终目录审核未通过，已按系统推荐方案自动修复目录。',
     startProgress: 98,
-  }, log);
+  }, log, params.agentV2);
   return { outline: (repaired as { outline: OutlinePayload }).outline, groups: (repaired as { groups?: RequirementGroup[] }).groups || context.groups };
 }
 

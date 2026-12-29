@@ -192,6 +192,7 @@ interface WebBridge {
     startGlobalFactsGeneration: (payload?: unknown) => Promise<unknown>;
     startContentGeneration: (payload?: unknown) => Promise<unknown>;
     pauseContentGeneration: () => Promise<unknown>;
+    cancelTask: (type?: string, reason?: string) => Promise<unknown>;
     startRejectionItemsExtraction: (payload?: unknown) => Promise<unknown>;
     startRejectionCheck: (payload?: unknown) => Promise<unknown>;
     startDuplicateAnalysis: (payload?: unknown) => Promise<unknown>;
@@ -348,6 +349,7 @@ export function installWebBridge(): void {
       startGlobalFactsGeneration: (payload?: unknown) => tasksApi.startGlobalFactsGeneration(payload as Record<string, unknown> | undefined),
       startContentGeneration: (payload?: unknown) => tasksApi.startContentGeneration(payload as Record<string, unknown> | undefined),
       pauseContentGeneration: () => tasksApi.pauseContentGeneration(),
+      cancelTask: (type?: string, reason?: string) => tasksApi.cancelTask(type, reason),
       startRejectionItemsExtraction: (payload?: unknown) => tasksApi.startRejectionItemsExtraction(payload as Record<string, unknown> | undefined),
       startRejectionCheck: (payload?: unknown) => tasksApi.startRejectionCheck(payload as Record<string, unknown> | undefined),
       startDuplicateAnalysis: (payload?: unknown) => tasksApi.startDuplicateAnalysis(payload as Record<string, unknown> | undefined),
