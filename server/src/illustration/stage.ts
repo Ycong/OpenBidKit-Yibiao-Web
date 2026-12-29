@@ -65,7 +65,7 @@ export interface IllustrationStageDeps {
   sections: IllustrationStageSection[];
   /** 全文配图总上限 */
   maxFigures: number;
-  /** 单小节最多规划几张，默认 2 */
+  /** 单小节最多规划几张，默认 3（覆盖 SVG / HTML / AI 三类各 1 张） */
   maxPerSection?: number;
   /** 分生成方式上限（客户端键 ai / mermaid / html）；未传时仅启用 SVG 且上限为 maxFigures */
   kindBudgets?: IllustrationKindBudgets;
@@ -241,7 +241,7 @@ export async function runIllustrationStage(deps: IllustrationStageDeps): Promise
   if (!targets.length) return result;
 
   result.ran = true;
-  const maxPerSection = Math.max(1, Math.min(3, Math.round(Number(deps.maxPerSection) || 2)));
+  const maxPerSection = Math.max(1, Math.min(3, Math.round(Number(deps.maxPerSection) || 3)));
 
   // ── 规划阶段 ──────────────────────────────────────────────────────────────
   await deps.onPhase?.('illustration-planning', { total: targets.length });
@@ -335,15 +335,22 @@ export async function runIllustrationStage(deps: IllustrationStageDeps): Promise
   }
   let generatedCount = 0;
   let failedCount = 0;
+  let pauseDetected = false;
 
   await runWithConcurrency([...bySection.values()], Number(deps.concurrency) || 2, async (entries) => {
-    throwIfPaused(deps);
+    if (deps.isPauseRequested?.()) {
+      pauseDetected = true;
+      return;
+    }
     const section = targets.find((item) => item.id === entries[0].sectionId);
     if (!section) return;
     let content = section.baseContent;
     let lastFigure: { assetUrl: string; caption: string } | null = null;
     for (const entry of entries) {
-      throwIfPaused(deps);
+      if (deps.isPauseRequested?.()) {
+        pauseDetected = true;
+        break;
+      }
       await updateItemGeneration(entry.itemId, { status: 'running', mode: 'normal' });
       try {
         const generated = await generateSelectedEntry(entry, section.id, deps);
@@ -366,7 +373,8 @@ export async function runIllustrationStage(deps: IllustrationStageDeps): Promise
       } catch (error) {
         if (isAbortLike(error)) {
           await updateItemGeneration(entry.itemId, { status: 'pending', mode: 'normal' });
-          throw error;
+          pauseDetected = true;
+          break;
         }
         failedCount += 1;
         result.failedByKind[entry.planKind] += 1;
@@ -389,14 +397,19 @@ export async function runIllustrationStage(deps: IllustrationStageDeps): Promise
         },
       });
     }
+    // 已完成的配图先回写正文，再响应暂停，避免暂停丢图。
     if (lastFigure && content !== section.content) {
       await deps.onSectionUpdated?.({ sectionId: section.id, content, figure: lastFigure });
     }
+    if (deps.isPauseRequested?.()) pauseDetected = true;
   });
 
   result.generated = generatedCount;
   result.failed = failedCount;
   result.plan = clonePlan(plan);
+  if (pauseDetected) {
+    throw deps.createPauseError?.() || new Error('正文配图已暂停');
+  }
   return result;
 }
 

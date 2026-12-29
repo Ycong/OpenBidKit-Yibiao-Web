@@ -241,3 +241,44 @@ test('runIllustrationStage replaceExisting 先移除旧配图再重新生成', a
     await closeImageRenderer();
   }
 });
+
+test('runIllustrationStage 暂停时先保存已生成配图再抛出暂停错误', async (t) => {
+  if (!isImageRendererAvailable()) {
+    t.skip('未找到可用的 Chromium/Chrome');
+    return;
+  }
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-stage-pause-'));
+  try {
+    let paused = false;
+    const updated: string[] = [];
+    await assert.rejects(
+      () => runIllustrationStage({
+        workspaceDir,
+        ai: {
+          collectJsonResponse: async () => ({
+            figures: [
+              { kind: 'svg', svg_mode: 'diagram', frame_size: 'wide', caption: '实施流程', prompt: '画流程', insert_after: '第一段' },
+              { kind: 'svg', svg_mode: 'diagram', frame_size: 'wide', caption: '保障措施', prompt: '画保障', insert_after: '第二段' },
+            ],
+          }),
+          chat: async () => {
+            paused = true;
+            return SVG_SOURCE;
+          },
+        },
+        sections: [{ id: 's1', title: '实施', content: '第一段内容。\n\n第二段内容。' }],
+        maxFigures: 2,
+        isPauseRequested: () => paused,
+        createPauseError: () => new Error('正文配图已暂停'),
+        onSectionUpdated: async (info) => { updated.push(info.content); },
+      }),
+      /正文配图已暂停/,
+    );
+    assert.equal(updated.length, 1, '已生成的第一张图应回写正文');
+    assert.match(updated[0], /!\[实施流程\]\(yibiao-asset:\/\/generated-images\//);
+    assert.doesNotMatch(updated[0], /保障措施/);
+  } finally {
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
+    await closeImageRenderer();
+  }
+});

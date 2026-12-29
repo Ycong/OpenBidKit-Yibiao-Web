@@ -3894,7 +3894,9 @@ workspace 文件说明：
     await updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, technicalPlan as unknown as boolean);
 
     const workspaceDir = createWorkspacePaths(ctx.projectId).workspaceDir;
-    const stageResult = await runIllustrationStage({
+    let stageResult: Awaited<ReturnType<typeof runIllustrationStage>>;
+    try {
+      stageResult = await runIllustrationStage({
       workspaceDir,
       ai: {
         collectJsonResponse: (request) => aiService.collectJsonResponse(request),
@@ -3957,7 +3959,13 @@ workspace 文件说明：
         logs = [...logs, message];
         writeDeveloperLog('illustration.stage', { message });
       },
-    });
+      });
+    } catch (error) {
+      if (isContentGenerationPausedError(error)) {
+        await persistPausedContentGeneration('正文生成已在配图阶段暂停，可导出当前已完成内容，稍后继续。');
+      }
+      throw error;
+    }
 
     logs = [...logs, stageResult.ran
       ? `正文配图完成：规划 ${stageResult.planned} 张（AI ${stageResult.plannedByKind.ai}、SVG ${stageResult.plannedByKind.mermaid}、HTML ${stageResult.plannedByKind.html}），选中 ${stageResult.selected} 张，成功 ${stageResult.generated} 张${stageResult.failed ? `，失败 ${stageResult.failed} 张` : ''}。`
