@@ -131,3 +131,21 @@ test('mergeRuleTableFills: 手工 from 修改保留 AI 补行与其它原表行'
     { from: 3, cells: [{ column: 2, value: 'AI 第 3 行' }] },
   ]);
 });
+
+test('mergeRuleTableFills: 修改原表行不重排 AI 追加在末尾的 like 行', () => {
+  const persisted: BidTemplateRuleTableFill[] = [{
+    field_ids: ['f1'],
+    rows: [
+      { from: 2, cells: [{ column: 2, value: 'AI 原值' }] },
+      { from: 3, cells: [{ column: 2, value: 'AI 第 3 行' }] },
+      { like: 2, cells: [{ column: 0, value: '3' }, { column: 1, value: 'AI 新增行' }, { column: 2, value: '页' }] },
+    ],
+  }];
+  const incoming: BidTemplateRuleTableFill[] = [{
+    field_ids: ['f1'],
+    rows: [{ from: 2, cells: [{ column: 2, value: '手工修改' }] }],
+  }];
+  const merged = mergeRuleTableFills(persisted, incoming);
+  assert.deepEqual(merged[0].rows.map((row) => row.from ?? `like${row.like}`), [2, 3, 'like2']);
+  assert.deepEqual(merged[0].rows[0].cells, [{ column: 2, value: '手工修改' }]);
+});

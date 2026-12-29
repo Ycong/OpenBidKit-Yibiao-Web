@@ -446,13 +446,16 @@ export function mergeRuleTableFills(persisted: BidTemplateRuleTableFill[], incom
       if (typeof row.from === 'number') {
         const existing = rows.findIndex((item) => item.from === row.from);
         if (existing >= 0) rows[existing] = row;
-        else rows.push(row);
+        else {
+          // 新出现的 from 行按所照行号插入，保持既有 like 行的相对位置不变。
+          const insertAt = rows.findIndex((item) => (item.from ?? item.like ?? 0) > row.from!);
+          if (insertAt >= 0) rows.splice(insertAt, 0, row);
+          else rows.push(row);
+        }
       } else if (typeof row.like === 'number' || row.group !== undefined || Array.isArray(row.values)) {
         rows.push(row);
       }
     }
-    // from 行须递增（RuleTableWriter 校验）；按所照行号稳定排序保留 like 的插入位置。
-    rows.sort((a, b) => (a.from ?? a.like ?? 0) - (b.from ?? b.like ?? 0));
     merged[index] = { ...base, rows };
   }
   return merged;
