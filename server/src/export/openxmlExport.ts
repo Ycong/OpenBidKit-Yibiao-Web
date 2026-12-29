@@ -182,14 +182,12 @@ export async function assembleWholeDocumentHtml(
       }
       let body = '';
       const label = meta.number ? `${meta.number} ${title}` : title;
-      if (isHtmlBodyContentMode(contentMode)) {
-        const content = String(item.content || '').trim();
-        if (content) {
-          body = await markdownToRestrictedHtml(content, warnings, label);
-        } else {
-          warnings.push(`小节 ${label} 未生成正文，仅保留标题与占位`);
-          body = '<p><em>【待填写】本节正文尚未生成</em></p>';
-        }
+      const content = String(item.content || '').trim();
+      if (content) {
+        body = await markdownToRestrictedHtml(content, warnings, label);
+      } else if (isHtmlBodyContentMode(contentMode)) {
+        warnings.push(`小节 ${label} 未生成正文，仅保留标题与占位`);
+        body = '<p><em>【待填写】本节正文尚未生成</em></p>';
       } else {
         body = '<p><em>【待填写】本节内容待补充</em></p>';
       }

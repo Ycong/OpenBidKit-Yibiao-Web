@@ -42,6 +42,21 @@ test('assembleWholeDocumentHtml: 商务章节输出空 business section，技术
   assert.match(assembled.html, /data-yb-export-page-template="true"/);
 });
 
+test('assembleWholeDocumentHtml: 已生成的商务表格正文渲染为表格而非待填写占位', async () => {
+  const outline = [
+    {
+      id: '1', title: '技术要求点对点应答表', contentMode: 'rule-page',
+      content: '| 序号 | 评审因素/条款 | 招标要求 | 响应说明 | 页码 |\n| --- | --- | --- | --- | --- |\n| 1 | 实施方案 | 提供实施方案 | 完全响应 | 【待填写：页码】 |',
+    },
+    { id: '2', title: '未生成的商务章节', contentMode: 'template-fill' },
+  ];
+  const assembled = await assembleWholeDocumentHtml(outline);
+  assert.match(assembled.html, /<table>/);
+  assert.match(assembled.html, /完全响应/);
+  assert.match(assembled.html, /【待填写：页码】/);
+  assert.match(assembled.html, /未生成的商务章节<\/h1>\n<p><em>【待填写】本节内容待补充<\/em><\/p>/);
+});
+
 test('assembleWholeDocumentHtml: 未抽取商务模板的非正文叶子输出待填写占位并告警', async () => {
   const outline = [
     { id: '1', title: '投标函', contentMode: 'bid-letter' },

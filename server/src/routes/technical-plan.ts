@@ -4,8 +4,15 @@
 import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
+import { getAiService } from '../ai/service';
+import { buildMerged } from '../config/store';
 import { createTechnicalPlanStore } from '../technical-plan/store';
 import { createBidTemplateService } from '../technical-plan/bidTemplate';
+import {
+  collectBusinessTableLeaves,
+  generateBusinessTableContent,
+  type BusinessTableContext,
+} from '../technical-plan/businessTables';
 import { collectParsedImports } from '../document/multipart';
 
 export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPluginOptions): Promise<void> {
@@ -88,6 +95,64 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     } catch (error) {
       const message = (error as Error).message || '商务模板字段回填失败';
       req.log.warn({ err: error, projectId }, 'bid-template fields failed');
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  // 商务表格自动生成（Web 简化版）：对 rule-page / bid-opening-summary / priced-boq 叶子生成 Markdown 表格正文。
+  app.post('/technical-plan/business-tables/generate', async (req, reply) => {
+    const projectId = Number(getProjectId(req));
+    const body = bodyOf(req) || {};
+    const requestedIds = new Set<string>(
+      [
+        ...(typeof body.itemId === 'string' ? [body.itemId] : []),
+        ...(Array.isArray(body.itemIds) ? body.itemIds.map((id) => String(id || '')) : []),
+      ].filter(Boolean),
+    );
+    try {
+      const state = await store.loadTechnicalPlan(projectId);
+      const outline = (state.outlineData as { outline?: Array<Record<string, unknown>> } | null)?.outline || [];
+      const allLeaves = collectBusinessTableLeaves(outline);
+      const targets = requestedIds.size ? allLeaves.filter((leaf) => requestedIds.has(leaf.id)) : allLeaves;
+      if (!targets.length) {
+        return reply.code(400).send({
+          error: requestedIds.size
+            ? '指定的章节不是可自动生成的商务表格（仅支持 rule-page / bid-opening-summary / priced-boq）。'
+            : '当前目录没有可自动生成的商务表格章节（仅支持 rule-page / bid-opening-summary / priced-boq）。',
+        });
+      }
+      const project = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
+      if (!project) return reply.code(404).send({ error: '项目不存在。' });
+      const config = await buildMerged(prisma, project.ownerId);
+      const ai = getAiService();
+      const chat = (request: Record<string, unknown>) => ai.chat({ ...config, __sseProjectId: projectId }, request);
+      const context: BusinessTableContext = {
+        projectOverview: String((state as { projectOverview?: string }).projectOverview || ''),
+        techRequirements: String((state as { techRequirements?: string }).techRequirements || ''),
+        bidAnalysisTasks: ((state as { bidAnalysisTasks?: BusinessTableContext['bidAnalysisTasks'] }).bidAnalysisTasks) || {},
+        globalFacts: ((state as { globalFacts?: BusinessTableContext['globalFacts'] }).globalFacts) || [],
+        outline,
+      };
+      const generated: Array<{ id: string; title: string; contentMode: string; content: string }> = [];
+      const warnings: string[] = [];
+      for (const leaf of targets) {
+        try {
+          const content = await generateBusinessTableContent({ leaf, context }, chat);
+          await store.saveChapterContent(projectId, { nodeId: leaf.id, content });
+          generated.push({ id: leaf.id, title: leaf.title, contentMode: leaf.contentMode, content });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          warnings.push(`${leaf.title}：${message}`);
+          req.log.warn({ err: error, projectId, itemId: leaf.id }, 'business table generate failed');
+        }
+      }
+      if (!generated.length) {
+        return reply.code(400).send({ error: warnings.join('；') || '商务表格生成失败。' });
+      }
+      return { ok: true, generated, warnings, state: await store.loadTechnicalPlan(projectId) };
+    } catch (error) {
+      const message = (error as Error).message || '商务表格生成失败';
+      req.log.warn({ err: error, projectId }, 'business tables generate failed');
       return reply.code(400).send({ error: message });
     }
   });

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
 import { useToast } from '../../../shared/ui';
 import { useConfirmAction } from '../hooks/useConfirmAction';
-import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanWorkflowKind } from '../types';
+import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
 import type { KnowledgeBaseIndex, KnowledgeDocument } from '../../knowledge-base/types';
 import type {
   OutlineData,
@@ -18,6 +18,27 @@ import type {
 import type { ExportFormatConfig } from '../../../shared/types/exportFormat';
 import { DEFAULT_EXPORT_FORMAT } from '../../../shared/types/exportFormat';
 import { formatOutlineTitle } from '../../../shared/utils/outlineNumbering';
+
+/** 可自动生成表格正文的商务类叶子内容模式（与服务端 businessTables.ts 保持一致）。 */
+const BUSINESS_TABLE_CONTENT_MODES = new Set(['rule-page', 'bid-opening-summary', 'priced-boq']);
+
+function collectBusinessTableLeaves(items: OutlineItem[] | undefined): OutlineItem[] {
+  const leaves: OutlineItem[] = [];
+  const walk = (list: OutlineItem[] | undefined) => {
+    for (const item of list || []) {
+      const children = item.children || [];
+      if (children.length) {
+        walk(children);
+        continue;
+      }
+      const mode = String((item as { contentMode?: string; content_mode?: string }).contentMode
+        ?? (item as { content_mode?: string }).content_mode ?? '');
+      if (BUSINESS_TABLE_CONTENT_MODES.has(mode)) leaves.push(item);
+    }
+  };
+  walk(items);
+  return leaves;
+}
 
 interface OutlineEditPageProps {
   workflowKind: TechnicalPlanWorkflowKind;
@@ -34,6 +55,7 @@ interface OutlineEditPageProps {
   onOutlineConfigChange: (config: { referenceKnowledgeDocumentIds: string[]; outlineMode: OutlineMode; outlineExpansionMode: OutlineExpansionMode; mirrorProcurementEnabled: boolean; outlineWordControlOptions: OutlineWordControlOptions }) => void;
   onOutlineSaved: (request: SaveOutlineRequest) => Promise<void>;
   onSortGuardChange?: (guard: OutlineSortGuard | null) => void;
+  onBusinessTablesGenerated?: (state: TechnicalPlanState) => void;
 }
 
 interface OutlineSortGuard {
@@ -338,6 +360,7 @@ function OutlineEditPage({
   onOutlineConfigChange,
   onOutlineSaved,
   onSortGuardChange,
+  onBusinessTablesGenerated,
 }: OutlineEditPageProps) {
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -371,11 +394,17 @@ function OutlineEditPage({
   const [activeCoverageIndex, setActiveCoverageIndex] = useState<number | null>(null);
   const [bidTemplateMeta, setBidTemplateMeta] = useState<{ chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string } | null>(null);
   const [bidTemplateBusy, setBidTemplateBusy] = useState(false);
+  const [businessTablesBusy, setBusinessTablesBusy] = useState(false);
   const logListRef = useRef<HTMLDivElement | null>(null);
   const sortIdMapRef = useRef<Record<string, string>>({});
   const { showToast } = useToast();
   const { confirmAsync: confirmOutlineAction, dialogElement: outlineConfirmDialog } = useConfirmAction();
   const activeOutlineData = sorting ? draftOutlineData : outlineData;
+  const businessTableLeaves = useMemo(
+    () => collectBusinessTableLeaves(activeOutlineData?.outline),
+    [activeOutlineData],
+  );
+  const businessTableLeafCount = businessTableLeaves.length;
   const selectedItem = activeOutlineData && selectedItemId ? findOutlineItem(activeOutlineData.outline, selectedItemId) : null;
   const proposalCoverage = task?.stats?.proposalStructureCoverage || null;
   const coverageByNodeId = useMemo(() => collectCoverageByNodeId(proposalCoverage), [proposalCoverage]);
@@ -545,6 +574,39 @@ function OutlineEditPage({
   useEffect(() => {
     void loadBidTemplateState();
   }, [outlineData]);
+
+  const generateBusinessTables = async () => {
+    if (businessTablesBusy || generating || contentMutationLocked) return;
+    if (!businessTableLeaves.length) {
+      showToast('当前目录没有可自动生成的商务表格章节（规则和页码 / 开标一览表 / 已标价工程量清单）', 'info');
+      return;
+    }
+    const filledCount = businessTableLeaves.filter((item) => item.content?.trim()).length;
+    if (filledCount > 0) {
+      const ok = await confirmOutlineAction({
+        title: '确认重新生成商务表格',
+        description: `当前有 ${filledCount} 节商务表格已有正文，重新生成将覆盖这些章节的内容，是否继续？`,
+        confirmText: '重新生成',
+        cancelText: '取消',
+      });
+      if (!ok) return;
+    }
+    try {
+      setBusinessTablesBusy(true);
+      const result = await window.yibiao?.technicalPlan.generateBusinessTables();
+      if (result?.state) onBusinessTablesGenerated?.(result.state as unknown as TechnicalPlanState);
+      const generatedCount = result?.generated?.length || 0;
+      const warningCount = result?.warnings?.length || 0;
+      showToast(
+        `商务表格已生成：${generatedCount} 节${warningCount ? `，${warningCount} 节失败（${result?.warnings?.[0] || ''}）` : ''}`,
+        warningCount ? 'info' : 'success',
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '商务表格生成失败', 'error');
+    } finally {
+      setBusinessTablesBusy(false);
+    }
+  };
 
   const openGenerationDialog = () => {
     if (sorting) {
@@ -1235,6 +1297,17 @@ function OutlineEditPage({
               title="从招标原件 Word 抽取商务章节模板并扫描待填字段（整本导出时自动并入）"
             >
               {bidTemplateBusy ? '正在抽取商务模板' : bidTemplateMeta ? `重新抽取商务模板（${bidTemplateMeta.chapters?.length || 0} 章）` : '抽取商务模板'}
+            </button>
+          )}
+          {businessTableLeafCount > 0 && (
+            <button
+              type="button"
+              className="secondary-action"
+              onClick={() => void generateBusinessTables()}
+              disabled={businessTablesBusy || generating || contentMutationLocked || sorting}
+              title="按招标分析结果与全局事实，为规则和页码 / 开标一览表 / 已标价工程量清单等章节生成表格正文（缺失数据标记为【待填写】）"
+            >
+              {businessTablesBusy ? '正在生成商务表格' : `生成商务表格（${businessTableLeafCount} 节）`}
             </button>
           )}
           <button

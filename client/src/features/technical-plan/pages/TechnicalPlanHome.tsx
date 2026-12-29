@@ -1125,6 +1125,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
             });
           }}
           onOutlineSaved={saveOutline}
+          onBusinessTablesGenerated={(nextState) => setState((prev) => ({ ...prev, ...nextState }))}
           onSortGuardChange={(guard) => {
             sortGuardRef.current = guard;
           }}

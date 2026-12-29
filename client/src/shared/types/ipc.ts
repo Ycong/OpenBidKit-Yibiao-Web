@@ -497,6 +497,7 @@ export interface YibiaoBridge {
     getBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string } | null; fields: Record<string, unknown> | null; hasFilled: boolean }>;
     extractBidTemplate: () => Promise<{ ok: boolean; meta: { chapters?: Array<{ id?: string; title?: string }>; warnings?: string[]; extractedAt?: string } | null; fieldCount: number; candidates: unknown[] }>;
     saveBidTemplateFields: (values: unknown[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number }>;
+    generateBusinessTables: (payload?: { itemId?: string; itemIds?: string[] }) => Promise<{ ok: boolean; generated: Array<{ id: string; title: string; contentMode: string; content: string }>; warnings: string[]; state: TechnicalPlanState }>;
   };
   duplicateCheck: {
     loadState: () => Promise<DuplicateCheckWorkspaceState>;

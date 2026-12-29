@@ -85,7 +85,17 @@ export const technicalPlanApi = {
   saveBidTemplateFields(values: unknown[]): Promise<{ ok: boolean; filled: boolean; fieldCount: number }> {
     return http.post<{ ok: boolean; filled: boolean; fieldCount: number }>('/technical-plan/bid-template/fields', { values }).then((r) => r.data);
   },
+  generateBusinessTables(payload: { itemId?: string; itemIds?: string[] } = {}): Promise<BusinessTablesGenerateResult> {
+    return http.post<BusinessTablesGenerateResult>('/technical-plan/business-tables/generate', payload).then((r) => r.data);
+  },
 };
+
+export interface BusinessTablesGenerateResult {
+  ok: boolean;
+  generated: Array<{ id: string; title: string; contentMode: string; content: string }>;
+  warnings: string[];
+  state: TechnicalPlanState;
+}
 
 export interface BidTemplateState {
   ok: boolean;
