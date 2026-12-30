@@ -43,6 +43,24 @@ export const tasksApi = {
   startGlobalFactsGeneration(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/start-global-facts-generation', payload ?? {}).then((r) => r.data);
   },
+  startBidTemplateExtraction(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return http.post<BackgroundTaskState>('/tasks/start-bid-template-extraction', payload ?? {}).then((r) => r.data);
+  },
+  startBidTemplateRuleTables(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return http.post<BackgroundTaskState>('/tasks/start-bid-template-rule-tables', payload ?? {}).then((r) => r.data);
+  },
+  startBidTemplateAutoFill(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return http.post<BackgroundTaskState>('/tasks/start-bid-template-auto-fill', payload ?? {}).then((r) => r.data);
+  },
+  startBusinessTablesGeneration(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return http.post<BackgroundTaskState>('/tasks/start-business-tables-generation', payload ?? {}).then((r) => r.data);
+  },
+  startOutlineAdjustment(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return http.post<BackgroundTaskState>('/tasks/start-outline-adjustment', payload ?? {}).then((r) => r.data);
+  },
+  startGlobalFactsAdjustment(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return http.post<BackgroundTaskState>('/tasks/start-global-facts-adjustment', payload ?? {}).then((r) => r.data);
+  },
   startContentGeneration(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/start-content-generation', payload ?? {}).then((r) => r.data);
   },

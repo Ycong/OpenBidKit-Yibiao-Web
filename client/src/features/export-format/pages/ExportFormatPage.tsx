@@ -75,6 +75,7 @@ import {
   applyExportLayoutPreset,
   applyExportThemePreset,
 } from '../exportFormatPresets';
+import TemplateWordPreview from '../components/TemplateWordPreview';
 
 type TemplateTab = 'quick' | 'layout' | 'cover' | 'heading' | 'body' | 'table' | 'image';
 type TableCellStyleKey = 'header_row' | 'first_column' | 'body_cell';
@@ -710,7 +711,6 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
   }, [mode, showToast, templateId]);
 
   const isDirty = useMemo(() => !savedConfig || JSON.stringify(config) !== JSON.stringify(savedConfig), [config, savedConfig]);
-  const previewStyle = useMemo<CSSProperties>(() => buildExportFormatCssVars(config), [config]);
   const fontOptions = useMemo(() => mergeFontOptions(FONT_OPTIONS, collectConfigFonts(config), systemFonts), [config, systemFonts]);
 
   const updateTemplate = useCallback((updates: Partial<ExportFormatConfig>) => {
@@ -1902,7 +1902,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
             {renderActiveSettings()}
           </Card>
         </div>
-        <TemplatePreview config={config} previewStyle={previewStyle} />
+        <TemplateWordPreview config={config} />
       </div>
       <DialogContent
         open={exportProgress.open}
@@ -1967,7 +1967,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
                 退出全屏
               </Button>
             </Dialog.Close>
-            <TemplatePreview config={config} previewStyle={previewStyle} />
+            <TemplateWordPreview config={config} />
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

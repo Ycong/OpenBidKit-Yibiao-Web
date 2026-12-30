@@ -20,6 +20,7 @@ import { DEFAULT_EXPORT_FORMAT } from '../../../shared/types/exportFormat';
 import { buildExportFormatCssVars } from '../../../shared/utils/exportFormatCss';
 import { formatOutlineTitle } from '../../../shared/utils/outlineNumbering';
 import WordPreviewDialog from '../components/WordPreviewDialog';
+import BusinessChapterPreviewDialog from '../components/BusinessChapterPreviewDialog';
 import aiImageExampleUrl from '../../../../assets/generate_img_example/ai.png';
 import mermaidImageExampleUrl from '../../../../assets/generate_img_example/mermaid.png';
 import htmlImageExampleUrl from '../../../../assets/generate_img_example/html.png';
@@ -67,6 +68,20 @@ const statusLabels: Record<TreeStatus, string> = {
   partial: '部分生成',
   planning: '编排中',
 };
+
+// 可由商务模板预览接口单独切章的章节内容类型（与商务模板抽取范围保持一致）。
+const BUSINESS_TEMPLATE_PREVIEW_MODES = new Set([
+  'template-fill',
+  'bid-letter',
+  'policy-declaration',
+  'product-config-list',
+  'priced-boq',
+  'bid-opening-summary',
+  'itemized-pricing',
+  'energy-eco-list',
+  'rule-page',
+  'manual-fill',
+]);
 
 const imageModelStatusLabels: Record<ImageModelStatus, string> = {
   untested: '未测试',
@@ -387,6 +402,7 @@ function ContentEditPage({
   const [pendingMinimumWordsChoice, setPendingMinimumWordsChoice] = useState<PendingMinimumWordsChoice | null>(null);
   const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
   const [wordPreviewOpen, setWordPreviewOpen] = useState(false);
+  const [businessPreviewOpen, setBusinessPreviewOpen] = useState(false);
   const [pausePending, setPausePending] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormatConfig>(DEFAULT_EXPORT_FORMAT);
   const [developerMode, setDeveloperMode] = useState(false);
@@ -400,6 +416,12 @@ function ContentEditPage({
   const firstLeafId = leaves[0]?.id || '';
   const selectedItem = outlineData?.outline && selectedItemId ? findItem(outlineData.outline, selectedItemId) : null;
   const selectedIsLeaf = Boolean(selectedItem && !selectedItem.children?.length);
+  const selectedIsBusinessChapter = Boolean(
+    selectedItem
+    && selectedIsLeaf
+    && selectedItem.contentMode
+    && BUSINESS_TEMPLATE_PREVIEW_MODES.has(selectedItem.contentMode),
+  );
   const selectedContent = selectedItem && selectedIsLeaf ? getLeafContent(selectedItem, sections) : '';
   const previewOutline = useMemo<OutlineItem[]>(
     () => (selectedItem && selectedIsLeaf && selectedContent.trim() ? [{ ...selectedItem, content: selectedContent }] : []),
@@ -1446,6 +1468,11 @@ function ContentEditPage({
             <div className={READER_ACTIONS_CLASS}>
               <span className={cn(STATUS_BADGE_CLASS, STATUS_TONE_CLASS[selectedStatus])}>{statusLabels[selectedStatus]}</span>
               <Button variant="secondary" size="lg" onClick={() => setWordPreviewOpen(true)} disabled={!previewOutline.length}>Word 预览</Button>
+              {selectedIsBusinessChapter && (
+                <Button variant="secondary" size="lg" onClick={() => setBusinessPreviewOpen(true)} disabled={!selectedItem?.id}>
+                  商务 Word 预览
+                </Button>
+              )}
               {editing ? (
                 <>
                   <Button variant={isPreviewing ? 'secondary' : 'primary'} size="lg" onClick={togglePreview}>
@@ -1924,6 +1951,12 @@ function ContentEditPage({
         outline={previewOutline}
         exportFormat={exportFormat}
         projectName={outlineData?.project_name}
+      />
+      <BusinessChapterPreviewDialog
+        open={businessPreviewOpen}
+        onOpenChange={setBusinessPreviewOpen}
+        nodeId={selectedItem?.id || ''}
+        title={selectedItem ? `${selectedItem.id} ${selectedItem.title}` : '商务章节 Word 预览'}
       />
     </div>
   );

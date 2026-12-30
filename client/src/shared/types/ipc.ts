@@ -502,11 +502,16 @@ export interface YibiaoBridge {
       state?: TechnicalPlanState;
       markdown?: string;
     }>;
+    removeTenderDocument: (sourceId: string) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown: string }>;
+    removeOriginalPlanDocument: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
+    importPricedBoqDocument: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown?: string }>;
+    removePricedBoqDocument: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     checkBidSections: () => Promise<{ hasMultiple: boolean; totalDeclared?: number | null }>;
     selectBidSection: (selectedSection: DetectedBidSection) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown: string }>;
     readTenderMarkdown: () => Promise<string>;
     readTenderSourceMarkdown: (sourceId: string) => Promise<string>;
     readOriginalPlanMarkdown: () => Promise<string>;
+    readPricedBoqMarkdown: () => Promise<string>;
     getOriginalPlanRestoration: () => Promise<OriginalPlanRestorationResult>;
     updateStep: (step: TechnicalPlanStep) => Promise<TechnicalPlanState>;
     setWorkflowKind: (workflowKind: TechnicalPlanWorkflowKind) => Promise<TechnicalPlanState>;
@@ -561,7 +566,7 @@ export interface YibiaoBridge {
     delete: (templateId: string) => Promise<{ success: boolean; message: string }>;
     setShared: (templateId: string, isShared: boolean) => Promise<ExportTemplateRecord>;
     duplicate: (templateId: string) => Promise<ExportTemplateRecord>;
-    renderPreview?: (html: string, exportFormat: Record<string, unknown>) => Promise<{ bytes: Uint8Array; key: string; engine?: string; fallback?: string }>;
+    renderPreview?: (html: string, exportFormat: Record<string, unknown>, signal?: AbortSignal) => Promise<{ bytes: Uint8Array; key: string; engine?: string; fallback?: string }>;
   };
   tasks: {
     startBidSectionExtraction: (payload?: unknown) => Promise<unknown>;
@@ -570,6 +575,12 @@ export interface YibiaoBridge {
     startOutlineGeneration: (payload: unknown) => Promise<unknown>;
     startOutlineNodeClassification: (payload?: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload: unknown) => Promise<unknown>;
+    startBidTemplateExtraction: (payload?: unknown) => Promise<unknown>;
+    startBidTemplateRuleTables: (payload?: unknown) => Promise<unknown>;
+    startBidTemplateAutoFill: (payload?: unknown) => Promise<unknown>;
+    startBusinessTablesGeneration: (payload?: unknown) => Promise<unknown>;
+    startOutlineAdjustment: (payload?: unknown) => Promise<unknown>;
+    startGlobalFactsAdjustment: (payload?: unknown) => Promise<unknown>;
     startContentGeneration: (payload: unknown) => Promise<unknown>;
     startBidDocumentAdjustment: (payload?: unknown) => Promise<unknown>;
     resetContentGeneration: () => Promise<unknown>;

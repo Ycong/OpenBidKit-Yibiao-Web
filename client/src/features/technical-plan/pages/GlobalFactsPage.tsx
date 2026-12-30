@@ -6,6 +6,7 @@ import type { OutlineData } from '../../../shared/types';
 import type { BackgroundTaskState, GlobalFactGroupState } from '../types';
 import type { SubjectReplacement } from '../../../shared/api/projects';
 import SubjectReplacementCard from './SubjectReplacementCard';
+import AiAdjustmentDialog from '../components/AiAdjustmentDialog';
 import {
   analyzeSubjectIdentity,
   buildSubjectIdentityReplacements,
@@ -26,6 +27,7 @@ interface GlobalFactsPageProps {
   outlineData: OutlineData | null;
   globalFacts: GlobalFactGroupState[];
   task?: BackgroundTaskState;
+  adjustmentTask?: BackgroundTaskState;
   subjectReplacements: SubjectReplacement[];
   bidderName: string;
   bidAnalysisBuyerName?: string;
@@ -36,6 +38,7 @@ interface GlobalFactsPageProps {
   onSubjectReplacementsChange: (list: SubjectReplacement[]) => Promise<void> | void;
   onGlobalFactsSaved: (globalFacts: GlobalFactGroupState[]) => Promise<void> | void;
   onTaskStarted: (task: BackgroundTaskState) => void;
+  onAdjustmentTaskStarted: (task: BackgroundTaskState) => void;
 }
 
 const statusLabels: Record<string, string> = {
@@ -74,6 +77,7 @@ function GlobalFactsPage({
   outlineData,
   globalFacts,
   task,
+  adjustmentTask,
   subjectReplacements,
   bidderName,
   bidAnalysisBuyerName,
@@ -84,6 +88,7 @@ function GlobalFactsPage({
   onSubjectReplacementsChange,
   onGlobalFactsSaved,
   onTaskStarted,
+  onAdjustmentTaskStarted,
 }: GlobalFactsPageProps) {
   const { showToast } = useToast();
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(globalFacts[0]?.id || null);
@@ -94,6 +99,7 @@ function GlobalFactsPage({
   const [saving, setSaving] = useState(false);
   const [progressCollapsed, setProgressCollapsed] = useState(false);
   const [identityDialogOpen, setIdentityDialogOpen] = useState(false);
+  const [adjustmentDialogOpen, setAdjustmentDialogOpen] = useState(false);
   const [identitySaving, setIdentitySaving] = useState(false);
   const [bidderNameDraft, setBidderNameDraft] = useState(bidderName || '');
   const [buyerNameDraft, setBuyerNameDraft] = useState(bidAnalysisBuyerName || '');
@@ -113,6 +119,8 @@ function GlobalFactsPage({
   const [insertingCredentials, setInsertingCredentials] = useState(false);
   const hasOutline = Boolean(outlineData?.outline?.length);
   const running = starting || task?.status === 'running';
+  const adjustmentRunning = adjustmentTask?.status === 'running';
+  const busy = running || adjustmentRunning;
   const taskFailed = task?.status === 'error';
   const agentV2Text = describeAgentV2State(task?.stats?.agent_v2);
   const activeGroup = globalFacts.find((group) => group.id === selectedGroupId) || globalFacts[0] || null;
@@ -131,6 +139,35 @@ function GlobalFactsPage({
     ...subjectIdentity.bidder.aliases,
     ...subjectIdentity.buyer.aliases,
   ].filter((item) => item.evidence || item.confidence !== 'default' || item.needsReview), [subjectIdentity]);
+  const adjustmentPreviousRef = useRef('');
+
+  useEffect(() => {
+    if (!adjustmentTask?.task_id) return;
+    const signature = `${adjustmentTask.task_id}:${adjustmentTask.status}`;
+    const previous = adjustmentPreviousRef.current;
+    adjustmentPreviousRef.current = signature;
+    if (!previous) return;
+    const [previousId, previousStatus] = previous.split(':');
+    if (previousId !== adjustmentTask.task_id || previousStatus !== 'running') return;
+    if (adjustmentTask.status === 'success') {
+      showToast(adjustmentTask.stats?.adjustment?.summary || adjustmentTask.logs?.[adjustmentTask.logs.length - 1] || '全局事实 AI 调整完成', 'success');
+    } else if (adjustmentTask.status === 'error') {
+      showToast(`全局事实 AI 调整失败：${adjustmentTask.error || adjustmentTask.logs?.[adjustmentTask.logs.length - 1] || '请查看任务日志'}`, 'error');
+    }
+  }, [adjustmentTask, showToast]);
+
+  const startGlobalFactsAdjustment = async (requirement: string) => {
+    if (adjustmentRunning) return;
+    if (!globalFacts.length) throw new Error('当前没有可调整的全局事实，请先完成全局事实设定');
+    const started = (await window.yibiao?.tasks.startGlobalFactsAdjustment({ requirement })) as BackgroundTaskState | undefined;
+    if (!started?.task_id) throw new Error('任务启动响应缺少任务编号');
+    onAdjustmentTaskStarted(started);
+  };
+
+  const cancelGlobalFactsAdjustment = async () => {
+    await window.yibiao?.tasks.cancelTask('global-facts-adjustment', '用户取消全局事实 AI 调整任务');
+    showToast('已请求取消全局事实 AI 调整任务', 'info');
+  };
 
   const toggleCredentialSection = (section: string, checked: boolean) => {
     const next = new Set(effectiveCredentialSections);
@@ -354,7 +391,7 @@ function GlobalFactsPage({
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto [&>*]:shrink-0 [&>*]:grow-0 [&>*]:basis-auto">
-      <Card className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] px-6 py-[22px] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch">
+      <Card className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] px-6 py-[22px] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch">
         <div>
           <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">STEP 04</span>
           <strong className="mb-[5px] mt-[7px] block text-2xl font-bold tracking-[-0.025em] text-ink">全局事实设定</strong>
@@ -364,14 +401,25 @@ function GlobalFactsPage({
           <span className="inline-flex items-baseline gap-[5px] rounded-full border border-[var(--status-success)]/15 bg-[var(--status-success-bg)] px-[11px] py-[9px] text-xs font-extrabold text-ink-secondary"><strong className="m-0 text-base font-bold tracking-normal text-[var(--status-success)]">{globalFacts.length}</strong> 个大项</span>
           <span className="inline-flex items-baseline gap-[5px] rounded-full border border-[var(--status-success)]/15 bg-[var(--status-success-bg)] px-[11px] py-[9px] text-xs font-extrabold text-ink-secondary"><strong className="m-0 text-base font-bold tracking-normal text-[var(--status-success)]">{totalChars}</strong> 字</span>
         </div>
-        <Button size="lg" onClick={() => startGeneration()} disabled={running || !hasOutline}>
-          {running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}
-        </Button>
-        {running && (
-          <Button variant="secondary" size="lg" onClick={() => void cancelGeneration()} disabled={cancelling}>
-            {cancelling ? '正在取消...' : '取消生成'}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            variant="secondary"
+            size="lg"
+            onClick={() => setAdjustmentDialogOpen(true)}
+            disabled={busy || !globalFacts.length}
+            title="用自然语言增量调整全局事实；结构校验失败时不会保存"
+          >
+            {adjustmentRunning ? 'AI 正在调整' : 'AI 调整全局事实'}
           </Button>
-        )}
+          <Button size="lg" onClick={() => startGeneration()} disabled={busy || !hasOutline}>
+            {running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}
+          </Button>
+          {running && (
+            <Button variant="secondary" size="lg" onClick={() => void cancelGeneration()} disabled={cancelling}>
+              {cancelling ? '正在取消...' : '取消生成'}
+            </Button>
+          )}
+        </div>
       </Card>
 
       <Card className="grid h-[calc(100vh_-_248px)] min-h-[380px] flex-none grid-cols-[340px_minmax(0,1fr)] overflow-hidden max-[1100px]:grid-cols-1">
@@ -418,7 +466,7 @@ function GlobalFactsPage({
             )}
           </div>
           <div className="border-t border-line px-4 py-3.5">
-            <Button variant="secondary" size="lg" className="w-full" onClick={addFactGroup} disabled={running || saving}>新增大项</Button>
+            <Button variant="secondary" size="lg" className="w-full" onClick={addFactGroup} disabled={busy || saving}>新增大项</Button>
           </div>
         </aside>
 
@@ -431,8 +479,8 @@ function GlobalFactsPage({
             </div>
             <div className="flex flex-none items-center gap-2.5">
               <Button variant="secondary" size="lg" onClick={copyActiveGroup} disabled={!activeGroup || !draftContent}>复制</Button>
-              <Button variant="danger" size="lg" onClick={deleteActiveGroup} disabled={!activeGroup || running || saving}>删除</Button>
-              <Button size="lg" onClick={saveActiveGroup} disabled={!activeGroup || !dirty || running || saving}>保存</Button>
+              <Button variant="danger" size="lg" onClick={deleteActiveGroup} disabled={!activeGroup || busy || saving}>删除</Button>
+              <Button size="lg" onClick={saveActiveGroup} disabled={!activeGroup || !dirty || busy || saving}>保存</Button>
             </div>
           </div>
 
@@ -441,12 +489,12 @@ function GlobalFactsPage({
               <div className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden border-r border-line max-[1100px]:border-b max-[1100px]:border-r-0 max-[1100px]:border-line">
                 <label className="grid gap-2 border-b border-line bg-surface px-[18px] py-3.5">
                   <span className="text-xs font-extrabold text-ink-secondary">大项标题</span>
-                  <input className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-[11px] text-[15px] font-extrabold text-ink outline-none focus:border-[var(--status-success)]/45 focus:ring-[3px] focus:ring-[var(--status-success)]/15" value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} disabled={running || saving} />
+                  <input className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-[11px] text-[15px] font-extrabold text-ink outline-none focus:border-[var(--status-success)]/45 focus:ring-[3px] focus:ring-[var(--status-success)]/15" value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} disabled={busy || saving} />
                 </label>
                 <MarkdownEditor
                   value={draftContent}
                   onChange={setDraftContent}
-                  disabled={running || saving}
+                  disabled={busy || saving}
                   placeholder="填写后续正文需要统一使用的事实变量，例如人员、时间、型号、服务承诺等..."
                 />
               </div>
@@ -480,7 +528,7 @@ function GlobalFactsPage({
             variant="secondary"
             size="lg"
             onClick={() => void insertCredentialFacts()}
-            disabled={running || saving || insertingCredentials || !activeGroup || !effectiveCredentialSections.length}
+            disabled={busy || saving || insertingCredentials || !activeGroup || !effectiveCredentialSections.length}
           >
             {insertingCredentials ? '插入中…' : '插入所选到当前大项'}
           </Button>
@@ -492,7 +540,7 @@ function GlobalFactsPage({
                 <input
                   type="checkbox"
                   checked={effectiveCredentialSections.includes(section)}
-                  disabled={running || saving}
+                  disabled={busy || saving}
                   onChange={(event) => toggleCredentialSection(section, event.target.checked)}
                 />
                 <span>{CREDENTIAL_SECTION_LABELS[section] || section}</span>
@@ -514,6 +562,22 @@ function GlobalFactsPage({
         value={subjectReplacements}
         onChange={onSubjectReplacementsChange}
         onConfirmIdentity={() => setIdentityDialogOpen(true)}
+      />
+
+      <AiAdjustmentDialog
+        open={adjustmentDialogOpen}
+        onOpenChange={setAdjustmentDialogOpen}
+        title="AI 调整全局事实"
+        description="用自然语言增量调整事实大项。AI 返回完整新全局事实并做结构校验，校验失败不会保存，原内容保持不变；保存后旧正文生成缓存会被清空。"
+        placeholder="例如：将所有章节的质保期统一为 3 年，并新增“售后服务响应时间”大项。"
+        examples={[
+          '把所有运维响应时间统一改为 15 分钟',
+          '新增“项目团队”大项，汇总项目经理和技术负责人信息',
+          '删除与评分无关的培训承诺，其他内容保持不变',
+        ]}
+        task={adjustmentTask}
+        onStart={startGlobalFactsAdjustment}
+        onCancel={cancelGlobalFactsAdjustment}
       />
 
       <Dialog.Root open={identityDialogOpen} onOpenChange={(open) => !identitySaving && setIdentityDialogOpen(open)}>

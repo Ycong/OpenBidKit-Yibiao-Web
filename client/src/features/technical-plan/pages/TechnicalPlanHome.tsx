@@ -156,6 +156,23 @@ function trimTaskLogs(task?: BackgroundTaskState): BackgroundTaskState | undefin
   return { ...task, logs: task.logs.slice(-MAX_UI_TASK_LOGS) };
 }
 
+// P0 新增的后台任务状态字段（由 SSE 快照直接回写到 TechnicalPlanState）。
+const SIDE_TASK_FIELD_BY_TYPE: Record<string, keyof TechnicalPlanState> = {
+  'bid-template-extraction': 'bidTemplateExtractionTask',
+  'bid-template-rule-tables': 'bidTemplateRuleTablesTask',
+  'bid-template-auto-fill': 'bidTemplateAutoFillTask',
+  'business-tables-generation': 'businessTablesGenerationTask',
+  'outline-adjustment': 'outlineAdjustmentTask',
+  'global-facts-adjustment': 'globalFactsAdjustmentTask',
+};
+
+// 这些任务会通过各自 runner 直接改写工作区数据，完成时需重新拉取完整技术方案状态。
+const SIDE_TASK_STATE_REFRESH_FIELDS: Array<keyof TechnicalPlanState> = [
+  'businessTablesGenerationTask',
+  'outlineAdjustmentTask',
+  'globalFactsAdjustmentTask',
+];
+
 function areRequiredBidAnalysisTasksReady(tasks: BidAnalysisTasks, requiredIds: string[]) {
   return requiredIds.every((id) => {
     const state = tasks[id];
@@ -277,6 +294,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
   const workflowSwitchResolverRef = useRef<((allowed: boolean) => void) | null>(null);
   const skippedWorkflowSwitchPromptRef = useRef<TechnicalPlanWorkflowKind | null>(null);
   const lastExecutedWorkflowSwitchRef = useRef<TechnicalPlanWorkflowKind | null>(null);
+  const refreshedSideTaskIdsRef = useRef<Set<string>>(new Set());
   const activeIndex = steps.indexOf(state.step);
   const { tasks: bidAnalysisCatalogTasks } = useBidAnalysisCatalog();
   const requiredBidAnalysisTaskIds = useMemo(
@@ -807,6 +825,15 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           };
         }
 
+        const sideTaskField = taskType ? SIDE_TASK_FIELD_BY_TYPE[taskType] : undefined;
+        if (sideTaskField) {
+          const patched = trimTaskLogs((technicalPlan as Record<string, unknown>)[sideTaskField] as BackgroundTaskState | undefined);
+          return {
+            ...prev,
+            [sideTaskField]: patched || latestTask || prev[sideTaskField],
+          };
+        }
+
         return prev;
       });
     });
@@ -816,6 +843,23 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
 
     return unsubscribe;
   }, [setState]);
+
+  // P0-2/P0-4：任务成功态到达后，统一回读完整状态（目录/全局事实/商务表格已落盘）。
+  useEffect(() => {
+    const completed = SIDE_TASK_STATE_REFRESH_FIELDS
+      .map((field) => state[field] as BackgroundTaskState | undefined)
+      .filter((task): task is BackgroundTaskState => task?.status === 'success' && Boolean(task.task_id) && !refreshedSideTaskIdsRef.current.has(task.task_id));
+    if (!completed.length) return;
+    for (const task of completed) refreshedSideTaskIdsRef.current.add(task.task_id);
+    window.yibiao?.technicalPlan.loadState().then((nextState) => {
+      if (nextState) setState((prev) => ({ ...prev, ...nextState }));
+    }).catch((error) => {
+      console.warn('刷新技术方案状态失败', error);
+    });
+  }, [
+    state,
+    setState,
+  ]);
 
   useEffect(() => {
     if (state.step !== 'document-analysis') {
@@ -1176,6 +1220,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           tenderMarkdown={tenderMarkdown}
           originalPlanFile={state.originalPlanFile}
           originalPlanMarkdown={originalPlanMarkdown}
+          pricedBoqFile={state.pricedBoqFile}
           hasGeneratedOutline={Boolean(state.outlineData?.outline?.length)}
           onFileImported={(nextState, markdown) => {
             setState((prev) => ({ ...prev, ...nextState }));
@@ -1184,6 +1229,11 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           onOriginalPlanImported={(nextState, markdown) => {
             setState((prev) => ({ ...prev, ...nextState }));
             setOriginalPlanMarkdown(markdown);
+          }}
+          onDocumentsUpdated={(nextState, markdown) => {
+            setState((prev) => ({ ...prev, ...nextState }));
+            if (markdown?.tender !== undefined) setTenderMarkdown(markdown.tender);
+            if (markdown?.originalPlan !== undefined) setOriginalPlanMarkdown(markdown.originalPlan);
           }}
         />
       )}
@@ -1223,6 +1273,11 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           outlineData={state.outlineData}
           task={state.outlineGenerationTask}
           classificationTask={state.outlineNodeClassificationTask}
+          bidTemplateExtractionTask={state.bidTemplateExtractionTask}
+          bidTemplateRuleTablesTask={state.bidTemplateRuleTablesTask}
+          bidTemplateAutoFillTask={state.bidTemplateAutoFillTask}
+          businessTablesGenerationTask={state.businessTablesGenerationTask}
+          outlineAdjustmentTask={state.outlineAdjustmentTask}
           contentTaskStatus={state.contentGenerationTask?.status}
           onOutlineConfigChange={({ referenceKnowledgeDocumentIds, outlineMode, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions }) => {
             setState((prev) => ({ ...prev, outlineMode, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions, referenceKnowledgeDocumentIds }));
@@ -1234,7 +1289,6 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           }}
           onOutlineSaved={saveOutline}
           onOutlineStatePatch={(patch) => setState((prev) => ({ ...prev, ...patch }))}
-          onBusinessTablesGenerated={(nextState) => setState((prev) => ({ ...prev, ...nextState }))}
           onSortGuardChange={(guard) => {
             sortGuardRef.current = guard;
           }}
@@ -1245,6 +1299,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           outlineData={state.outlineData}
           globalFacts={state.globalFacts}
           task={state.globalFactsTask}
+          adjustmentTask={state.globalFactsAdjustmentTask}
           subjectReplacements={subjectReplacements}
           bidderName={bidderName}
           bidAnalysisBuyerName={bidAnalysisBuyerName}
@@ -1255,6 +1310,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           onSubjectReplacementsChange={handleSubjectReplacementsChange}
           onGlobalFactsSaved={saveGlobalFacts}
           onTaskStarted={(task) => setState((prev) => ({ ...prev, globalFactsTask: task }))}
+          onAdjustmentTaskStarted={(task) => setState((prev) => ({ ...prev, globalFactsAdjustmentTask: task }))}
         />
       )}
       {state.step === 'content-edit' && (

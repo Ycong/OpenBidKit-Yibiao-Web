@@ -422,3 +422,38 @@ export interface DocumentAdjustmentStats {
   export_verified?: boolean;
   warnings?: string[];
 }
+
+export interface BidTemplateAutoFillEvidence {
+  source: string;
+  ref?: string;
+  quote?: string;
+}
+
+export interface BidTemplateAutoFillFillValue {
+  id: string;
+  value?: string;
+  selected?: string[];
+  option?: string;
+  blank?: boolean;
+}
+
+export interface BidTemplateAutoFillSuggestion {
+  id: string;
+  name: string;
+  kind: 'text' | 'choice' | 'select';
+  action: 'value' | 'option' | 'selected' | 'blank' | 'needs_review';
+  confidence: number;
+  needsReview: boolean;
+  fill?: BidTemplateAutoFillFillValue;
+  evidence: BidTemplateAutoFillEvidence[];
+  reason?: string;
+}
+
+export interface BidTemplateAutoFillSummary {
+  candidates: number;
+  suggested: number;
+  blank: number;
+  needsReview: number;
+  skippedExisting: number;
+  batches: number;
+}

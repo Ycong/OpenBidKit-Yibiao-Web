@@ -3,9 +3,16 @@ import { isLibreOfficeRequiredMessage, MarkdownFullscreenViewer, MarkdownRendere
 import { Button, Card } from '../../../shared/ui/primitives';
 import { useConfirmAction } from '../hooks/useConfirmAction';
 import type { FileParserProvider } from '../../../shared/types';
-import type { TechnicalPlanOriginalPlanFile, TechnicalPlanState, TechnicalPlanTenderFile, TechnicalPlanTenderSourceFile, TechnicalPlanWorkflowKind } from '../types';
+import type { TechnicalPlanOriginalPlanFile, TechnicalPlanPricedBoqFile, TechnicalPlanState, TechnicalPlanTenderFile, TechnicalPlanTenderSourceFile, TechnicalPlanWorkflowKind } from '../types';
 
-type TechnicalPlanUploadBusy = 'tender' | 'originalPlan' | null;
+type TechnicalPlanUploadBusy =
+  | 'tender'
+  | 'originalPlan'
+  | 'pricedBoq'
+  | 'removeTender'
+  | 'removeOriginalPlan'
+  | 'removePricedBoq'
+  | null;
 
 const parserLabels: Record<FileParserProvider, string> = {
   local: '本地解析',
@@ -16,9 +23,10 @@ const parserLabels: Record<FileParserProvider, string> = {
 const documentLabels = {
   tender: '招标文件',
   originalPlan: '原方案',
+  pricedBoq: '已标价工程量清单',
 };
 
-function DocumentFilePill({ file }: { file: TechnicalPlanTenderFile | TechnicalPlanOriginalPlanFile }) {
+function DocumentFilePill({ file }: { file: { fileName: string; parserLabel?: string; markdownChars: number } }) {
   return (
     <div className="flex min-w-0 items-center gap-3 rounded-lg border border-line bg-surface p-3">
       <div className="grid h-[46px] w-[46px] flex-[0_0_46px] place-items-center rounded-lg bg-surface text-xs font-black text-ink">MD</div>
@@ -37,9 +45,11 @@ interface DocumentAnalysisPageProps {
   tenderMarkdown: string;
   originalPlanFile: TechnicalPlanOriginalPlanFile | null;
   originalPlanMarkdown: string;
+  pricedBoqFile?: TechnicalPlanPricedBoqFile | null;
   hasGeneratedOutline: boolean;
   onFileImported: (state: TechnicalPlanState, markdown: string) => void;
   onOriginalPlanImported: (state: TechnicalPlanState, markdown: string) => void;
+  onDocumentsUpdated: (state: TechnicalPlanState, markdown?: { tender?: string; originalPlan?: string }) => void;
 }
 
 function DocumentAnalysisPage({
@@ -49,15 +59,19 @@ function DocumentAnalysisPage({
   tenderMarkdown,
   originalPlanFile,
   originalPlanMarkdown,
+  pricedBoqFile = null,
   hasGeneratedOutline,
   onFileImported,
   onOriginalPlanImported,
+  onDocumentsUpdated,
 }: DocumentAnalysisPageProps) {
   const [configuredParserLabel, setConfiguredParserLabel] = useState(parserLabels.local);
   const [busy, setBusy] = useState<TechnicalPlanUploadBusy>(null);
   const [activeDocumentTab, setActiveDocumentTab] = useState('tender');
   const [tenderSourceMarkdowns, setTenderSourceMarkdowns] = useState<Record<string, string>>({});
   const [loadingTenderSourceId, setLoadingTenderSourceId] = useState('');
+  const [pricedBoqMarkdown, setPricedBoqMarkdown] = useState('');
+  const [pricedBoqLoading, setPricedBoqLoading] = useState(false);
   const { showToast } = useToast();
   const { showDocumentParseNotice } = useDocumentParseNotice();
   const { confirmAsync: confirmWipeAction, dialogElement: wipeConfirmDialog } = useConfirmAction();
@@ -92,23 +106,46 @@ function DocumentAnalysisPage({
 
   useEffect(() => {
     if (isExpansionWorkflow) return;
+    if (activeDocumentTab === 'pricedBoq' && pricedBoqFile) return;
     if (!firstTenderSourceId) {
-      setActiveDocumentTab('tender');
+      if (activeDocumentTab.startsWith('tender:')) {
+        setActiveDocumentTab(pricedBoqFile ? 'pricedBoq' : 'tender');
+      }
       return;
     }
     const activeTenderSourceId = activeDocumentTab.startsWith('tender:') ? activeDocumentTab.slice('tender:'.length) : '';
     if (!activeTenderSourceId || !tenderFiles.some((file) => file.id === activeTenderSourceId)) {
       setActiveDocumentTab(`tender:${firstTenderSourceId}`);
     }
-  }, [activeDocumentTab, firstTenderSourceId, isExpansionWorkflow, tenderFiles]);
+  }, [activeDocumentTab, firstTenderSourceId, isExpansionWorkflow, pricedBoqFile, tenderFiles]);
 
   useEffect(() => {
     if (activeDocumentTab.startsWith('tender:')) return;
     if (activeDocumentTab === 'originalPlan') return;
+    if (activeDocumentTab === 'pricedBoq' && pricedBoqFile) return;
     if (firstTenderSourceId) {
       setActiveDocumentTab(`tender:${firstTenderSourceId}`);
     }
-  }, [activeDocumentTab, firstTenderSourceId]);
+  }, [activeDocumentTab, firstTenderSourceId, pricedBoqFile]);
+
+  useEffect(() => {
+    if (activeDocumentTab !== 'pricedBoq' || !pricedBoqFile) {
+      if (!pricedBoqFile) setPricedBoqMarkdown('');
+      return;
+    }
+    let mounted = true;
+    setPricedBoqLoading(true);
+    window.yibiao?.technicalPlan.readPricedBoqMarkdown().then((markdown) => {
+      if (mounted) setPricedBoqMarkdown(markdown || '');
+    }).catch((error) => {
+      if (mounted) showToast(error instanceof Error ? error.message : '读取已标价工程量清单正文失败', 'error');
+    }).finally(() => {
+      if (mounted) setPricedBoqLoading(false);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [activeDocumentTab, pricedBoqFile, showToast]);
 
   useEffect(() => {
     if (!activeDocumentTab.startsWith('tender:')) return;
@@ -226,27 +263,174 @@ function DocumentAnalysisPage({
     }
   };
 
+  const importPricedBoqDocument = async () => {
+    if (hasGeneratedOutline) {
+      const ok = await confirmWipeAction({
+        title: '替换已标价工程量清单',
+        description: '替换或导入已标价工程量清单后，相关商务表格小节的既有正文会失效，需要重新生成；其余章节正文不受影响。是否继续？',
+        confirmText: '确认导入',
+      });
+      if (!ok) return;
+    }
+    try {
+      setBusy('pricedBoq');
+      const result = await window.yibiao?.technicalPlan.importPricedBoqDocument();
+      if (!result?.success) {
+        const message = result?.message || '未导入文件';
+        if (isLibreOfficeRequiredMessage(message)) {
+          showDocumentParseNotice(message);
+          return;
+        }
+        showToast(message, message === '已取消选择' ? 'info' : 'error');
+        return;
+      }
+      if (!result.state) {
+        showToast('已标价工程量清单解析结果为空', 'error');
+        return;
+      }
+      onDocumentsUpdated(result.state);
+      setPricedBoqMarkdown(result.markdown || '');
+      setActiveDocumentTab('pricedBoq');
+      showToast(result.message || '已标价工程量清单已导入', 'success');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '文件解析失败';
+      if (isLibreOfficeRequiredMessage(message)) {
+        showDocumentParseNotice(message);
+        return;
+      }
+      showToast(message, 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeTenderSource = async (file: TechnicalPlanTenderSourceFile) => {
+    if (isBusy) return;
+    const ok = await confirmWipeAction({
+      title: '移除招标文件',
+      description: `将移除「${file.fileName}」并重新合并其余招标文件；已生成的目录、分析结果和正文会被清空，此操作不可撤销。是否继续？`,
+      confirmText: '确认移除',
+    });
+    if (!ok) return;
+    try {
+      setBusy('removeTender');
+      const result = await window.yibiao?.technicalPlan.removeTenderDocument(file.id);
+      if (!result?.success) {
+        showToast(result?.message || '移除招标文件失败', 'error');
+        return;
+      }
+      setTenderSourceMarkdowns((prev) => {
+        const next = { ...prev };
+        delete next[file.id];
+        return next;
+      });
+      onDocumentsUpdated(result.state, { tender: result.markdown || '' });
+      const remaining = Array.isArray(result.state?.tenderFiles)
+        ? result.state.tenderFiles as unknown as TechnicalPlanTenderSourceFile[]
+        : [];
+      if (remaining.length) setActiveDocumentTab(`tender:${remaining[0].id}`);
+      else if (isExpansionWorkflow) setActiveDocumentTab('originalPlan');
+      else if (pricedBoqFile) setActiveDocumentTab('pricedBoq');
+      else setActiveDocumentTab('tender');
+      showToast(result.message || '已移除招标文件', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '移除招标文件失败', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeOriginalPlan = async () => {
+    if (!originalPlanFile || isBusy) return;
+    const ok = await confirmWipeAction({
+      title: '移除原方案',
+      description: `将移除「${originalPlanFile.fileName}」。已生成的目录和正文不会保留，请确认是否继续。`,
+      confirmText: '确认移除',
+    });
+    if (!ok) return;
+    try {
+      setBusy('removeOriginalPlan');
+      const result = await window.yibiao?.technicalPlan.removeOriginalPlanDocument();
+      if (!result?.success) {
+        showToast(result?.message || '移除原方案失败', 'error');
+        return;
+      }
+      onDocumentsUpdated(result.state, { originalPlan: '' });
+      const firstTender = result.state?.tenderFile
+        ? (result.state.tenderFiles?.[0] as unknown as TechnicalPlanTenderSourceFile | undefined)
+        : undefined;
+      if (firstTender) setActiveDocumentTab(`tender:${firstTender.id}`);
+      else if (pricedBoqFile) setActiveDocumentTab('pricedBoq');
+      else setActiveDocumentTab('tender');
+      showToast(result.message || '已移除原方案', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '移除原方案失败', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removePricedBoqDocument = async () => {
+    if (!pricedBoqFile || isBusy) return;
+    const ok = await confirmWipeAction({
+      title: '移除已标价工程量清单',
+      description: `将移除「${pricedBoqFile.fileName}」，并清空相关商务表格小节正文；其余章节正文不受影响。是否继续？`,
+      confirmText: '确认移除',
+    });
+    if (!ok) return;
+    try {
+      setBusy('removePricedBoq');
+      const result = await window.yibiao?.technicalPlan.removePricedBoqDocument();
+      if (!result?.success) {
+        showToast(result?.message || '移除已标价工程量清单失败', 'error');
+        return;
+      }
+      onDocumentsUpdated(result.state);
+      setPricedBoqMarkdown('');
+      setActiveDocumentTab(firstTenderSourceId ? `tender:${firstTenderSourceId}` : isExpansionWorkflow ? 'originalPlan' : 'tender');
+      showToast(result.message || '已移除已标价工程量清单', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '移除已标价工程量清单失败', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const selectedSectionTitle = tenderFile?.selectedSectionTitle;
   const hasSectionHint = Boolean(selectedSectionTitle);
   const activeTenderSource = activeDocumentTab.startsWith('tender:')
     ? tenderFiles.find((file) => file.id === activeDocumentTab.slice('tender:'.length)) || null
     : null;
-  const visibleDocumentTab = activeDocumentTab === 'originalPlan' ? 'originalPlan' : 'tender';
-  const activeFile = visibleDocumentTab === 'originalPlan' ? originalPlanFile : activeTenderSource || tenderFile;
+  const visibleDocumentTab = activeDocumentTab === 'originalPlan'
+    ? 'originalPlan'
+    : activeDocumentTab === 'pricedBoq'
+      ? 'pricedBoq'
+      : 'tender';
+  const activeFile = visibleDocumentTab === 'originalPlan'
+    ? originalPlanFile
+    : visibleDocumentTab === 'pricedBoq'
+      ? pricedBoqFile
+      : activeTenderSource || tenderFile;
   const activeMarkdown = visibleDocumentTab === 'originalPlan'
     ? originalPlanMarkdown
-    : activeTenderSource
-      ? tenderSourceMarkdowns[activeTenderSource.id] || ''
-      : tenderMarkdown;
+    : visibleDocumentTab === 'pricedBoq'
+      ? pricedBoqMarkdown
+      : activeTenderSource
+        ? tenderSourceMarkdowns[activeTenderSource.id] || ''
+        : tenderMarkdown;
   const readerEmptyText = visibleDocumentTab === 'originalPlan'
     ? '请上传一份已经写好的技术方案，页面会在这里展示解析后的 Markdown 正文。'
-    : '当前步骤只负责把招标文件解析成 Markdown。下一步再基于这里的 Markdown 内容进行 AI 标书理解。';
+    : visibleDocumentTab === 'pricedBoq'
+      ? '请上传已标价工程量清单（支持 PDF / Word），页面会在这里展示解析后的 Markdown 正文。'
+      : '当前步骤只负责把招标文件解析成 Markdown。下一步再基于这里的 Markdown 内容进行 AI 标书理解。';
   const documentTabs = [
     ...(tenderFiles.length ? tenderFiles.map((file, index) => ({ id: `tender:${file.id}`, label: `招标文件${index + 1}` })) : [{ id: 'tender', label: '招标文件' }]),
     ...(isExpansionWorkflow ? [{ id: 'originalPlan', label: '原方案' }] : []),
+    ...(pricedBoqFile ? [{ id: 'pricedBoq', label: '已标价工程量清单' }] : []),
   ];
-  const hasDocumentTabs = isExpansionWorkflow || tenderFiles.length > 1;
+  const hasDocumentTabs = isExpansionWorkflow || tenderFiles.length > 1 || Boolean(pricedBoqFile);
   const activeTenderSourceLoading = activeTenderSource && loadingTenderSourceId === activeTenderSource.id;
+  const activeDocumentLoading = visibleDocumentTab === 'tender' ? activeTenderSourceLoading : visibleDocumentTab === 'pricedBoq' ? pricedBoqLoading : false;
 
   return (
     <div className={`grid h-full min-h-0 flex-1 gap-4 overflow-hidden ${
@@ -312,9 +496,46 @@ function DocumentAnalysisPage({
                 <Button size="lg" className="min-w-24 whitespace-nowrap" onClick={() => void importOriginalPlanDocument()} disabled={isBusy}>
                   {busy === 'originalPlan' ? '解析中...' : originalPlanFile ? '替换' : '上传'}
                 </Button>
+                {originalPlanFile && (
+                  <Button variant="outline" size="lg" className="min-w-24 whitespace-nowrap" onClick={() => void removeOriginalPlan()} disabled={isBusy}>
+                    {busy === 'removeOriginalPlan' ? '移除中...' : '移除'}
+                  </Button>
+                )}
               </div>
             </article>
           )}
+
+          <article className="grid min-h-[86px] grid-cols-[168px_minmax(180px,1fr)_auto] items-center gap-4 rounded-lg border border-line bg-surface py-3.5 pl-[22px] pr-[18px] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch">
+            <div className="grid gap-[5px]">
+              <span className="w-max rounded-full bg-brand-subtle px-2 py-1 text-xs font-extrabold text-brand">清单</span>
+              <strong className="text-[19px] text-ink">已标价工程量清单</strong>
+            </div>
+            <div className="min-w-0">
+              {pricedBoqFile ? (
+                <DocumentFilePill file={pricedBoqFile} />
+              ) : (
+                <div className="grid min-h-[58px] content-center gap-1 rounded-lg border border-brand-subtle bg-surface px-3.5 py-2.5">
+                  <strong className="text-sm text-ink">可选补充</strong>
+                  <span className="text-[13px] text-ink-secondary">上传已标价的工程量清单（PDF / Word），用于生成相关商务表格正文。</span>
+                </div>
+              )}
+            </div>
+            <div className="flex min-w-[104px] flex-wrap justify-end gap-2.5 max-[1100px]:min-w-0 max-[1100px]:justify-start">
+              <Button size="lg" className="min-w-24 whitespace-nowrap" onClick={() => void importPricedBoqDocument()} disabled={isBusy}>
+                {busy === 'pricedBoq' ? '解析中...' : pricedBoqFile ? '替换' : '上传'}
+              </Button>
+              {pricedBoqFile && (
+                <>
+                  <Button variant="secondary" size="lg" className="min-w-24 whitespace-nowrap" onClick={() => setActiveDocumentTab('pricedBoq')} disabled={isBusy}>
+                    查看
+                  </Button>
+                  <Button variant="outline" size="lg" className="min-w-24 whitespace-nowrap" onClick={() => void removePricedBoqDocument()} disabled={isBusy}>
+                    {busy === 'removePricedBoq' ? '移除中...' : '移除'}
+                  </Button>
+                </>
+              )}
+            </div>
+          </article>
         </div>
       </Card>
 
@@ -355,12 +576,19 @@ function DocumentAnalysisPage({
       >
         <div className="flex min-w-0 items-center justify-between gap-3 border-b border-line px-5 py-[18px] max-[860px]:flex-col max-[860px]:items-stretch">
           <strong className="text-[18px] text-ink">{documentLabels[visibleDocumentTab]}内容</strong>
-          <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] text-ink-muted">{activeFile ? `${activeFile.fileName} · ${activeFile.markdownChars} 字` : '等待上传'}</span>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] text-ink-muted">{activeFile ? `${activeFile.fileName} · ${activeFile.markdownChars} 字` : '等待上传'}</span>
+            {visibleDocumentTab === 'tender' && activeTenderSource && (
+              <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={() => void removeTenderSource(activeTenderSource)} disabled={isBusy}>
+                {busy === 'removeTender' ? '移除中...' : '移除当前文件'}
+              </Button>
+            )}
+          </div>
         </div>
 
-        {activeTenderSourceLoading ? (
+        {activeDocumentLoading ? (
           <div className="markdown-empty-state min-h-0">
-            <strong>正在读取招标文件正文...</strong>
+            <strong>正在读取{documentLabels[visibleDocumentTab]}正文...</strong>
             <p>文件较大时需要稍等片刻。</p>
           </div>
         ) : activeMarkdown ? (

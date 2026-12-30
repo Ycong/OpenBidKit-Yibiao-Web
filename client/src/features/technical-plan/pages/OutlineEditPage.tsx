@@ -8,6 +8,7 @@ import { useConfirmAction } from '../hooks/useConfirmAction';
 import { describeAgentV2State } from '../utils/agentV2';
 import BusinessTemplateFieldsDialog from '../components/BusinessTemplateFieldsDialog';
 import BidTemplateSourceDialog from '../components/BidTemplateSourceDialog';
+import AiAdjustmentDialog from '../components/AiAdjustmentDialog';
 import type { BidTemplateFieldDefinition, BidTemplateMetaInfo, BidTemplateRuleTableFill, BidTemplateTenderSource } from '../../../shared/api/technical-plan';
 import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
 import type { KnowledgeBaseIndex, KnowledgeDocument } from '../../knowledge-base/types';
@@ -77,11 +78,15 @@ interface OutlineEditPageProps {
   outlineData: OutlineData | null;
   task?: BackgroundTaskState;
   classificationTask?: BackgroundTaskState;
+  bidTemplateExtractionTask?: BackgroundTaskState;
+  bidTemplateRuleTablesTask?: BackgroundTaskState;
+  bidTemplateAutoFillTask?: BackgroundTaskState;
+  businessTablesGenerationTask?: BackgroundTaskState;
+  outlineAdjustmentTask?: BackgroundTaskState;
   contentTaskStatus?: BackgroundTaskState['status'];
   onOutlineConfigChange: (config: { referenceKnowledgeDocumentIds: string[]; outlineMode: OutlineMode; outlineExpansionMode: OutlineExpansionMode; mirrorProcurementEnabled: boolean; outlineWordControlOptions: OutlineWordControlOptions }) => void;
   onOutlineSaved: (request: SaveOutlineRequest) => Promise<void>;
   onSortGuardChange?: (guard: OutlineSortGuard | null) => void;
-  onBusinessTablesGenerated?: (state: TechnicalPlanState) => void;
   onOutlineStatePatch?: (patch: Partial<TechnicalPlanState>) => void;
 }
 
@@ -487,11 +492,15 @@ function OutlineEditPage({
   outlineData,
   task,
   classificationTask,
+  bidTemplateExtractionTask,
+  bidTemplateRuleTablesTask,
+  bidTemplateAutoFillTask,
+  businessTablesGenerationTask,
+  outlineAdjustmentTask,
   contentTaskStatus,
   onOutlineConfigChange,
   onOutlineSaved,
   onSortGuardChange,
-  onBusinessTablesGenerated,
   onOutlineStatePatch,
 }: OutlineEditPageProps) {
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
@@ -537,6 +546,7 @@ function OutlineEditPage({
   const [bidTemplateFieldsSaving, setBidTemplateFieldsSaving] = useState(false);
   const [bidTemplateTenderSources, setBidTemplateTenderSources] = useState<BidTemplateTenderSource[]>([]);
   const [businessTablesBusy, setBusinessTablesBusy] = useState(false);
+  const [outlineAdjustmentOpen, setOutlineAdjustmentOpen] = useState(false);
   const logListRef = useRef<HTMLDivElement | null>(null);
   const sortIdMapRef = useRef<Record<string, string>>({});
   const { showToast } = useToast();
@@ -555,6 +565,27 @@ function OutlineEditPage({
     [bidTemplateMeta],
   );
   const businessTableLeafCount = businessTableLeaves.length;
+  const bidTemplateExtractionRunning = bidTemplateExtractionTask?.status === 'running';
+  const bidTemplateRuleTablesRunning = bidTemplateRuleTablesTask?.status === 'running';
+  const bidTemplateAutoFillRunning = bidTemplateAutoFillTask?.status === 'running';
+  const businessTablesRunning = businessTablesGenerationTask?.status === 'running';
+  const outlineAdjustmentRunning = outlineAdjustmentTask?.status === 'running';
+  const activeSideTask = [
+    { label: '商务模板抽取', task: bidTemplateExtractionTask },
+    { label: '规则表编制', task: bidTemplateRuleTablesTask },
+    { label: 'AI 预填字段', task: bidTemplateAutoFillTask },
+    { label: '商务表格生成', task: businessTablesGenerationTask },
+    { label: '目录 AI 调整', task: outlineAdjustmentTask },
+  ].find((item) => item.task?.status === 'running') || null;
+  const sideTaskRunning = Boolean(activeSideTask);
+  const bidTemplateActionBusy = Boolean(
+    bidTemplateBusy
+    || bidTemplateExtractionRunning
+    || bidTemplateRuleTablesRunning
+    || bidTemplateAutoFillRunning
+    || businessTablesRunning
+    || outlineAdjustmentRunning,
+  );
   const selectedItem = activeOutlineData && selectedItemId ? findOutlineItem(activeOutlineData.outline, selectedItemId) : null;
   const proposalCoverage = task?.stats?.proposalStructureCoverage || null;
   const agentV2Text = describeAgentV2State(task?.stats?.agent_v2);
@@ -572,7 +603,7 @@ function OutlineEditPage({
   const isExpansionWorkflow = workflowKind === 'existing-plan-expansion';
   const knowledgePickingDisabled = generating;
   const contentMutationLocked = contentTaskStatus === 'running' || contentTaskStatus === 'pausing' || contentTaskStatus === 'paused';
-  const outlineMutationLocked = generating || classificationRunning || contentMutationLocked || savingSort;
+  const outlineMutationLocked = generating || classificationRunning || contentMutationLocked || savingSort || sideTaskRunning;
   const progressLogs = task?.logs || [];
   const latestLog = progressLogs[progressLogs.length - 1];
   const progress = generating
@@ -725,34 +756,21 @@ function OutlineEditPage({
   };
 
   const extractBidTemplate = async (sourceSelections?: Record<string, string>) => {
-    if (bidTemplateBusy || generating || classificationRunning) return;
+    if (bidTemplateBusy || bidTemplateExtractionRunning || generating || classificationRunning || sideTaskRunning) return;
+    const startTask = window.yibiao?.tasks?.startBidTemplateExtraction;
+    if (!startTask) {
+      showToast('当前环境不支持商务模板抽取任务', 'error');
+      return;
+    }
     try {
       setBidTemplateBusy(true);
-      const result = await window.yibiao?.technicalPlan.extractBidTemplate(sourceSelections);
-      setBidTemplateMeta(result?.meta || null);
-      await loadBidTemplateState();
-      const chapterCount = result?.meta?.chapters?.length || 0;
-      const warningCount = result?.meta?.warnings?.length || 0;
-      const source = result?.classificationSource || result?.meta?.classificationSource;
-      const sourceLabel = source === 'ai'
-        ? `AI 语义分类${result?.meta?.aiGroupCount && result.meta.aiGroupCount > 1 ? `（${result.meta.aiGroupCount} 组）` : ''}`
-        : source === 'local'
-          ? '本地规则分类'
-          : '';
-      const extras: string[] = [];
-      const positionCount = result?.meta?.positionCount || 0;
-      const removalCount = result?.meta?.removalCount || 0;
-      const repeatCount = result?.meta?.repeatCount || 0;
-      const tableExpansionCount = result?.meta?.tableExpansionCount || 0;
-      const repairRounds = result?.meta?.aiRepairRounds || 0;
-      if (repairRounds) extras.push(`AI 校验修复 ${repairRounds} 轮`);
-      if (positionCount) extras.push(`补充槽位 ${positionCount}`);
-      if (removalCount) extras.push(`清理格式文字 ${removalCount}`);
-      if (repeatCount) extras.push(`重复条目 ${repeatCount}`);
-      if (tableExpansionCount) extras.push(`动态扩行 ${tableExpansionCount}`);
-      showToast(`商务模板已抽取：${chapterCount} 个章节，扫描候选 ${result?.candidateCount ?? 0} 个，生成可填字段 ${result?.fieldCount || 0} 个${sourceLabel ? `（${sourceLabel}）` : ''}${extras.length ? `，${extras.join('、')}` : ''}${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
+      const payload = sourceSelections && Object.keys(sourceSelections).length ? { sourceSelections } : {};
+      const started = (await startTask(payload)) as BackgroundTaskState | undefined;
+      if (!started?.task_id) throw new Error('任务启动响应缺少任务编号');
+      onOutlineStatePatch?.({ bidTemplateExtractionTask: started });
+      showToast(started.reused ? '商务模板抽取任务正在运行，已恢复进度显示' : '商务模板抽取任务已启动', 'info');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '商务模板抽取失败', 'error');
+      showToast(error instanceof Error ? error.message : '启动商务模板抽取任务失败', 'error');
     } finally {
       setBidTemplateBusy(false);
     }
@@ -801,27 +819,105 @@ function OutlineEditPage({
   };
 
   const generateBidTemplateRuleTables = async () => {
-    if (bidTemplateFieldsSaving) return;
+    if (bidTemplateFieldsSaving || bidTemplateRuleTablesRunning || sideTaskRunning) return;
+    const startTask = window.yibiao?.tasks?.startBidTemplateRuleTables;
+    if (!startTask) {
+      showToast('当前环境不支持规则表编制任务', 'error');
+      return;
+    }
     try {
       setBidTemplateFieldsSaving(true);
-      const result = await window.yibiao?.technicalPlan.generateBidTemplateRuleTables();
-      const warningCount = result?.warnings?.length || 0;
-      const unresolvedCount = result?.unresolved?.length || 0;
-      showToast(`AI 已编制 ${result?.tableCount || 0} 张规则表（${result?.rowCount || 0} 行）并回填 Word${result?.repairRounds ? `，校验修复 ${result.repairRounds} 轮` : ''}${unresolvedCount ? `，${unresolvedCount} 项待补充` : ''}${warningCount ? `（${warningCount} 条提示）` : ''}`, 'success');
-      await loadBidTemplateState();
+      const started = (await startTask({})) as BackgroundTaskState | undefined;
+      if (!started?.task_id) throw new Error('任务启动响应缺少任务编号');
+      onOutlineStatePatch?.({ bidTemplateRuleTablesTask: started });
+      showToast('规则表编制任务已启动，可在弹窗内查看进度并取消', 'info');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '规则表自动编制失败', 'error');
+      showToast(error instanceof Error ? error.message : '启动规则表编制任务失败', 'error');
     } finally {
       setBidTemplateFieldsSaving(false);
     }
+  };
+
+  const autoFillBidTemplateFields = async () => {
+    if (bidTemplateFieldsSaving || bidTemplateAutoFillRunning || sideTaskRunning) return;
+    const startTask = window.yibiao?.tasks?.startBidTemplateAutoFill;
+    if (!startTask) {
+      showToast('当前环境不支持普通字段 AI 预填任务', 'error');
+      return;
+    }
+    try {
+      setBidTemplateFieldsSaving(true);
+      const started = (await startTask({})) as BackgroundTaskState | undefined;
+      if (!started?.task_id) throw new Error('任务启动响应缺少任务编号');
+      onOutlineStatePatch?.({ bidTemplateAutoFillTask: started });
+      showToast('普通字段 AI 预填任务已启动，完成后会显示逐项建议与待核对标记', 'info');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '启动普通字段 AI 预填任务失败', 'error');
+    } finally {
+      setBidTemplateFieldsSaving(false);
+    }
+  };
+
+  const cancelSideTask = async (type: string, reason: string) => {
+    await window.yibiao?.tasks.cancelTask(type, reason);
+    showToast('已请求取消任务，等待服务端停止', 'info');
+  };
+
+  const startOutlineAdjustment = async (requirement: string) => {
+    if (outlineAdjustmentRunning) return;
+    if (!outlineData?.outline?.length) throw new Error('当前没有可调整的目录，请先完成目录生成');
+    const started = (await window.yibiao?.tasks.startOutlineAdjustment({ requirement })) as BackgroundTaskState | undefined;
+    if (!started?.task_id) throw new Error('任务启动响应缺少任务编号');
+    onOutlineStatePatch?.({ outlineAdjustmentTask: started });
   };
 
   useEffect(() => {
     void loadBidTemplateState();
   }, [outlineData]);
 
+  const sideTaskPreviousRef = useRef<Record<string, string>>({});
+  useEffect(() => {
+    const entries: Array<[string, string, BackgroundTaskState | undefined]> = [
+      ['extraction', '商务模板抽取', bidTemplateExtractionTask],
+      ['ruleTables', '规则表编制', bidTemplateRuleTablesTask],
+      ['autoFill', '普通字段 AI 预填', bidTemplateAutoFillTask],
+      ['business', '商务表格生成', businessTablesGenerationTask],
+      ['outlineAdjust', '目录 AI 调整', outlineAdjustmentTask],
+    ];
+    let reloadBidTemplate = false;
+    for (const [key, label, task] of entries) {
+      if (!task?.task_id) continue;
+      const signature = `${task.task_id}:${task.status}`;
+      const previous = sideTaskPreviousRef.current[key];
+      sideTaskPreviousRef.current[key] = signature;
+      if (!previous) continue;
+      const [previousId, previousStatus] = previous.split(':');
+      if (previousId !== task.task_id || previousStatus !== 'running') continue;
+      if (task.status === 'success') {
+        if (key === 'extraction' || key === 'ruleTables') reloadBidTemplate = true;
+        let message = task.logs?.[task.logs.length - 1] || `${label}完成`;
+        if (key === 'business') {
+          const generated = task.stats?.generated?.length || 0;
+          const warnings = task.stats?.warnings || [];
+          message = `商务表格已生成：${generated} 节${warnings.length ? `，${warnings.length} 节失败（${warnings[0] || ''}）` : ''}`;
+        } else if (key === 'autoFill') {
+          const summary = task.stats?.summary;
+          if (summary) {
+            message = `普通字段预填完成：${summary.suggested} 项可回填，${summary.blank} 项留空，${summary.needsReview} 项待人工核对`;
+          }
+        } else if (key === 'outlineAdjust') {
+          message = task.stats?.adjustment?.summary || message;
+        }
+        showToast(message, key === 'business' && (task.stats?.warnings?.length || 0) > 0 ? 'info' : 'success');
+      } else if (task.status === 'error') {
+        showToast(`${label}失败：${task.error || task.logs?.[task.logs.length - 1] || '请查看任务日志'}`, 'error');
+      }
+    }
+    if (reloadBidTemplate) void loadBidTemplateState();
+  }, [bidTemplateExtractionTask, bidTemplateRuleTablesTask, bidTemplateAutoFillTask, businessTablesGenerationTask, outlineAdjustmentTask]);
+
   const generateBusinessTables = async () => {
-    if (businessTablesBusy || generating || classificationRunning || contentMutationLocked) return;
+    if (businessTablesBusy || businessTablesRunning || generating || classificationRunning || contentMutationLocked || sideTaskRunning) return;
     if (!businessTableLeaves.length) {
       showToast('当前目录没有可自动生成的商务表格章节（规则和页码 / 开标一览表 / 已标价工程量清单）', 'info');
       return;
@@ -836,18 +932,19 @@ function OutlineEditPage({
       });
       if (!ok) return;
     }
+    const startTask = window.yibiao?.tasks?.startBusinessTablesGeneration;
+    if (!startTask) {
+      showToast('当前环境不支持商务表格生成任务', 'error');
+      return;
+    }
     try {
       setBusinessTablesBusy(true);
-      const result = await window.yibiao?.technicalPlan.generateBusinessTables();
-      if (result?.state) onBusinessTablesGenerated?.(result.state as unknown as TechnicalPlanState);
-      const generatedCount = result?.generated?.length || 0;
-      const warningCount = result?.warnings?.length || 0;
-      showToast(
-        `商务表格已生成：${generatedCount} 节${warningCount ? `，${warningCount} 节失败（${result?.warnings?.[0] || ''}）` : ''}`,
-        warningCount ? 'info' : 'success',
-      );
+      const started = (await startTask({})) as BackgroundTaskState | undefined;
+      if (!started?.task_id) throw new Error('任务启动响应缺少任务编号');
+      onOutlineStatePatch?.({ businessTablesGenerationTask: started });
+      showToast('商务表格生成任务已启动，完成后会自动刷新目录正文', 'info');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '商务表格生成失败', 'error');
+      showToast(error instanceof Error ? error.message : '启动商务表格生成任务失败', 'error');
     } finally {
       setBusinessTablesBusy(false);
     }
@@ -1003,6 +1100,7 @@ function OutlineEditPage({
     if (generating) return '目录生成任务正在运行，当前目录暂不可编辑';
     if (classificationRunning) return '目录节点分类任务正在运行，请等待完成后再调整目录';
     if (contentMutationLocked) return '正文生成任务正在运行或暂停中，请结束后再调整目录';
+    if (activeSideTask) return `${activeSideTask.label}任务正在运行，请等待完成或取消后再调整目录`;
     return '';
   };
 
@@ -1611,7 +1709,7 @@ function OutlineEditPage({
                       size="sm"
                       variant="outline"
                       onClick={() => setBidTemplateSourceDialogOpen(true)}
-                      disabled={bidTemplateBusy || generating || classificationRunning}
+                      disabled={bidTemplateActionBusy || generating || classificationRunning}
                     >
                       人工选源重抽
                     </Button>
@@ -1642,10 +1740,10 @@ function OutlineEditPage({
               variant="secondary"
               size="lg"
               onClick={() => void extractBidTemplate()}
-              disabled={bidTemplateBusy || generating || classificationRunning || !outlineData?.outline?.length}
+              disabled={bidTemplateActionBusy || generating || classificationRunning || !outlineData?.outline?.length}
               title="从招标原件 Word 抽取商务章节模板并扫描待填字段（整本导出时自动并入）"
             >
-              {bidTemplateBusy ? '正在抽取商务模板' : bidTemplateMeta ? `重新抽取商务模板（${bidTemplateMeta.chapters?.length || 0} 章）` : '抽取商务模板'}
+              {bidTemplateExtractionRunning || bidTemplateBusy ? '正在抽取商务模板' : bidTemplateMeta ? `重新抽取商务模板（${bidTemplateMeta.chapters?.length || 0} 章）` : '抽取商务模板'}
             </Button>
           )}
           {bidTemplateMeta && bidTemplateFields.length > 0 && (
@@ -1653,7 +1751,7 @@ function OutlineEditPage({
               variant="secondary"
               size="lg"
               onClick={() => setBidTemplateFieldsOpen(true)}
-              disabled={bidTemplateBusy || generating || classificationRunning}
+              disabled={bidTemplateBusy || bidTemplateExtractionRunning || generating || classificationRunning || businessTablesRunning || outlineAdjustmentRunning}
               title="填写商务模板字段并回填生成填写后的 Word 模板（整本导出自动使用）"
             >
               {bidTemplateHasFilled ? `修改商务模板字段（${bidTemplateFields.length}）` : `填写商务模板字段（${bidTemplateFields.length}）`}
@@ -1664,23 +1762,32 @@ function OutlineEditPage({
               variant="secondary"
               size="lg"
               onClick={() => void generateBusinessTables()}
-              disabled={businessTablesBusy || generating || classificationRunning || contentMutationLocked || sorting}
+              disabled={bidTemplateActionBusy || businessTablesBusy || generating || classificationRunning || contentMutationLocked || sorting}
               title="按招标分析结果与全局事实，为规则和页码 / 开标一览表 / 已标价工程量清单等章节生成表格正文（缺失数据标记为【待填写】）"
             >
-              {businessTablesBusy ? '正在生成商务表格' : `生成商务表格（${businessTableLeafCount} 节）`}
+              {businessTablesRunning || businessTablesBusy ? '正在生成商务表格' : `生成商务表格（${businessTableLeafCount} 节）`}
             </Button>
           )}
+          <Button
+            variant="secondary"
+            size="lg"
+            onClick={() => setOutlineAdjustmentOpen(true)}
+            disabled={bidTemplateActionBusy || generating || classificationRunning || contentMutationLocked || !outlineData?.outline?.length}
+            title="用自然语言增量调整目录树；结构校验失败时不会保存"
+          >
+            {outlineAdjustmentRunning ? 'AI 正在调整目录' : 'AI 调整目录'}
+          </Button>
           <button
             type="button"
             className={OUTLINE_CONFIG_ACTION}
             onClick={openGenerationDialog}
-            disabled={generating || classificationRunning || sorting || contentMutationLocked || !projectOverview || !techRequirements}
+            disabled={generating || classificationRunning || sorting || contentMutationLocked || sideTaskRunning || !projectOverview || !techRequirements}
             aria-label="打开目录生成配置"
             title="目录生成配置"
           >
             <SettingsIcon aria-hidden="true" />
           </button>
-          <Button variant="primary" size="lg" onClick={openGenerationDialog} disabled={generating || classificationRunning || sorting || contentMutationLocked || !projectOverview || !techRequirements}>
+          <Button variant="primary" size="lg" onClick={openGenerationDialog} disabled={generating || classificationRunning || sorting || contentMutationLocked || sideTaskRunning || !projectOverview || !techRequirements}>
             {generating ? 'AI 正在生成目录' : outlineData ? '重新生成目录' : '生成目录'}
           </Button>
           {generating && (
@@ -1689,6 +1796,45 @@ function OutlineEditPage({
             </Button>
           )}
         </div>
+        {activeSideTask && activeSideTask.task && (
+          <div className="col-span-full grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-brand-subtle bg-surface-subtle px-3.5 py-2.5">
+            <div className="grid min-w-0 gap-1.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                <strong className="text-ink">{activeSideTask.label}</strong>
+                <span className="font-extrabold text-brand">{Math.max(5, Math.min(99, activeSideTask.task.progress || 5))}%</span>
+                <span className="min-w-0 truncate text-ink-secondary">
+                  {activeSideTask.task.logs?.[activeSideTask.task.logs.length - 1] || '任务正在执行…'}
+                </span>
+              </div>
+              <div
+                className="relative h-2 overflow-hidden rounded-full bg-brand-subtle"
+                role="progressbar"
+                aria-label={`${activeSideTask.label}进度`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(activeSideTask.task.progress || 0)}
+              >
+                <span
+                  className="block h-full rounded-full bg-brand transition-[width] duration-200"
+                  style={{ width: `${Math.max(5, Math.min(99, activeSideTask.task.progress || 5))}%` }}
+                />
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                if (activeSideTask.task?.type) {
+                  void cancelSideTask(activeSideTask.task.type, `用户取消${activeSideTask.label}任务`).catch((error) => {
+                    showToast(error instanceof Error ? error.message : '取消任务失败', 'error');
+                  });
+                }
+              }}
+            >
+              取消任务
+            </Button>
+          </div>
+        )}
       </section>
 
       <section className={OUTLINE_WORKSPACE}>
@@ -2142,16 +2288,35 @@ function OutlineEditPage({
         saving={bidTemplateFieldsSaving}
         onSave={saveBidTemplateFields}
         onGenerateRuleTables={generateBidTemplateRuleTables}
+        onAutoFill={autoFillBidTemplateFields}
+        ruleTablesTask={bidTemplateRuleTablesTask}
+        autoFillTask={bidTemplateAutoFillTask}
+        onCancelTask={cancelSideTask}
       />
       <BidTemplateSourceDialog
         open={bidTemplateSourceDialogOpen}
         chapters={bidTemplateMeta?.chapters || []}
-        busy={bidTemplateBusy}
-        onCancel={() => { if (!bidTemplateBusy) setBidTemplateSourceDialogOpen(false); }}
+        busy={bidTemplateBusy || bidTemplateExtractionRunning}
+        onCancel={() => { if (!bidTemplateBusy && !bidTemplateExtractionRunning) setBidTemplateSourceDialogOpen(false); }}
         onConfirm={(selections) => {
           setBidTemplateSourceDialogOpen(false);
           void extractBidTemplate(selections);
         }}
+      />
+      <AiAdjustmentDialog
+        open={outlineAdjustmentOpen}
+        onOpenChange={setOutlineAdjustmentOpen}
+        title="AI 调整目录"
+        description="用自然语言描述要增加、删除、重命名或合并的目录节点。AI 返回完整新目录并做结构校验，校验失败不会保存，原目录保持不变。"
+        placeholder="例如：把“项目实施与运维”拆分为“实施计划”和“运维保障”两章，并保留全部子节点。"
+        examples={[
+          '把第三章拆分为“实施计划”和“运维保障”两章',
+          '删除所有与评分无关的章节，并保留原有正文结构层级',
+          '将每个一级章节下的子章节统一缩短为不超过 15 个字',
+        ]}
+        task={outlineAdjustmentTask}
+        onStart={startOutlineAdjustment}
+        onCancel={() => cancelSideTask('outline-adjustment', '用户取消目录 AI 调整任务')}
       />
     </div>
   );

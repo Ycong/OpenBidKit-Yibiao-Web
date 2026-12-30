@@ -1,4 +1,5 @@
 import type { OutlineData, OutlineExpansionMode, OutlineMode, OutlineWordControlOptions, ProposalStructureCoverage } from '../../shared/types';
+import type { BidTemplateAutoFillSuggestion, BidTemplateAutoFillSummary } from '../../shared/api/technical-plan';
 
 export type TechnicalPlanStep = 'document-analysis' | 'bid-analysis' | 'outline-generation' | 'global-facts' | 'content-edit' | 'expand';
 export type TechnicalPlanWorkflowKind = 'technical-plan' | 'existing-plan-expansion';
@@ -7,7 +8,20 @@ export type BidAnalysisTaskStatus = 'idle' | 'running' | 'success' | 'error';
 export type BidSectionMode = 'single' | 'multiple';
 export type BidSectionChoice = BidSectionMode | 'auto';
 export type BidSectionExtractionStatus = 'idle' | 'running' | 'success' | 'error';
-export type BackgroundTaskType = 'bid-section-extraction' | 'bid-analysis' | 'outline-generation' | 'global-facts-generation' | 'content-generation' | 'bid-document-adjustment';
+export type BackgroundTaskType =
+  | 'bid-section-extraction'
+  | 'bid-analysis'
+  | 'bid-template-extraction'
+  | 'bid-template-rule-tables'
+  | 'bid-template-auto-fill'
+  | 'business-tables-generation'
+  | 'outline-generation'
+  | 'outline-node-classification'
+  | 'outline-adjustment'
+  | 'global-facts-generation'
+  | 'global-facts-adjustment'
+  | 'content-generation'
+  | 'bid-document-adjustment';
 export type BackgroundTaskStatus = 'running' | 'pausing' | 'paused' | 'success' | 'error';
 export type ContentGenerationSectionStatus = 'idle' | 'running' | 'success' | 'error';
 export type ContentTableRequirement = 'none' | 'light' | 'moderate' | 'heavy';
@@ -85,6 +99,15 @@ export interface BackgroundTaskState {
   degraded?: boolean;
   reused?: boolean;
   stats?: {
+    suggestions?: BidTemplateAutoFillSuggestion[];
+    summary?: BidTemplateAutoFillSummary;
+    warnings?: string[];
+    generatedAt?: string;
+    tableCount?: number;
+    rowCount?: number;
+    repairRounds?: number;
+    unresolved?: Array<Record<string, unknown>>;
+    generated?: string[];
     proposalStructureCoverage?: ProposalStructureCoverage;
     adjustment?: {
       origin?: 'adjust' | 'export';
@@ -297,6 +320,17 @@ export interface TechnicalPlanTenderSourceFile {
   updatedAt: string;
 }
 
+export interface TechnicalPlanPricedBoqFile {
+  fileName: string;
+  markdownPath: string;
+  markdownChars: number;
+  contentHash: string;
+  parserLabel?: string;
+  importedAt?: string;
+  sourcePath?: string;
+  sourceKind?: 'pdf' | 'docx';
+}
+
 export interface TechnicalPlanOriginalPlanFile {
   fileName: string;
   markdownPath: string;
@@ -329,6 +363,7 @@ export interface TechnicalPlanState {
   step: TechnicalPlanStep;
   tenderFile: TechnicalPlanTenderFile | null;
   tenderFiles: TechnicalPlanTenderSourceFile[];
+  pricedBoqFile?: TechnicalPlanPricedBoqFile | null;
   originalPlanFile: TechnicalPlanOriginalPlanFile | null;
   projectOverview: string;
   techRequirements: string;
@@ -350,9 +385,15 @@ export interface TechnicalPlanState {
   referenceKnowledgeDocumentIds: string[];
   bidSectionExtractionTask?: BackgroundTaskState;
   bidAnalysisTask?: BackgroundTaskState;
+  bidTemplateExtractionTask?: BackgroundTaskState;
+  bidTemplateRuleTablesTask?: BackgroundTaskState;
+  bidTemplateAutoFillTask?: BackgroundTaskState;
+  businessTablesGenerationTask?: BackgroundTaskState;
   outlineGenerationTask?: BackgroundTaskState;
   outlineNodeClassificationTask?: BackgroundTaskState;
+  outlineAdjustmentTask?: BackgroundTaskState;
   globalFactsTask?: BackgroundTaskState;
+  globalFactsAdjustmentTask?: BackgroundTaskState;
   globalFacts: GlobalFactGroupState[];
   contentGenerationTask?: BackgroundTaskState;
   bidDocumentAdjustmentTask?: BackgroundTaskState;

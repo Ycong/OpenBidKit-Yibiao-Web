@@ -3,11 +3,13 @@
 // 保存后由服务端 fill-template-fields 回填生成 template-filled.docx，整本导出自动使用。
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Switch from '@radix-ui/react-switch';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAutoConfirmation, useAutoConfirmationCountdown } from '../../../shared/ui';
 import { Button, Input, Select } from '../../../shared/ui/primitives';
 import type {
   BidTemplateAssetImage,
+  BidTemplateAutoFillSuggestion,
+  BidTemplateAutoFillSummary,
   BidTemplateAttachment,
   BidTemplateEvidenceBinding,
   BidTemplateFieldDefinition,
@@ -15,6 +17,7 @@ import type {
   BidTemplateLayoutCheckReport,
   BidTemplateRuleTableFill,
 } from '../../../shared/api/technical-plan';
+import type { BackgroundTaskState } from '../types';
 import BusinessTemplateAttachmentField from './BusinessTemplateAttachmentField';
 import BusinessTemplateLayoutPreview from './BusinessTemplateLayoutPreview';
 import BusinessTemplateRuleTables, { buildRuleTableFills, collectRuleTables, extractRuleTableDraftValues } from './BusinessTemplateRuleTables';
@@ -36,6 +39,10 @@ interface BusinessTemplateFieldsDialogProps {
   saving?: boolean;
   onSave: (values: Array<Record<string, unknown>>, ruleTables?: BidTemplateRuleTableFill[]) => Promise<void> | void;
   onGenerateRuleTables?: () => Promise<void> | void;
+  onAutoFill?: () => Promise<void> | void;
+  ruleTablesTask?: BackgroundTaskState;
+  autoFillTask?: BackgroundTaskState;
+  onCancelTask?: (type: string, reason: string) => Promise<void> | void;
 }
 
 interface FieldDraft {
@@ -48,6 +55,23 @@ interface FieldDraft {
 }
 
 type FieldKind = 'text' | 'choice' | 'select' | 'attachment' | 'table';
+
+const AUTO_FILL_EVIDENCE_LABELS: Record<string, string> = {
+  project: '项目信息',
+  'tender-analysis': '招标解析结果',
+  'global-facts': '全局事实',
+  'credential-library': '资信库事实',
+  'tender-file': '招标文件原文',
+  'existing-values': '已填字段',
+  'field-options': '字段可选项',
+  'linked-field': '联动字段',
+};
+
+function isDraftEmpty(draft: FieldDraft | undefined): boolean {
+  if (!draft) return true;
+  if (draft.blank) return false;
+  return !draft.text.trim() && !draft.selected.length && !draft.option.trim() && !draft.image.trim();
+}
 
 function resolveFieldKind(field: BidTemplateFieldDefinition): FieldKind {
   const kind = String(field.kind || 'text');
@@ -76,6 +100,10 @@ export default function BusinessTemplateFieldsDialog({
   saving,
   onSave,
   onGenerateRuleTables,
+  onAutoFill,
+  ruleTablesTask,
+  autoFillTask,
+  onCancelTask,
 }: BusinessTemplateFieldsDialogProps) {
   const [drafts, setDrafts] = useState<Record<string, FieldDraft>>({});
   const [slotDrafts, setSlotDrafts] = useState<Record<string, TableSlotDraft>>({});
@@ -96,10 +124,23 @@ export default function BusinessTemplateFieldsDialog({
   const [evidenceBindings, setEvidenceBindings] = useState<Record<string, BidTemplateEvidenceBinding>>({});
   const [credentialFactsSections, setCredentialFactsSections] = useState<string[]>([]);
   const [generatingRuleTables, setGeneratingRuleTables] = useState(false);
+  const [autoFillSuggestions, setAutoFillSuggestions] = useState<Record<string, BidTemplateAutoFillSuggestion>>({});
+  const [autoFillSummary, setAutoFillSummary] = useState<BidTemplateAutoFillSummary | null>(null);
+  const [onlyUnfilledOrReview, setOnlyUnfilledOrReview] = useState(false);
+  const [cancellingTaskType, setCancellingTaskType] = useState('');
+  const appliedAutoFillTaskRef = useRef('');
   const totalAmountLink = useMemo(() => findTotalAmountLink(fields), [fields]);
+  const ruleTablesRunning = ruleTablesTask?.status === 'running';
+  const autoFillRunning = autoFillTask?.status === 'running';
+  const ruleTablesBusy = generatingRuleTables || ruleTablesRunning;
 
   useEffect(() => {
-    if (open) setAutoConfirmationSuppressed(false);
+    if (open) {
+      setAutoConfirmationSuppressed(false);
+    } else {
+      appliedAutoFillTaskRef.current = '';
+      setOnlyUnfilledOrReview(false);
+    }
   }, [open]);
 
   useEffect(() => {
@@ -115,6 +156,54 @@ export default function BusinessTemplateFieldsDialog({
     setDrafts(next);
     setKeyword('');
   }, [open, fields, values, totalAmountLink]);
+
+  useEffect(() => {
+    if (autoFillTask?.status !== 'running') return;
+    setAutoFillSuggestions({});
+    setAutoFillSummary(null);
+  }, [autoFillTask?.status, autoFillTask?.task_id]);
+
+  // P0-3：任务完成后将统计中的逐项建议恢复为草稿；只填充空白字段，不覆盖人工输入。
+  useEffect(() => {
+    if (!open || autoFillTask?.status !== 'success' || !autoFillTask.task_id) return;
+    if (appliedAutoFillTaskRef.current === autoFillTask.task_id) return;
+    appliedAutoFillTaskRef.current = autoFillTask.task_id;
+    const stats = autoFillTask.stats as {
+      suggestions?: BidTemplateAutoFillSuggestion[];
+      summary?: BidTemplateAutoFillSummary;
+    } | undefined;
+    const suggestions = Array.isArray(stats?.suggestions) ? stats.suggestions : [];
+    const metadata: Record<string, BidTemplateAutoFillSuggestion> = {};
+    for (const suggestion of suggestions) metadata[suggestion.id] = suggestion;
+    setAutoFillSuggestions(metadata);
+    setAutoFillSummary(stats?.summary || null);
+    if (!suggestions.length) return;
+    setDrafts((previous) => {
+      let changed = false;
+      const next = { ...previous };
+      for (const suggestion of suggestions) {
+        const fill = suggestion.fill;
+        if (!fill) continue;
+        const current = next[suggestion.id] || { text: '', selected: [], option: '', image: '', blank: false };
+        if (!isDraftEmpty(current)) continue;
+        if (fill.blank) {
+          next[suggestion.id] = { ...current, text: '', selected: [], option: '', image: '', blank: true };
+          changed = true;
+        } else if (suggestion.kind === 'choice' && Array.isArray(fill.selected) && fill.selected.length) {
+          next[suggestion.id] = { ...current, blank: false, selected: fill.selected.map((entry) => String(entry)) };
+          changed = true;
+        } else if (suggestion.kind === 'select' && typeof fill.option === 'string' && fill.option.trim()) {
+          next[suggestion.id] = { ...current, blank: false, option: fill.option.trim() };
+          changed = true;
+        } else if (typeof fill.value === 'string' && fill.value.trim()) {
+          next[suggestion.id] = { ...current, blank: false, text: fill.value };
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+    setAutoConfirmationSuppressed(true);
+  }, [open, autoFillTask]);
 
   // 打开对话框时读取最终商务模板版式；失败不影响表单填写。
   useEffect(() => {
@@ -223,7 +312,7 @@ export default function BusinessTemplateFieldsDialog({
       const next = { ...prev };
       for (const [id, text] of entries) {
         if (!text) continue;
-        const draft = next[id] || { text: '', selected: [], option: '', image: '' };
+        const draft = next[id] || { text: '', selected: [], option: '', image: '', blank: false };
         if (!draft.text.trim()) {
           next[id] = { ...draft, text };
           changed = true;
@@ -235,9 +324,20 @@ export default function BusinessTemplateFieldsDialog({
 
   const filteredFields = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
-    if (!kw) return editableFields;
-    return editableFields.filter((field) => `${field.name} ${field.section || ''} ${field.subject || ''} ${field.context || ''}`.toLowerCase().includes(kw));
-  }, [editableFields, keyword]);
+    return editableFields.filter((field) => {
+      if (onlyUnfilledOrReview) {
+        const needsReview = Boolean(autoFillSuggestions[field.id]?.needsReview);
+        if (!isDraftEmpty(drafts[field.id]) && !needsReview) return false;
+      }
+      if (!kw) return true;
+      return `${field.name} ${field.section || ''} ${field.subject || ''} ${field.context || ''}`.toLowerCase().includes(kw);
+    });
+  }, [autoFillSuggestions, drafts, editableFields, keyword, onlyUnfilledOrReview]);
+
+  const autoFillNeedsReviewCount = useMemo(
+    () => Object.values(autoFillSuggestions).filter((suggestion) => suggestion.needsReview).length,
+    [autoFillSuggestions],
+  );
 
   const groups = useMemo(() => {
     const map = new Map<string, BidTemplateFieldDefinition[]>();
@@ -350,6 +450,73 @@ export default function BusinessTemplateFieldsDialog({
     ];
     if (!payload.length && !ruleFills.length) return;
     await onSave(payload, ruleFills);
+    setAutoFillSuggestions({});
+    setAutoFillSummary(null);
+    setOnlyUnfilledOrReview(false);
+  };
+
+  const cancelRunningTask = async (type: string, label: string) => {
+    if (!onCancelTask || cancellingTaskType) return;
+    try {
+      setCancellingTaskType(type);
+      await onCancelTask(type, `用户取消${label}任务`);
+    } catch {
+      // 失败提示由调用方统一展示。
+    } finally {
+      setCancellingTaskType('');
+    }
+  };
+
+  const renderTaskProgress = (task: BackgroundTaskState | undefined, label: string, type: string) => {
+    if (!task || !['running', 'error', 'success'].includes(task.status)) return null;
+    const isRunning = task.status === 'running';
+    const isError = task.status === 'error';
+    const progress = isRunning
+      ? Math.max(5, Math.min(99, task.progress || 5))
+      : isError
+        ? Math.max(0, Math.min(99, task.progress || 0))
+        : 100;
+    const latestLog = task.logs?.[task.logs.length - 1] || '';
+    const detail = isError ? (task.error || latestLog || `${label}任务失败`) : latestLog;
+    return (
+      <div className="grid gap-2 rounded-lg border border-line bg-surface p-3" aria-live="polite">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <strong className={isError ? 'text-[var(--status-danger)]' : isRunning ? 'text-brand' : 'text-[var(--status-success)]'}>
+            {label} {isRunning ? '进行中' : isError ? '失败' : '完成'}
+          </strong>
+          <span className={isError ? 'font-extrabold text-[var(--status-danger)]' : 'font-extrabold text-brand'}>{progress}%</span>
+        </div>
+        <div
+          className="relative h-2 overflow-hidden rounded-full bg-brand-subtle"
+          role="progressbar"
+          aria-label={`${label}任务进度 ${progress}%`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress}
+        >
+          <span
+            className={`block h-full rounded-full transition-[width] duration-200 ${isError ? 'bg-[var(--status-danger)]' : 'bg-brand'}`}
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className={`m-0 min-w-0 flex-1 break-words text-xs leading-[1.6] ${isError ? 'text-[var(--status-danger)]' : 'text-ink-secondary'}`}>
+            {detail || (isRunning ? `${label}正在执行…` : `${label}完成`)}
+          </p>
+          {isRunning && onCancelTask && (
+            <Button
+              variant="secondary"
+              size="sm"
+              type="button"
+              disabled={Boolean(cancellingTaskType)}
+              onClick={() => void cancelRunningTask(type, label)}
+            >
+              {cancellingTaskType === type ? '取消中…' : '取消任务'}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
   };
 
   // 商务审阅自动确认：仅在首次审阅（尚未回填 Word）且已有可保存字段时倒计时；
@@ -360,6 +527,8 @@ export default function BusinessTemplateFieldsDialog({
     && !autoConfirmationSuppressed
     && !hasFilled
     && !saving
+    && !ruleTablesBusy
+    && !autoFillRunning
     && filledCount > 0,
   );
   const { seconds: autoConfirmSeconds } = useAutoConfirmationCountdown({
@@ -437,29 +606,61 @@ export default function BusinessTemplateFieldsDialog({
                 版式校验
               </button>
             </div>
-            {(ruleTables.length > 0 || tableSlotFields.length > 0) && onGenerateRuleTables && (
+            {onGenerateRuleTables && (ruleTables.length > 0 || tableSlotFields.length > 0 || editableFields.length > 0) && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <Button
                   variant="secondary"
                   size="sm"
                   type="button"
                   className="h-auto px-3 py-[5px] text-xs"
-                  disabled={saving || generatingRuleTables}
+                  disabled={saving || ruleTablesBusy || autoFillRunning}
                   onClick={() => {
-                    if (generatingRuleTables) return;
+                    if (ruleTablesBusy) return;
                     setGeneratingRuleTables(true);
                     Promise.resolve(onGenerateRuleTables())
                       .catch(() => undefined)
                       .finally(() => setGeneratingRuleTables(false));
                   }}
                 >
-                  {generatingRuleTables ? '正在自动编制规则表…' : 'AI 自动编制规则表'}
+                  {ruleTablesRunning ? '正在自动编制规则表…' : generatingRuleTables ? '正在启动…' : 'AI 自动编制规则表'}
                 </Button>
                 {savedRuleTables && savedRuleTables.length > 0 && (
                   <span className="text-xs font-normal leading-[1.5] text-ink-secondary">
                     已保存 {savedRuleTables.length} 张规则表（{savedRuleTables.reduce((sum, table) => sum + (table.rows?.length || 0), 0)} 行，含 AI 补行/新建表）；保存普通字段时会一并保留。
                   </span>
                 )}
+              </div>
+            )}
+            {renderTaskProgress(ruleTablesTask, '规则表编制', 'bid-template-rule-tables')}
+            {onAutoFill && editableFields.length > 0 && (
+              <div className="grid gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    className="h-auto px-3 py-[5px] text-xs"
+                    disabled={saving || autoFillRunning || ruleTablesBusy}
+                    onClick={() => {
+                      if (autoFillRunning) return;
+                      Promise.resolve(onAutoFill()).catch(() => undefined);
+                    }}
+                  >
+                    {autoFillRunning ? 'AI 正在预填普通字段…' : 'AI 智能预填普通字段'}
+                  </Button>
+                  {autoFillSummary && (
+                    <span className="text-xs leading-[1.5] text-ink-secondary">
+                      候选 {autoFillSummary.candidates} · 可回填 {autoFillSummary.suggested} · 留空 {autoFillSummary.blank} · 待核对 {autoFillSummary.needsReview}
+                      {autoFillSummary.skippedExisting ? ` · 跳过已填 ${autoFillSummary.skippedExisting}` : ''}
+                    </span>
+                  )}
+                  {autoFillNeedsReviewCount > 0 && (
+                    <span className="rounded-full bg-[var(--status-warning-bg)] px-2 py-1 text-[11px] font-extrabold text-[var(--status-warning)]">
+                      待人工核对 {autoFillNeedsReviewCount} 项
+                    </span>
+                  )}
+                </div>
+                {renderTaskProgress(autoFillTask, '普通字段 AI 预填', 'bid-template-auto-fill')}
               </div>
             )}
           </div>
@@ -568,14 +769,24 @@ export default function BusinessTemplateFieldsDialog({
               {editableFields.length > 0 && (
                 <>
                   <div>
-                    <Input
-                      type="search"
-                      value={keyword}
-                      onChange={(event) => setKeyword(event.target.value)}
-                      placeholder="搜索字段名称、章节或原句"
-                      aria-label="搜索模板字段"
-                      className="h-9 rounded-lg border-brand-subtle bg-surface"
-                    />
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Input
+                        type="search"
+                        value={keyword}
+                        onChange={(event) => setKeyword(event.target.value)}
+                        placeholder="搜索字段名称、章节或原句"
+                        aria-label="搜索模板字段"
+                        className="h-9 min-w-[220px] flex-1 rounded-lg border-brand-subtle bg-surface"
+                      />
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-secondary">
+                        <input
+                          type="checkbox"
+                          checked={onlyUnfilledOrReview}
+                          onChange={(event) => setOnlyUnfilledOrReview(event.target.checked)}
+                        />
+                        <span>仅看未填/待核对</span>
+                      </label>
+                    </div>
                   </div>
                   {groups.length ? (
                     groups.map(([section, list]) => (
@@ -585,6 +796,10 @@ export default function BusinessTemplateFieldsDialog({
                       {list.map((field) => {
                         const kind = resolveFieldKind(field);
                         const draft = drafts[field.id] || { text: '', selected: [], option: '', image: '', blank: false };
+                        const autoFillMeta = autoFillSuggestions[field.id];
+                        const evidenceSources = autoFillMeta
+                          ? Array.from(new Set(autoFillMeta.evidence.map((entry) => entry.source)))
+                          : [];
                         return (
                           <div
                             className="grid grid-cols-[minmax(220px,0.9fr)_minmax(0,1.1fr)] items-center gap-3 border-b border-brand-subtle px-3.5 py-2.5 last:border-b-0"
@@ -592,6 +807,35 @@ export default function BusinessTemplateFieldsDialog({
                           >
                             <div className="grid min-w-0 gap-1">
                               <strong className="text-[13px] text-ink">{field.name}</strong>
+                              {autoFillMeta?.needsReview && (
+                                <em className="inline-block w-fit rounded-full bg-[var(--status-warning-bg)] px-2 py-px text-[11px] font-extrabold not-italic text-[var(--status-warning)]">待人工核对</em>
+                              )}
+                              {autoFillMeta && evidenceSources.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {evidenceSources.map((source) => {
+                                    const evidence = autoFillMeta.evidence.filter((entry) => entry.source === source);
+                                    const title = evidence
+                                      .map((entry) => [entry.ref, entry.quote].filter(Boolean).join('：'))
+                                      .filter(Boolean)
+                                      .join('\n');
+                                    return (
+                                      <span
+                                        key={source}
+                                        title={title || undefined}
+                                        className="inline-flex w-fit items-center rounded-full border border-brand-subtle bg-surface px-2 py-px text-[11px] text-brand"
+                                      >
+                                        依据：{AUTO_FILL_EVIDENCE_LABELS[source] || source}
+                                      </span>
+                                    );
+                                  })}
+                                  <span className="text-[11px] text-ink-muted">置信度 {Math.round((autoFillMeta.confidence || 0) * 100)}%</span>
+                                </div>
+                              )}
+                              {autoFillMeta?.reason && (
+                                <small className={`text-[11px] leading-[1.5] ${autoFillMeta.needsReview ? 'text-[var(--status-warning)]' : 'text-ink-secondary'}`}>
+                                  {autoFillMeta.reason}
+                                </small>
+                              )}
                               {field.signature && (
                                 <em className="inline-block w-fit rounded-full bg-[var(--status-warning-bg)] px-2 py-px text-[11px] not-italic text-[var(--status-warning)]">线下签章</em>
                               )}
@@ -732,7 +976,7 @@ export default function BusinessTemplateFieldsDialog({
                 size="lg"
                 type="button"
                 onClick={() => void handleSave()}
-                disabled={saving || filledCount === 0}
+                disabled={saving || ruleTablesBusy || autoFillRunning || filledCount === 0}
               >
                 {saving ? '正在回填 Word' : `保存并回填 Word（${filledCount}）`}
               </Button>

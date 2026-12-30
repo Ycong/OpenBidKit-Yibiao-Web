@@ -87,7 +87,7 @@ interface WebBridge {
     delete: (templateId: string) => Promise<{ success: boolean; message: string }>;
     setShared: (templateId: string, isShared: boolean) => Promise<TemplateDto>;
     duplicate: (templateId: string) => Promise<TemplateDto>;
-    renderPreview: (html: string, exportFormat: Record<string, unknown>) => Promise<{ bytes: Uint8Array; key: string; engine: string; fallback?: string }>;
+    renderPreview: (html: string, exportFormat: Record<string, unknown>, signal?: AbortSignal) => Promise<{ bytes: Uint8Array; key: string; engine: string; fallback?: string }>;
   };
   technicalPlan: {
     loadState: () => Promise<TechnicalPlanState>;
@@ -102,6 +102,7 @@ interface WebBridge {
     readTenderMarkdown: () => Promise<string>;
     readTenderSourceMarkdown: (sourceId: string) => Promise<string>;
     readOriginalPlanMarkdown: () => Promise<string>;
+    readPricedBoqMarkdown: () => Promise<string>;
     getOriginalPlanRestoration: () => Promise<import('./technical-plan').OriginalPlanRestorationResult>;
     updateStep: (step: string) => Promise<TechnicalPlanState>;
     setWorkflowKind: (workflowKind: string) => Promise<TechnicalPlanState>;
@@ -204,6 +205,12 @@ interface WebBridge {
     startOutlineGeneration: (payload?: unknown) => Promise<unknown>;
     startOutlineNodeClassification: (payload?: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload?: unknown) => Promise<unknown>;
+    startBidTemplateExtraction: (payload?: unknown) => Promise<unknown>;
+    startBidTemplateRuleTables: (payload?: unknown) => Promise<unknown>;
+    startBidTemplateAutoFill: (payload?: unknown) => Promise<unknown>;
+    startBusinessTablesGeneration: (payload?: unknown) => Promise<unknown>;
+    startOutlineAdjustment: (payload?: unknown) => Promise<unknown>;
+    startGlobalFactsAdjustment: (payload?: unknown) => Promise<unknown>;
       startContentGeneration: (payload?: unknown) => Promise<unknown>;
       startBidDocumentAdjustment: (payload?: unknown) => Promise<unknown>;
       resetContentGeneration: () => Promise<unknown>;
@@ -371,7 +378,7 @@ export function installWebBridge(): void {
       delete: (templateId: string) => templatesApi.delete(templateId),
       setShared: (templateId: string, isShared: boolean) => templatesApi.setShared(templateId, isShared),
       duplicate: (templateId: string) => templatesApi.duplicate(templateId),
-      renderPreview: (html: string, exportFormat: Record<string, unknown>) => templatesApi.renderPreview(html, exportFormat),
+      renderPreview: (html: string, exportFormat: Record<string, unknown>, signal?: AbortSignal) => templatesApi.renderPreview(html, exportFormat, signal),
     },
 
     // file 命名空间：桌面 file:select-duplicate-check-files 通道（标书查重选文件）。
@@ -408,6 +415,12 @@ export function installWebBridge(): void {
       startOutlineGeneration: (payload?: unknown) => tasksApi.startOutlineGeneration(payload as Record<string, unknown> | undefined),
       startOutlineNodeClassification: (payload?: unknown) => tasksApi.startOutlineNodeClassification(payload as Record<string, unknown> | undefined),
       startGlobalFactsGeneration: (payload?: unknown) => tasksApi.startGlobalFactsGeneration(payload as Record<string, unknown> | undefined),
+      startBidTemplateExtraction: (payload?: unknown) => tasksApi.startBidTemplateExtraction(payload as Record<string, unknown> | undefined),
+      startBidTemplateRuleTables: (payload?: unknown) => tasksApi.startBidTemplateRuleTables(payload as Record<string, unknown> | undefined),
+      startBidTemplateAutoFill: (payload?: unknown) => tasksApi.startBidTemplateAutoFill(payload as Record<string, unknown> | undefined),
+      startBusinessTablesGeneration: (payload?: unknown) => tasksApi.startBusinessTablesGeneration(payload as Record<string, unknown> | undefined),
+      startOutlineAdjustment: (payload?: unknown) => tasksApi.startOutlineAdjustment(payload as Record<string, unknown> | undefined),
+      startGlobalFactsAdjustment: (payload?: unknown) => tasksApi.startGlobalFactsAdjustment(payload as Record<string, unknown> | undefined),
       startContentGeneration: (payload?: unknown) => tasksApi.startContentGeneration(payload as Record<string, unknown> | undefined),
       startBidDocumentAdjustment: (payload?: unknown) => tasksApi.startBidDocumentAdjustment(payload as Record<string, unknown> | undefined),
       resetContentGeneration: () => tasksApi.resetContentGeneration(),
@@ -454,6 +467,7 @@ export function installWebBridge(): void {
       readTenderMarkdown: () => technicalPlanApi.readTenderMarkdown(),
       readTenderSourceMarkdown: (sourceId: string) => technicalPlanApi.readTenderSourceMarkdown(sourceId),
       readOriginalPlanMarkdown: () => technicalPlanApi.readOriginalPlanMarkdown(),
+      readPricedBoqMarkdown: () => technicalPlanApi.readPricedBoqMarkdown(),
       getOriginalPlanRestoration: () => technicalPlanApi.getOriginalPlanRestoration(),
       updateStep: (step: string) => technicalPlanApi.updateStep(step),
       setWorkflowKind: (workflowKind: string) => technicalPlanApi.setWorkflowKind(workflowKind),

@@ -128,3 +128,18 @@ export async function previewWord(payload: ExportWordPayload): Promise<Uint8Arra
     throw new Error(message);
   }
 }
+
+// 商务章节单章预览：按目录 nodeId 切出当前商务模板章节 docx，不触发下载。
+export async function previewBusinessChapter(nodeId: string, signal?: AbortSignal): Promise<Uint8Array> {
+  try {
+    const response = await http.post('/export/preview-business-chapter', { nodeId }, {
+      responseType: 'arraybuffer',
+      timeout: 120000,
+      signal,
+    });
+    return new Uint8Array(response.data as ArrayBuffer);
+  } catch (error) {
+    const message = await extractErrorMessage((error as { response?: { data?: unknown } })?.response?.data);
+    throw new Error(message);
+  }
+}
