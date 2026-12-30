@@ -1,7 +1,7 @@
-// 仪表盘：项目工作台（KPI 统计 + 项目 DataTable + 资质到期预警侧栏）。
+// 仪表盘：项目工作台（KPI 统计 + 资质到期预警 + 项目 DataTable）。
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderKanban, ListChecks, ShieldAlert, TrendingUp } from 'lucide-react';
+import { FolderKanban, ListChecks, TrendingUp } from 'lucide-react';
 import { fetchProjectStats, deleteProject, updateProject, type Project } from '../../../shared/api/projects';
 import { useProject } from '../../../app/ProjectContext';
 import { useAuth } from '../../../shared/api/auth';
@@ -49,7 +49,6 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
   const [blockBusy, setBlockBusy] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
-  const [expiringCount, setExpiringCount] = useState(0);
 
   const filtered = useMemo(() => {
     const kw = search.trim().toLowerCase();
@@ -239,7 +238,6 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
     { label: '项目总数', value: stats?.total ?? projects.length, hint: '全部项目', icon: FolderKanban },
     { label: '进行中项目', value: projects.filter((p) => p.status === 'active').length, hint: '正在编制中', icon: TrendingUp },
     { label: '已完成项目', value: projects.filter((p) => p.status === 'completed' || p.isComplete).length, hint: '已走通全流程', icon: ListChecks },
-    { label: '资质到期预警', value: expiringCount, hint: '30 天内到期或已过期', icon: ShieldAlert, alert: expiringCount > 0 },
   ];
 
   return (
@@ -250,14 +248,14 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
         actions={<Button onClick={handleNewClick}>+ 新建项目</Button>}
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {kpis.map(({ label, value, hint, icon: Icon, alert }) => (
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {kpis.map(({ label, value, hint, icon: Icon }) => (
           <Card key={label} className="p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-secondary">{label}</span>
-              <Icon className={`h-4 w-4 ${alert ? 'text-[var(--status-warning)]' : 'text-ink-muted'}`} aria-hidden="true" />
+              <Icon className="h-4 w-4 text-ink-muted" aria-hidden="true" />
             </div>
-            <div className={`mt-2 text-2xl font-semibold leading-8 tabular-nums ${alert ? 'text-[var(--status-warning)]' : 'text-ink'}`}>
+            <div className="mt-2 text-2xl font-semibold leading-8 tabular-nums text-ink">
               {value}
             </div>
             <span className="text-xs text-ink-muted">{hint}</span>
@@ -265,47 +263,41 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="flex min-w-0 flex-col gap-4 xl:col-span-9">
-          <Card>
-            <CardHeader title="项目列表" subtitle={`共 ${filtered.length} 个项目`} />
-            <CardBody className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="w-full max-w-[280px]">
-                  <Input compact placeholder="搜索项目编号或名称" value={search} onChange={(e) => setSearch(e.target.value)} />
-                </div>
-                <Tabs
-                  variant="segmented"
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  ariaLabel="项目状态筛选"
-                  items={[
-                    { id: 'all', label: '全部' },
-                    { id: 'active', label: '进行中' },
-                    { id: 'completed', label: '已完成' },
-                    { id: 'draft', label: '草稿' },
-                  ]}
-                />
-              </div>
-              <DataTable
-                columns={columns}
-                rows={filtered}
-                rowKey={(p) => p.id}
-                empty={
-                  <EmptyState
-                    title={projects.length === 0 ? '暂无项目' : '无匹配项目'}
-                    description={projects.length === 0 ? '点击右上角「新建项目」开始编制第一份标书。' : '试试调整搜索关键词或状态筛选。'}
-                  />
-                }
-              />
-            </CardBody>
-          </Card>
-        </div>
+      <AssetExpiryWidget onSectionChange={onSectionChange} />
 
-        <div className="xl:col-span-3">
-          <AssetExpiryWidget onSectionChange={onSectionChange} onCountChange={setExpiringCount} />
-        </div>
-      </div>
+      <Card>
+        <CardHeader title="项目列表" subtitle={`共 ${filtered.length} 个项目`} />
+        <CardBody className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="w-full max-w-[280px]">
+              <Input compact placeholder="搜索项目编号或名称" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <Tabs
+              variant="segmented"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              ariaLabel="项目状态筛选"
+              items={[
+                { id: 'all', label: '全部' },
+                { id: 'active', label: '进行中' },
+                { id: 'completed', label: '已完成' },
+                { id: 'draft', label: '草稿' },
+              ]}
+            />
+          </div>
+          <DataTable
+            columns={columns}
+            rows={filtered}
+            rowKey={(p) => p.id}
+            empty={
+              <EmptyState
+                title={projects.length === 0 ? '暂无项目' : '无匹配项目'}
+                description={projects.length === 0 ? '点击右上角「新建项目」开始编制第一份标书。' : '试试调整搜索关键词或状态筛选。'}
+              />
+            }
+          />
+        </CardBody>
+      </Card>
 
       <ConfirmDialog
         open={!!deleteTarget}
