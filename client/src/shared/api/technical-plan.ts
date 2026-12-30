@@ -95,6 +95,23 @@ export const technicalPlanApi = {
     if (files[0]) fd.append('file', files[0], files[0].name);
     return http.post<ImportResult>('/technical-plan/import-original-plan-document', fd).then((r) => r.data);
   },
+  removeTenderDocument(sourceId: string): Promise<ImportResult> {
+    return http.delete<ImportResult>(`/technical-plan/tender-documents/${encodeURIComponent(sourceId)}`).then((r) => r.data);
+  },
+  removeOriginalPlanDocument(): Promise<{ success: boolean; message?: string; state: TechnicalPlanState }> {
+    return http.delete<{ success: boolean; message?: string; state: TechnicalPlanState }>('/technical-plan/original-plan').then((r) => r.data);
+  },
+  importPricedBoqDocument(files: File[]): Promise<ImportResult> {
+    const fd = new FormData();
+    if (files[0]) fd.append('file', files[0], files[0].name);
+    return http.post<ImportResult>('/technical-plan/priced-boq-document', fd).then((r) => r.data);
+  },
+  removePricedBoqDocument(): Promise<{ success: boolean; message?: string; state: TechnicalPlanState }> {
+    return http.delete<{ success: boolean; message?: string; state: TechnicalPlanState }>('/technical-plan/priced-boq-document').then((r) => r.data);
+  },
+  readPricedBoqMarkdown(): Promise<string> {
+    return http.get<string>('/technical-plan/priced-boq-markdown').then((r) => r.data ?? '');
+  },
   enableDocumentAdjustment(): Promise<TechnicalPlanState> {
     return http.post<TechnicalPlanState>('/technical-plan/document-adjustment/enable', {}).then((r) => r.data);
   },

@@ -92,6 +92,10 @@ interface WebBridge {
     loadState: () => Promise<TechnicalPlanState>;
     importTenderDocument: () => Promise<ImportResult>;
     importOriginalPlanDocument: () => Promise<ImportResult>;
+    removeTenderDocument: (sourceId: string) => Promise<ImportResult>;
+    removeOriginalPlanDocument: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
+    importPricedBoqDocument: () => Promise<ImportResult>;
+    removePricedBoqDocument: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     checkBidSections: () => Promise<unknown>;
     selectBidSection: (selectedSection: unknown) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown: string }>;
     readTenderMarkdown: () => Promise<string>;
@@ -431,6 +435,16 @@ export function installWebBridge(): void {
         }
         return technicalPlanApi.importOriginalPlanDocument(files);
       },
+      removeTenderDocument: (sourceId: string) => technicalPlanApi.removeTenderDocument(sourceId),
+      removeOriginalPlanDocument: () => technicalPlanApi.removeOriginalPlanDocument(),
+      importPricedBoqDocument: async () => {
+        const files = await pickFiles({ accept: '.pdf,.docx,.doc', multiple: false });
+        if (!files?.length) {
+          return { success: false, message: '已取消选择', state: await technicalPlanApi.loadState(), markdown: '' };
+        }
+        return technicalPlanApi.importPricedBoqDocument(files);
+      },
+      removePricedBoqDocument: () => technicalPlanApi.removePricedBoqDocument(),
       checkBidSections: () => technicalPlanApi.checkBidSections(),
       selectBidSection: (selectedSection: unknown) => technicalPlanApi.selectBidSection(selectedSection),
       readTenderMarkdown: () => technicalPlanApi.readTenderMarkdown(),

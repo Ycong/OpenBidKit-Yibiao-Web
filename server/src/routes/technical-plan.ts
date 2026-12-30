@@ -409,6 +409,29 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     return store.importOriginalPlanDocument(getProjectId(req), docs);
   });
 
+  // P0-1 文件管理补齐：移除单份招标 / 移除原方案 / 已标价工程量清单导入与移除。
+  app.delete('/technical-plan/tender-documents/:sourceId', async (req) =>
+    store.removeTenderDocument(getProjectId(req), (req.params as { sourceId: string }).sourceId),
+  );
+
+  app.delete('/technical-plan/original-plan', async (req) => store.removeOriginalPlanDocument(getProjectId(req)));
+
+  app.post('/technical-plan/priced-boq-document', async (req, reply) => {
+    const { docs, errors, officeMissing } = await collectParsedImports(req);
+    if (!docs.length) {
+      return reply.code(officeMissing ? 415 : 422).send({
+        error: errors.join('; ') || '未导入文件',
+        code: officeMissing ? 'office_backend_missing' : 'parse_failed',
+        officeBackendMissing: officeMissing,
+      });
+    }
+    return store.importPricedBoqDocument(getProjectId(req), docs);
+  });
+
+  app.delete('/technical-plan/priced-boq-document', async (req) => store.removePricedBoqDocument(getProjectId(req)));
+
+  app.get('/technical-plan/priced-boq-markdown', async (req) => store.readPricedBoqMarkdown(getProjectId(req)));
+
   // FS 读（P4-2：从工作区磁盘读回招标/原方案 markdown，可能为空串）
   app.get('/technical-plan/tender-markdown', async (req) => store.readTenderMarkdown(getProjectId(req)));
   app.get('/technical-plan/tender-source-markdown/:sourceId', async (req) =>
