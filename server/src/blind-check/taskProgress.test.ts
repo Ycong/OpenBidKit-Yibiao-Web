@@ -5,7 +5,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { eventBus, type SseChannel } from '../events/bus';
 import { loadState, saveBlindCheckTask } from './store';
-import { runBlindCheckTask, type BlindCheckTaskEvent } from './taskProgress';
+import { cancelBlindCheckTask, isBlindCheckTaskCancelled, runBlindCheckTask, type BlindCheckTaskEvent } from './taskProgress';
+import type { BlindCheckTaskState } from './types';
 
 let dataDir = '';
 let oldDataDir: string | undefined;
@@ -100,4 +101,51 @@ test('taskProgress: 非活跃的遗留 running 状态读取时标记为中断', 
   const state = await loadState(1);
   assert.equal(state.extractionTask?.status, 'error');
   assert.match(state.extractionTask?.error || '', /中断/);
+});
+
+test('taskProgress: onStart 同步回调初始任务态，取消立即中止并释放同类任务占用', async () => {
+  let startedTask: BlindCheckTaskState | undefined;
+  let aborted = false;
+  const running = runBlindCheckTask(1, 'reviewTask', '开始复核。', async (task) => {
+    await new Promise<void>((resolve) => {
+      const releaseGate = () => {
+        aborted = true;
+        resolve();
+      };
+      if (task.signal.aborted) releaseGate();
+      else task.signal.addEventListener('abort', releaseGate, { once: true });
+    });
+    if (task.signal.aborted) throw new Error('已取消');
+    await task.success('复核完成。');
+    return 'ok';
+  }, {
+    onStart: (task) => {
+      startedTask = task;
+    },
+  });
+
+  // onStart 在首个 await 前同步回调，路由可立即返回初始任务态。
+  assert.equal(startedTask?.status, 'running');
+  assert.equal(startedTask?.progress, 0);
+  assert.equal(startedTask?.type, 'blind-check-review');
+  assert.match(startedTask?.logs.join('\n') || '', /开始复核/);
+
+  // 没有运行中的任务时，取消指定字段返回空数组。
+  assert.deepEqual(cancelBlindCheckTask(1, 'fixTask'), []);
+  assert.deepEqual(cancelBlindCheckTask(1, 'reviewTask'), ['reviewTask']);
+  assert.equal(isBlindCheckTaskCancelled(1, 'reviewTask'), true);
+  await assert.rejects(running, /任务已取消/);
+  assert.equal(aborted, true);
+
+  const final = await loadState(1);
+  assert.equal(final.reviewTask?.status, 'error');
+  assert.equal(final.reviewTask?.error, '任务已取消');
+  assert.match(final.reviewTask?.logs.join('\n') || '', /任务已取消/);
+
+  // 取消后任务登记已释放，可以重新启动同类任务。
+  const next = await runBlindCheckTask(1, 'reviewTask', '重新复核。', async (task) => {
+    await task.success('复核完成。');
+    return 'ok';
+  });
+  assert.equal(next, 'ok');
 });

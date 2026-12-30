@@ -25,6 +25,9 @@ import {
 } from '../blind-check/store';
 import { readFixedDocument, runBlindCheckAiReview, runBlindCheckFix, runBlindCheckInspection } from '../blind-check/service';
 import { runBlindCheckPresetExtraction } from '../blind-check/presetExtractionService';
+import { cancelBlindCheckTask } from '../blind-check/taskProgress';
+import type { BlindCheckTaskField } from '../blind-check/taskRegistry';
+import type { BlindCheckTaskState } from '../blind-check/types';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -32,6 +35,48 @@ function errorMessage(error: unknown, fallback: string): string {
 
 function bad(reply: FastifyReply, error: unknown, fallback: string, code = 400): FastifyReply {
   return reply.code(code).send({ error: errorMessage(error, fallback) });
+}
+
+const BLIND_CHECK_TASK_FIELDS: BlindCheckTaskField[] = ['checkTask', 'reviewTask', 'fixTask', 'extractionTask'];
+
+function parseTaskField(value: unknown): BlindCheckTaskField | undefined | null {
+  if (value === undefined || value === null || value === '') return undefined;
+  const raw = String(value).trim();
+  const normalized = (BLIND_CHECK_TASK_FIELDS as string[]).includes(raw) ? raw : `${raw}Task`;
+  return (BLIND_CHECK_TASK_FIELDS as string[]).includes(normalized) ? normalized as BlindCheckTaskField : null;
+}
+
+/**
+ * 启动后台任务并立即拿到初始任务态（onStart 同步回调）。
+ * 任务在后台继续执行，异常已由 service 写入任务态并广播 SSE；这里吞掉 rejection 防止未处理拒绝。
+ */
+function launchBlindCheckTask<T>(
+  start: (onStart: (task: BlindCheckTaskState) => void) => Promise<T>,
+  onBackgroundError?: (error: unknown) => void,
+): Promise<BlindCheckTaskState> {
+  return new Promise((resolve, reject) => {
+    let delivered = false;
+    try {
+      const running = start((task) => {
+        if (delivered) return;
+        delivered = true;
+        resolve(task);
+      });
+      running.catch((error) => {
+        onBackgroundError?.(error);
+        if (!delivered) {
+          delivered = true;
+          reject(error);
+        }
+      });
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+function taskErrorCode(error: unknown): string {
+  return String((error as { code?: unknown } | null)?.code || '');
 }
 
 const COMPANY_SUFFIXES = ['股份有限公司', '有限责任公司', '集团有限公司', '集团股份有限公司', '有限公司'];
@@ -177,11 +222,32 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
   });
 
   app.post('/blind-check/run-check', async (req, reply) => {
+    const projectId = getProjectId(req);
     try {
-      return await runBlindCheckInspection(getProjectId(req));
+      const task = await launchBlindCheckTask(
+        (onStart) => runBlindCheckInspection(projectId, {}, { onStart }),
+        (error) => req.log.warn({ err: error, projectId }, 'blind-check run-check background failed'),
+      );
+      return reply.code(202).send({ ok: true, task });
     } catch (error) {
-      return bad(reply, error, '暗标合规检查失败');
+      return bad(reply, error, '暗标合规检查失败', taskErrorCode(error) === 'TASK_ACTIVE' ? 409 : 400);
     }
+  });
+
+  app.post('/blind-check/cancel', async (req, reply) => {
+    const body = bodyOf(req);
+    const field = parseTaskField(body.field !== undefined ? body.field : body.type);
+    if (field === null) {
+      return reply.code(400).send({
+        error: `无效的任务类型，可选：${BLIND_CHECK_TASK_FIELDS.join('、')}`,
+      });
+    }
+    const cancelled = cancelBlindCheckTask(getProjectId(req), field);
+    return {
+      ok: true,
+      cancelled,
+      message: cancelled.length ? '已请求取消任务' : '没有正在运行的任务',
+    };
   });
 
   app.get('/blind-check/tender-sources', async (req) => {
@@ -193,9 +259,13 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
     const projectId = getProjectId(req);
     try {
       const requestJson = await projectAiRequestJson(projectId);
-      return await runBlindCheckPresetExtraction(projectId, { source: 'technical-plan', requestJson });
+      const task = await launchBlindCheckTask(
+        (onStart) => runBlindCheckPresetExtraction(projectId, { source: 'technical-plan', requestJson, onTaskStart: onStart }),
+        (error) => req.log.warn({ err: error, projectId }, 'blind-check extract-preset background failed'),
+      );
+      return reply.code(202).send({ ok: true, task });
     } catch (error) {
-      return bad(reply, error, '从招标文件提取格式要求失败');
+      return bad(reply, error, '从招标文件提取格式要求失败', taskErrorCode(error) === 'TASK_ACTIVE' ? 409 : 400);
     }
   });
 
@@ -208,14 +278,19 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
         return bad(reply, errors[0] || '未上传招标文件', '未上传招标文件', officeMissing ? 415 : 422);
       }
       const requestJson = await projectAiRequestJson(projectId);
-      return await runBlindCheckPresetExtraction(projectId, {
-        source: 'file',
-        fileName: doc.fileName,
-        content: doc.markdown,
-        requestJson,
-      });
+      const task = await launchBlindCheckTask(
+        (onStart) => runBlindCheckPresetExtraction(projectId, {
+          source: 'file',
+          fileName: doc.fileName,
+          content: doc.markdown,
+          requestJson,
+          onTaskStart: onStart,
+        }),
+        (error) => req.log.warn({ err: error, projectId }, 'blind-check extract-preset-file background failed'),
+      );
+      return reply.code(202).send({ ok: true, task });
     } catch (error) {
-      return bad(reply, error, '从招标文件提取格式要求失败');
+      return bad(reply, error, '从招标文件提取格式要求失败', taskErrorCode(error) === 'TASK_ACTIVE' ? 409 : 400);
     }
   });
 
@@ -229,12 +304,17 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
       } catch (error) {
         req.log.warn({ err: error, projectId }, 'blind-check image inspection chat unavailable');
       }
-      return await runBlindCheckAiReview(projectId, {
-        projectName: project?.name,
-        deps: { agentService, aiChat },
-      });
+      const task = await launchBlindCheckTask(
+        (onStart) => runBlindCheckAiReview(projectId, {
+          projectName: project?.name,
+          deps: { agentService, aiChat },
+          onTaskStart: onStart,
+        }),
+        (error) => req.log.warn({ err: error, projectId }, 'blind-check run-review background failed'),
+      );
+      return reply.code(202).send({ ok: true, task });
     } catch (error) {
-      return bad(reply, error, '暗标 AI 复核失败');
+      return bad(reply, error, '暗标 AI 复核失败', taskErrorCode(error) === 'TASK_ACTIVE' ? 409 : 400);
     }
   });
 
@@ -248,13 +328,18 @@ export async function blindCheckRoutes(app: FastifyInstance, _opts: FastifyPlugi
       } catch (error) {
         req.log.warn({ err: error, projectId }, 'blind-check image inspection chat unavailable');
       }
-      return await runBlindCheckFix(projectId, {
-        fixRules: body.fixRules,
-        ai: typeof body.ai === 'boolean' ? body.ai : undefined,
-        deps: { agentService, aiChat },
-      });
+      const task = await launchBlindCheckTask(
+        (onStart) => runBlindCheckFix(projectId, {
+          fixRules: body.fixRules,
+          ai: typeof body.ai === 'boolean' ? body.ai : undefined,
+          deps: { agentService, aiChat },
+          onTaskStart: onStart,
+        }),
+        (error) => req.log.warn({ err: error, projectId }, 'blind-check run-fix background failed'),
+      );
+      return reply.code(202).send({ ok: true, task });
     } catch (error) {
-      return bad(reply, error, '暗标自动修复失败');
+      return bad(reply, error, '暗标自动修复失败', taskErrorCode(error) === 'TASK_ACTIVE' ? 409 : 400);
     }
   });
 

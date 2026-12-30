@@ -19,7 +19,7 @@ import {
 } from './review';
 import { runBlindCheckReviewAgent } from './reviewAgent';
 import { runBlindCheckFixAgent } from './fixAgent';
-import { runBlindCheckTask } from './taskProgress';
+import { runBlindCheckTask, type RunBlindCheckTaskOptions } from './taskProgress';
 import {
   fixedOutputRelativePath,
   loadState,
@@ -41,6 +41,7 @@ import type {
   BlindCheckFixEdit,
   BlindCheckFixResultState,
   BlindCheckResultState,
+  BlindCheckTaskState,
 } from './types';
 
 export interface BlindCheckServiceDeps {
@@ -62,6 +63,27 @@ function assertHelper(service: Pick<OpenXmlHelperService, 'isAvailable' | 'execu
   if (!service.isAvailable()) {
     throw new Error(`未找到 Open XML 助手，无法执行暗标检查：${service.executablePath}`);
   }
+}
+
+/** 取消后立即在阶段边界抛出，避免继续执行后续程序修复/AI 调用。 */
+function throwIfCancelled(signal: AbortSignal): void {
+  if (!signal.aborted) return;
+  const error = new Error('任务已取消') as Error & { code?: string };
+  error.code = 'TASK_CANCELLED';
+  throw error;
+}
+
+/** 为图片查看 AI 调用包装取消检查（文本 AI 请求本身不支持外部 AbortSignal）。 */
+function withCancelCheck(signal: AbortSignal, run: () => Promise<string>): Promise<string> {
+  if (signal.aborted) {
+    const error = new Error('任务已取消') as Error & { code?: string };
+    error.code = 'TASK_CANCELLED';
+    return Promise.reject(error);
+  }
+  return run().then((value) => {
+    throwIfCancelled(signal);
+    return value;
+  });
 }
 
 async function readDocumentPageCount(filePath: string): Promise<number | null> {
@@ -88,6 +110,7 @@ async function imageFactsFor(input: Awaited<ReturnType<typeof prepareInput>>, so
 export async function runBlindCheckInspection(
   projectId: number,
   deps: BlindCheckServiceDeps = {},
+  taskOptions: RunBlindCheckTaskOptions = {},
 ): Promise<BlindCheckWebState> {
   return runBlindCheckTask(projectId, 'checkTask', '开始程序检查。', async (task) => {
     const input = await prepareInput(projectId);
@@ -95,14 +118,16 @@ export async function runBlindCheckInspection(
     assertHelper(service);
     try {
       await task.update(15, '正在收集文档图片信息。');
+      throwIfCancelled(task.signal);
       const imageFacts = await imageFactsFor(input, input.sourcePath);
       await task.update(40, '正在按预设检查文档格式。');
+      throwIfCancelled(task.signal);
       const { report } = await service.blindCheckInspect(input.workspaceDir, {
         source: input.source,
         profile: input.profile,
         sensitive_words: input.sensitiveWords,
         image_facts: imageFacts,
-      });
+      }, { signal: task.signal });
       await task.update(85, '正在整理检查结果。');
       const mapped = mapReport(report);
       const result: BlindCheckResultState = {
@@ -138,13 +163,13 @@ export async function runBlindCheckInspection(
       await saveReview(projectId, { status: 'idle' });
       return loadState(projectId);
     }
-  });
+  }, taskOptions);
 }
 
 /** AI 复核：程序检查成功后，把标书 dump、程序检查结果与预设交给 Agent 复核并合并最终问题清单。 */
 export async function runBlindCheckAiReview(
   projectId: number,
-  options: { projectName?: string; deps?: BlindCheckServiceDeps } = {},
+  options: { projectName?: string; deps?: BlindCheckServiceDeps; onTaskStart?: (task: BlindCheckTaskState) => void } = {},
 ): Promise<BlindCheckWebState> {
   return runBlindCheckTask(projectId, 'reviewTask', '开始 AI 复核。', async (task) => {
     const input = await prepareInput(projectId);
@@ -160,13 +185,14 @@ export async function runBlindCheckAiReview(
     let tenderText = '';
     try {
       await task.update(10, '正在导出标书正文与图片清单。');
+      throwIfCancelled(task.signal);
       const { report: dumpReport } = await service.blindCheckDump(input.workspaceDir, {
         source: input.source,
         profile: input.profile,
         sensitive_words: input.sensitiveWords,
         image_facts: [],
         heading_fallback: true,
-      });
+      }, { signal: task.signal });
       const dump = (dumpReport || {}) as unknown as { text?: string; images?: BlindCheckDumpImage[] };
       await task.update(25, '正在读取招标文件与格式预设。');
       const tender = await tenderForReview(projectId, input);
@@ -174,6 +200,10 @@ export async function runBlindCheckAiReview(
       tenderNameFallback = tender.fileName;
       const pageCount = await readDocumentPageCount(input.sourcePath);
       await task.update(35, '正在调用 AI 复核标书内容。');
+      throwIfCancelled(task.signal);
+      const aiChat = options.deps?.aiChat
+        ? (request: BlindCheckImageChatRequest) => withCancelCheck(task.signal, () => options.deps!.aiChat!(request))
+        : undefined;
       const result = await runBlindCheckReviewAgent({
         groups: state.result.groups,
         dump: { text: String(dump.text || ''), images: dump.images },
@@ -183,8 +213,9 @@ export async function runBlindCheckAiReview(
         projectName: options.projectName,
         pageCount,
         docxPath: input.sourcePath,
-        inspectImageChat: options.deps?.aiChat,
+        inspectImageChat: aiChat,
         agentService,
+        signal: task.signal,
         onActivity: (message) => task.log(message),
       });
       await task.update(90, '正在整理复核结论。');
@@ -212,7 +243,7 @@ export async function runBlindCheckAiReview(
       });
       return loadState(projectId);
     }
-  });
+  }, { onStart: options.onTaskStart });
 }
 
 /** 读取当前项目的招标文件正文（缺失时返回空字符串）。 */
@@ -240,7 +271,7 @@ async function tenderForReview(
 /** 自动修复：程序修复后可继续 AI 文字级修复；输出副本到工作区，原文件不改动。 */
 export async function runBlindCheckFix(
   projectId: number,
-  options: { fixRules?: unknown; ai?: boolean; deps?: BlindCheckServiceDeps } = {},
+  options: { fixRules?: unknown; ai?: boolean; deps?: BlindCheckServiceDeps; onTaskStart?: (task: BlindCheckTaskState) => void } = {},
 ): Promise<BlindCheckWebState> {
   return runBlindCheckTask(projectId, 'fixTask', '开始自动修复。', async (task) => {
     const input = await prepareInput(projectId);
@@ -276,6 +307,7 @@ export async function runBlindCheckFix(
 
   try {
     await task.update(10, '正在准备修复材料。');
+    throwIfCancelled(task.signal);
     let facts = await imageFactsFor(input, input.sourcePath);
     const colorParts = fixRules.includes('image.color') ? facts.filter((fact) => fact.color).map((fact) => fact.part) : [];
     let fixSource = input.source;
@@ -295,6 +327,7 @@ export async function runBlindCheckFix(
     let mapped: Partial<BlindCheckFixResultState>;
     if (fixRules.length > 0) {
       await task.update(25, '正在执行程序修复。');
+      throwIfCancelled(task.signal);
       const { report } = await service.blindCheckFix(input.workspaceDir, {
         source: fixSource,
         output: outputRel,
@@ -302,7 +335,7 @@ export async function runBlindCheckFix(
         sensitive_words: input.sensitiveWords,
         image_facts: facts,
         fix_rules: fixRules,
-      });
+      }, { signal: task.signal });
       mapped = mapFixReport(report);
       if (grayCount > 0) {
         // 彩色图片转灰度在助手外完成，助手不会统计 image.color；大小仍按原文件计。
@@ -333,6 +366,7 @@ export async function runBlindCheckFix(
       };
     }
     await task.update(45, ai ? '程序修复阶段完成，正在准备 AI 修复。' : '程序修复完成，正在复查修复副本。');
+    throwIfCancelled(task.signal);
 
     let finalGroups = mapped.groups || [];
     let finalStats = mapped.afterStats || null;
@@ -344,7 +378,7 @@ export async function runBlindCheckFix(
       sensitive_words: input.sensitiveWords,
       image_facts: facts,
       heading_fallback: headingFallback,
-    })).report);
+    }, { signal: task.signal })).report);
     const dumpFinal = async () => {
       const { report } = await service.blindCheckDump(input.workspaceDir, {
         source: outputRel,
@@ -352,7 +386,7 @@ export async function runBlindCheckFix(
         sensitive_words: input.sensitiveWords,
         image_facts: [],
         heading_fallback: headingFallback,
-      });
+      }, { signal: task.signal });
       return {
         text: String(report.text || ''),
         images: Array.isArray(report.images) ? report.images as BlindCheckDumpImage[] : [],
@@ -367,25 +401,30 @@ export async function runBlindCheckFix(
       } else {
         try {
           await task.update(55, '正在导出修复副本供 AI 核对。');
+          throwIfCancelled(task.signal);
           const { report: dumpReport } = await service.blindCheckDump(input.workspaceDir, {
             source: outputRel,
             profile: input.profile,
             sensitive_words: input.sensitiveWords,
             image_facts: [],
             heading_fallback: headingFallback,
-          });
+          }, { signal: task.signal });
           const fixedDump = {
             text: String(dumpReport.text || ''),
             images: Array.isArray(dumpReport.images) ? dumpReport.images as BlindCheckDumpImage[] : [],
           };
           if (!reviewImages.length) reviewImages = fixedDump.images || [];
           await task.update(60, '正在调用 AI 修复标书文字。');
+          throwIfCancelled(task.signal);
+          const aiChat = options.deps?.aiChat
+            ? (request: BlindCheckImageChatRequest) => withCancelCheck(task.signal, () => options.deps!.aiChat!(request))
+            : undefined;
           const agentResult = await runBlindCheckFixAgent({
             projectWorkspaceDir: input.workspaceDir,
             sourceRel: input.source,
             outputRel,
             fixedDocxPath: path.join(input.workspaceDir, outputRel),
-            inspectImageChat: options.deps?.aiChat,
+            inspectImageChat: aiChat,
             profile: input.profile,
             preset: input.preset,
             sensitiveWords: input.sensitiveWords,
@@ -401,6 +440,7 @@ export async function runBlindCheckFix(
             tenderText: (await tenderForReview(projectId, input)).content,
             openXml: service,
             agentService,
+            signal: task.signal,
             onActivity: (message) => task.log(message),
           });
           edits.push(...agentResult.edits);
@@ -433,6 +473,7 @@ export async function runBlindCheckFix(
             finalDump = agentResult.finalDump || fixedDump;
           }
         } catch (error) {
+          if (task.signal.aborted) throw error;
           unavailable = errorMessage(error, 'AI 修复失败');
           agent = { status: 'error', error: unavailable, edits: [] };
           try {
@@ -447,6 +488,7 @@ export async function runBlindCheckFix(
       }
     }
     await task.update(90, '正在对账修复结果并保存修复副本。');
+    throwIfCancelled(task.signal);
 
     let dispositionPath: string | undefined;
     if (disposition) {
@@ -525,8 +567,8 @@ export async function runBlindCheckFix(
     return loadState(projectId);
   } finally {
     await fs.rm(grayPath, { force: true }).catch(() => undefined);
-  }
-  });
+    }
+  }, { onStart: options.onTaskStart });
 }
 
 /** 读取当前可下载的修复副本（仅当修复成功且检查条件未变化）。 */
