@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { InputWithAction, useToast } from '../../../shared/ui';
-import { WorkflowActionBar, type WorkflowActionGroup } from '../../../shared/ui/primitives';
+import { Button, Card, Input, Select, Tabs, WorkflowActionBar, type WorkflowActionGroup } from '../../../shared/ui/primitives';
 import { useSystemSettings, useSaveSystemSettings } from '../../../shared/api/system-settings';
 import { useAuth } from '../../../shared/api/auth';
 import { useAgentStatus, useRunAgentSelfCheck, useRestartAgent, agentPhaseMeta, agentStepStatusMeta, type AgentSelfCheckReport } from '../../../shared/api/agent';
@@ -12,6 +13,44 @@ import { AiDiagnosticsPanel } from '../components/AiDiagnosticsPanel';
 
 type SettingsTab = 'basic' | 'general' | 'text-model' | 'image-model' | 'file-parser' | 'agent' | 'ai-diagnostics';
 type AgentSelfCheckUiStatus = 'untested' | 'checking' | 'normal' | 'busy' | 'error';
+
+const SETTINGS_ROW = 'grid gap-3.5 px-5 py-[22px] min-[861px]:grid-cols-[minmax(220px,1fr)_minmax(280px,380px)] min-[861px]:gap-6 min-[861px]:px-9 min-[1101px]:grid-cols-[minmax(220px,1fr)_minmax(320px,420px)]';
+const SETTINGS_ROW_COPY = 'grid gap-2 [&_strong]:text-[17px] [&_strong]:font-semibold [&_strong]:text-ink [&_span]:text-sm [&_span]:leading-[1.65] [&_span]:text-ink-secondary';
+const SETTINGS_SECTION_TITLE = 'flex items-center gap-3 px-5 py-5 min-[861px]:px-9';
+const SETTINGS_CONTROL = 'h-11 min-h-11 border-brand bg-brand-subtle disabled:opacity-70';
+const SETTINGS_STATUS = 'flex flex-col items-start justify-between gap-[18px] rounded-lg border border-line bg-surface p-5 shadow-sm max-[860px]:mx-5 min-[861px]:mx-9 min-[861px]:flex-row min-[861px]:items-center';
+const SETTINGS_STATUS_COPY = 'grid min-w-0 gap-1.5 [&_strong]:text-base [&_strong]:text-ink [&_small]:text-sm [&_small]:leading-[1.55] [&_small]:text-ink-secondary [&_span]:text-sm [&_span]:leading-[1.55] [&_span]:text-ink-secondary';
+const SETTINGS_STATUS_PILL = 'shrink-0 rounded-full px-3 py-2 text-sm font-black not-italic';
+const SETTINGS_RESULT = 'grid gap-4 rounded-lg border bg-surface p-5 shadow-sm max-[860px]:mx-5 min-[861px]:mx-9';
+const SETTINGS_RESULT_HEAD = 'flex flex-col items-stretch justify-between gap-4 min-[861px]:flex-row min-[861px]:items-start';
+const SETTINGS_RESULT_COPY = 'grid min-w-0 gap-1.5 [&_strong]:text-lg [&_strong]:font-semibold [&_strong]:text-ink [&_small]:leading-[1.55] [&_small]:text-ink-secondary [&_span]:text-sm [&_span]:leading-[1.55] [&_span]:text-ink-secondary';
+
+const IMAGE_STATUS_PILL: Record<ImageModelStatus, string> = {
+  untested: 'bg-brand-subtle text-brand',
+  available: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  unavailable: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+};
+
+const AGENT_STATUS_PILL: Record<AgentSelfCheckUiStatus, string> = {
+  untested: 'bg-brand-subtle text-brand',
+  checking: 'bg-brand-subtle text-brand',
+  normal: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  busy: 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+  error: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+};
+
+const AGENT_PHASE_PILL: Record<string, string> = {
+  'is-normal': AGENT_STATUS_PILL.normal,
+  'is-busy': AGENT_STATUS_PILL.busy,
+  'is-error': AGENT_STATUS_PILL.error,
+  'is-untested': AGENT_STATUS_PILL.untested,
+};
+
+const AGENT_STEP_BORDER: Record<string, string> = {
+  'is-success': 'border-[color:var(--status-success)]',
+  'is-error': 'border-[color:var(--status-danger)]',
+  'is-running': 'border-brand',
+};
 
 const settingsTabs: Array<{ id: SettingsTab; label: string }> = [
   { id: 'basic', label: '基本设置' },
@@ -1315,33 +1354,22 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       ]
     : [];
 
+  const visibleSettingsTabs = settingsTabs.filter((tab) => tab.id !== 'ai-diagnostics' || user?.role === 'admin');
+
   return (
-    <div className="settings-page">
-      <div className="settings-page-scroll">
-        <div className="settings-tab-shell" role="tablist" aria-label="设置分类">
-          {settingsTabs.filter((tab) => tab.id !== 'ai-diagnostics' || user?.role === 'admin').map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`settings-tab ${activeTab === tab.id ? 'is-active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-              role="tab"
-              aria-selected={activeTab === tab.id}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+    <div className="relative block min-h-full w-full overflow-visible">
+      <div className="grid w-full content-start gap-[18px] pb-32">
+        <Tabs items={visibleSettingsTabs} value={activeTab} onChange={setActiveTab} variant="segmented" className="justify-self-center max-[860px]:w-full" ariaLabel="设置分类" />
 
       {activeTab === 'basic' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>基本设置</strong>
+        <Card className="overflow-hidden">
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">基本设置</h3>
           </div>
-          <div className="settings-list">
-            <div className="settings-row">
-              <div className="settings-row-copy">
+          <div className="divide-y divide-line border-t border-line">
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>系统 Logo</strong>
                 <span>显示在侧边栏与登录页。建议正方形 PNG/SVG，不超过 1MB；留空将使用默认图标。</span>
               </div>
@@ -1358,88 +1386,86 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                   onChange={handleLogoFileChange}
                   style={{ display: 'none' }}
                 />
-                <button type="button" className="inline-action" onClick={() => logoInputRef.current?.click()}>
+                <Button variant="secondary" size="lg" onClick={() => logoInputRef.current?.click()}>
                   选择图片
-                </button>
+                </Button>
                 {draftLogoDataUrl && (
-                  <button type="button" className="inline-action" onClick={handleClearLogo}>
+                  <Button variant="secondary" size="lg" onClick={handleClearLogo}>
                     清除
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
-            <div className="settings-row">
-              <div className="settings-row-copy">
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>系统名称</strong>
                 <span>显示在侧边栏品牌区与登录页标题。</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="text"
                 value={draftSystemName}
                 onChange={(e) => { setDraftSystemName(e.target.value); setBasicDirty(true); }}
                 placeholder="易标投标工具箱web版"
               />
             </div>
-            <div className="settings-row">
-              <div className="settings-row-copy" />
-              <div className="settings-action-cell">
-                <button
-                  type="button"
-                  className="inline-action"
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY} />
+              <div className="flex items-center justify-end gap-3 max-[860px]:justify-start">
+                <Button variant="secondary" size="lg"
                   onClick={() => void handleSaveBasic()}
                   disabled={saveSystemSettingsMutation.isPending || !basicDirty}
                 >
                   {saveSystemSettingsMutation.isPending ? '保存中…' : '保存基本设置'}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
-        </section>
+        </Card>
       )}
 
       {activeTab === 'general' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>通用</strong>
+        <Card className="overflow-hidden">
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">通用</h3>
           </div>
-          <div className="settings-list">
-            <div className="settings-row">
-              <div className="settings-row-copy">
+          <div className="divide-y divide-line border-t border-line">
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>显示语言</strong>
                 <span>选择界面的显示语言</span>
               </div>
-              <select value="zh-CN" disabled>
+              <Select className={SETTINGS_CONTROL} value="zh-CN" disabled>
                 <option value="zh-CN">简体中文</option>
-              </select>
+              </Select>
             </div>
-            <div className="settings-row">
-              <div className="settings-row-copy">
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>应用主题</strong>
                 <span>切换深色或浅色模式</span>
               </div>
-              <select value="system" disabled>
+              <Select className={SETTINGS_CONTROL} value="system" disabled>
                 <option value="system">跟随系统</option>
-              </select>
+              </Select>
             </div>
-            <div className="settings-row">
-              <div className="settings-row-copy">
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>侧边栏布局</strong>
                 <span>保持当前经典布局，后续可扩展为紧凑布局</span>
               </div>
-              <select value="classic" disabled>
+              <Select className={SETTINGS_CONTROL} value="classic" disabled>
                 <option value="classic">经典布局</option>
-              </select>
+              </Select>
             </div>
-            <div className="settings-row">
-              <div className="settings-row-copy">
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>自动更新渠道</strong>
                 <span>Web 版由服务端统一部署升级，不在此选择客户端自动更新渠道；版本变化可查看「服务与资源 → 更新日志」。</span>
               </div>
-              <span className="settings-readonly-note">服务端统一更新</span>
+              <span className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-line bg-surface-subtle px-3.5 py-2.5 text-center text-[13px] font-semibold text-ink-secondary">服务端统一更新</span>
             </div>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>GPU 硬件加速</strong>
                 <span>启用后界面可能更流畅；极少数电脑启用后会闪退，关闭后兼容性更好。修改后需重启生效。</span>
               </div>
@@ -1454,8 +1480,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 </span>
               </span>
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>开发者模式</strong>
                 <span>会打乱既有工作流，生成大量日志占用磁盘空间，<strong>非专业人士请勿开启</strong></span>
               </div>
@@ -1472,8 +1498,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
             </label>
             {state.general.developer_mode && (
               <>
-                <label className="settings-row">
-                  <div className="settings-row-copy">
+                <label className={SETTINGS_ROW}>
+                  <div className={SETTINGS_ROW_COPY}>
                     <strong>默认打开 Token 统计小窗</strong>
                     <span>开启后，应用下次启动时自动打开开发者 Token 统计悬浮窗</span>
                   </div>
@@ -1488,47 +1514,47 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                     </span>
                   </span>
                 </label>
-                <div className="settings-row">
-                  <div className="settings-row-copy">
+                <div className={SETTINGS_ROW}>
+                  <div className={SETTINGS_ROW_COPY}>
                     <strong>Token 统计小窗</strong>
                     <span>半透明悬浮展示文本模型输入、输出、总量、缓存命中和请求次数</span>
                   </div>
-                  <div className="settings-action-cell">
-                    <button type="button" className="inline-action" onClick={openDeveloperTokenStatsWindow}>
+                  <div className="flex items-center justify-end gap-3 max-[860px]:justify-start">
+                    <Button variant="secondary" size="lg" onClick={openDeveloperTokenStatsWindow}>
                       打开 Token 统计小窗
-                    </button>
+                    </Button>
                   </div>
                 </div>
-                <div className="settings-row">
-                  <div className="settings-row-copy">
+                <div className={SETTINGS_ROW}>
+                  <div className={SETTINGS_ROW_COPY}>
                     <strong>配置文件夹</strong>
                     <span>打开本机配置、工作区缓存和开发者日志所在目录</span>
                   </div>
-                  <div className="settings-action-cell">
-                    <button type="button" className="inline-action" onClick={openConfigFolder}>
+                  <div className="flex items-center justify-end gap-3 max-[860px]:justify-start">
+                    <Button variant="secondary" size="lg" onClick={openConfigFolder}>
                       打开配置文件夹
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </>
             )}
           </div>
-        </section>
+        </Card>
       )}
 
       {activeTab === 'text-model' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>文本模型配置</strong>
+        <Card className="overflow-hidden">
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">文本模型配置</h3>
           </div>
-          <div className="settings-list">
-            <label className="settings-row">
-              <div className="settings-row-copy">
+          <div className="divide-y divide-line border-t border-line">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>服务提供商</strong>
                 <span>选择服务商会自动使用预置 Base URL；只有自定义服务商允许修改</span>
               </div>
-              <select
+              <Select className={SETTINGS_CONTROL}
                 value={state.textModel.provider}
                 onChange={(event) => updateTextModelProvider(event.target.value as TextModelProvider)}
               >
@@ -1538,14 +1564,14 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 {textModelProviders.map((provider) => (
                   <option value={provider.value} key={provider.value}>{provider.label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>Base URL</strong>
                 <span>OpenAI Like 接口地址，用于文本生成和分析任务</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="text"
                 value={state.textModel.base_url}
                 placeholder={currentTextProviderDefault.base_url || '例如 https://api.openai.com/v1'}
@@ -1553,8 +1579,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 disabled={state.textModel.provider !== 'custom'}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>API Key</strong>
                 <span>仅保存在本机配置文件中，不暴露给 Renderer 以外的原始能力</span>
               </div>
@@ -1569,48 +1595,46 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onAction={() => { void openTextProviderApiKeyPage(); }}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>模型名称</strong>
                 <span>可手动录入，也可从当前 Base URL 拉取可用模型</span>
               </div>
-              <div className="settings-control-with-action">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5">
                 {textModels.length > 0 ? (
-                  <select
+                  <Select className={SETTINGS_CONTROL}
                     value={state.textModel.model_name}
                     onChange={(event) => updateTextModelConfig({ model_name: event.target.value })}
                   >
                     {textModels.map((model) => <option value={model} key={model}>{model}</option>)}
-                  </select>
+                  </Select>
                 ) : (
-                  <input
+                  <Input className={SETTINGS_CONTROL}
                     type="text"
                     value={state.textModel.model_name}
                     placeholder="例如 deepseek-chat"
                     onChange={(event) => updateTextModelConfig({ model_name: event.target.value })}
                   />
                 )}
-                <button
-                  type="button"
-                  className="inline-action"
+                <Button variant="secondary" size="lg"
                   onClick={fetchTextModels}
                   disabled={loadingModels === 'text'}
                 >
-                  {loadingModels === 'text' && <span className="inline-spinner" aria-hidden="true" />}
+                  {loadingModels === 'text' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   {loadingModels === 'text' ? '获取中' : '获取'}
-                </button>
-                <button type="button" className="inline-action" onClick={testTextConfig} disabled={testingTextModel}>
-                  {testingTextModel && <span className="inline-spinner" aria-hidden="true" />}
+                </Button>
+                <Button variant="secondary" size="lg" onClick={testTextConfig} disabled={testingTextModel}>
+                  {testingTextModel && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   {testingTextModel ? '测试中' : '测试'}
-                </button>
+                </Button>
               </div>
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>上下文长度限制</strong>
                 <span>配置所选模型的上下文长度，在处理长文本时会自动截断，分批处理</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="number"
                 min={1}
                 step={1}
@@ -1619,8 +1643,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onChange={(event) => updateTextModelConfig({ context_length_limit: parseTextContextLengthInput(event.target.value) })}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>支持图片输入（多模态）</strong>
                 <span>开启后可把标书里的图片交给当前文本模型查看画面；需所选模型本身支持图片输入</span>
               </div>
@@ -1636,12 +1660,12 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 </span>
               </span>
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>文本并发上限</strong>
                 <span>单个正文生成任务同时并发的章节数（文本级）</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="number"
                 min={1}
                 step={1}
@@ -1650,12 +1674,12 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onChange={(event) => updateTextModelConfig({ concurrency_limit: parseTextConcurrencyLimitInput(event.target.value) })}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>全局请求队列上限</strong>
                 <span>全局·进程级·影响所有并发任务：所有任务共享的上游 AI 请求并发池上限，超出后自动排队（热生效，无需重启）</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="number"
                 min={1}
                 step={1}
@@ -1664,43 +1688,43 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onChange={(event) => setState((prev) => ({ ...prev, general: { ...prev.general, text_request_queue_limit: parseTextRequestQueueLimitInput(event.target.value) } }))}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>请求方式</strong>
                 <span>流式请求只影响后端调用方式，应用仍等待完整结果后继续流程</span>
               </div>
-              <select
+              <Select className={SETTINGS_CONTROL}
                 value={state.textModel.request_mode}
                 onChange={(event) => updateTextModelConfig({ request_mode: event.target.value as AiRequestMode })}
               >
                 {aiRequestModeOptions.map((option) => (
                   <option value={option.value} key={option.value}>{option.label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
-        </section>
+        </Card>
       )}
 
       {activeTab === 'text-model' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>Jev 标段识别（可选）</strong>
+        <Card className="overflow-hidden">
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">Jev 标段识别（可选）</h3>
           </div>
-          <div className="settings-list">
-            <div className="settings-row">
-              <div className="settings-row-copy">
+          <div className="divide-y divide-line border-t border-line">
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>说明</strong>
                 <span>配置 TypeSafe Jev 后，自动识别单/多标段优先使用 Jev（jev-latest）；未配置、请求失败时自动改走普通文本模型，全部不可用时回退本地确定性规则。仅管理员可保存平台级密钥。</span>
               </div>
             </div>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>Base URL</strong>
                 <span>Jev 服务地址（默认 TypeSafe systemone 端点）</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="text"
                 value={state.jev.base_url}
                 placeholder={DEFAULT_JEV_BASE_URL}
@@ -1708,12 +1732,12 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onChange={(event) => setState((prev) => ({ ...prev, jev: { ...prev.jev, base_url: event.target.value } }))}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>模型名称</strong>
                 <span>默认 jev-latest</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="text"
                 value={state.jev.model_name}
                 placeholder={DEFAULT_JEV_MODEL_NAME}
@@ -1721,8 +1745,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onChange={(event) => setState((prev) => ({ ...prev, jev: { ...prev.jev, model_name: event.target.value } }))}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>Jev API Key</strong>
                 <span>留空则跳过 Jev，直接使用普通文本模型与本地规则</span>
               </div>
@@ -1739,31 +1763,31 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
               />
             </label>
           </div>
-        </section>
+        </Card>
       )}
 
       {activeTab === 'image-model' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>生图模型配置</strong>
+        <Card className="overflow-hidden">
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">生图模型配置</h3>
           </div>
-          <div className={`image-model-status is-${imageModelStatus}`}>
-            <div>
+          <div className={SETTINGS_STATUS}>
+            <div className={SETTINGS_STATUS_COPY}>
               <strong>接口状态：{currentImageStatus.label}</strong>
               <span>{currentImageStatus.description}</span>
               {imageTestTime && <small>最近测试：{imageTestTime}</small>}
               {imageModelStatus === 'unavailable' && state.imageModel.last_error && <small>失败原因：{state.imageModel.last_error}</small>}
             </div>
-            <em>{currentImageStatus.label}</em>
+            <em className={`${SETTINGS_STATUS_PILL} ${IMAGE_STATUS_PILL[imageModelStatus]}`}>{currentImageStatus.label}</em>
           </div>
-          <div className="settings-list">
-            <label className="settings-row">
-              <div className="settings-row-copy">
+          <div className="divide-y divide-line border-t border-line">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>服务提供商</strong>
                 <span>各家生图接口不统一，先选择服务商再配置模型</span>
               </div>
-              <select
+              <Select className={SETTINGS_CONTROL}
                 value={state.imageModel.provider}
                 onChange={(event) => {
                   const provider = event.target.value as ImageModelProvider;
@@ -1773,14 +1797,14 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 {imageProviders.map((provider) => (
                   <option value={provider.value} key={provider.value}>{provider.label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>Base URL</strong>
                 <span>{getImageBaseUrlDescription(state.imageModel.provider)}</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="text"
                 value={state.imageModel.base_url || ''}
                 placeholder={state.imageModel.provider === 'custom' ? 'https://api.example.com/v1' : imageProviderDefaults[state.imageModel.provider].base_url}
@@ -1788,8 +1812,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 disabled={state.imageModel.provider !== 'custom'}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>API Key</strong>
                 <span>{getImageApiKeyDescription(state.imageModel.provider)}</span>
               </div>
@@ -1803,62 +1827,60 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onAction={() => { void openImageProviderApiKeyPage(); }}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>模型名称</strong>
                 <span>{getImageModelDescription(state.imageModel.provider)}</span>
               </div>
-              <div className="settings-control-with-action">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5">
                 {imageModels.length > 0 ? (
-                  <select
+                  <Select className={SETTINGS_CONTROL}
                     value={state.imageModel.model_name}
                     onChange={(event) => updateImageModelConfig({ model_name: event.target.value })}
                   >
                     {imageModels.map((model) => <option value={model} key={model}>{model}</option>)}
-                  </select>
+                  </Select>
                 ) : (
-                  <input
+                  <Input className={SETTINGS_CONTROL}
                     type="text"
                     value={state.imageModel.model_name}
                     placeholder={getImageModelPlaceholder(state.imageModel.provider)}
                     onChange={(event) => updateImageModelConfig({ model_name: event.target.value })}
                   />
                 )}
-                <button
-                  type="button"
-                  className="inline-action"
+                <Button variant="secondary" size="lg"
                   onClick={fetchImageModels}
                   disabled={loadingModels === 'image'}
                 >
-                  {loadingModels === 'image' && <span className="inline-spinner" aria-hidden="true" />}
+                  {loadingModels === 'image' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   {loadingModels === 'image' ? '获取中' : '获取'}
-                </button>
-                <button type="button" className="inline-action" onClick={testImageConfig} disabled={testingImageModel}>
-                  {testingImageModel && <span className="inline-spinner" aria-hidden="true" />}
+                </Button>
+                <Button variant="secondary" size="lg" onClick={testImageConfig} disabled={testingImageModel}>
+                  {testingImageModel && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   {testingImageModel ? '测试中' : '测试'}
-                </button>
+                </Button>
               </div>
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>图片尺寸</strong>
                 <span>{state.imageModel.provider === 'google-ai-studio' ? '使用 Google AI Studio 官方 imageSize 枚举' : '使用 OpenAI Image API 官方常用尺寸枚举'}</span>
               </div>
-              <select
+              <Select className={SETTINGS_CONTROL}
                 value={normalizeImageSize(state.imageModel.provider, state.imageModel.image_size)}
                 onChange={(event) => updateImageModelConfig({ image_size: event.target.value as ImageModelSize })}
               >
                 {getImageSizeOptions(state.imageModel.provider).map((option) => (
                   <option value={option.value} key={option.value}>{option.label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>并发上限</strong>
                 <span>全局生图 AI 请求同时执行的最大数量，超出后自动排队</span>
               </div>
-              <input
+              <Input className={SETTINGS_CONTROL}
                 type="number"
                 min={1}
                 step={1}
@@ -1867,46 +1889,50 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onChange={(event) => updateImageModelConfig({ concurrency_limit: parseImageConcurrencyLimitInput(event.target.value) })}
               />
             </label>
-            <label className="settings-row">
-              <div className="settings-row-copy">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>请求方式</strong>
                 <span>流式请求只影响后端调用方式，应用仍等待完整图片生成后继续流程</span>
               </div>
-              <select
+              <Select className={SETTINGS_CONTROL}
                 value={state.imageModel.request_mode}
                 onChange={(event) => updateImageModelConfig({ request_mode: event.target.value as AiRequestMode })}
               >
                 {aiRequestModeOptions.map((option) => (
                   <option value={option.value} key={option.value}>{option.label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
           {imageTestPreview && (
-            <div className="image-test-preview">
-              <div>
-                <strong>{imageTestPreview.title}</strong>
-                <span>用于确认当前生图配置可用</span>
+            <div className="mx-5 mb-7 mt-0 grid grid-cols-1 items-center gap-[18px] rounded-lg border border-line bg-surface-subtle p-[18px] min-[861px]:mx-9 min-[861px]:grid-cols-[minmax(0,1fr)_minmax(160px,260px)]">
+              <div className="grid gap-2">
+                <strong className="text-[17px] font-semibold text-ink">{imageTestPreview.title}</strong>
+                <span className="text-sm text-ink-secondary">用于确认当前生图配置可用</span>
               </div>
-              <img src={imageTestPreview.src} alt="生图模型测试结果" />
+              <img
+                src={imageTestPreview.src}
+                alt="生图模型测试结果"
+                className="h-auto w-auto max-h-[220px] max-w-full justify-self-center rounded-lg border border-line bg-surface object-contain min-[861px]:max-w-[260px] min-[861px]:justify-self-end"
+              />
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       {activeTab === 'file-parser' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>文件解析配置</strong>
+        <Card className="overflow-hidden">
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">文件解析配置</h3>
           </div>
-          <div className="settings-list">
-            <label className="settings-row">
-              <div className="settings-row-copy">
+          <div className="divide-y divide-line border-t border-line">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>文件解析方式</strong>
                 <span>优先使用本地解析，复杂扫描件可尝试 MinerU 精准解析 API</span>
               </div>
-              <select
+              <Select className={SETTINGS_CONTROL}
                 value={state.fileParser.provider}
                 onChange={(event) => setState((prev) => ({
                 ...prev,
@@ -1916,15 +1942,15 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
               {fileParserProviders.map((provider) => (
                   <option value={provider.value} key={provider.value}>{provider.label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             {state.fileParser.provider === 'mineru-accurate-api' && (
-              <label className="settings-row">
-                <div className="settings-row-copy">
+              <label className={SETTINGS_ROW}>
+                <div className={SETTINGS_ROW_COPY}>
                   <strong>MinerU Token</strong>
                   <span>仅精准解析 API 需要 Token；轻量解析和本地解析无需填写</span>
                 </div>
-                <input
+                <Input className={SETTINGS_CONTROL}
                   type="password"
                   value={state.fileParser.mineru_token || ''}
                   placeholder="请输入 MinerU Token"
@@ -1937,38 +1963,38 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
             )}
           </div>
 
-          <div className="parser-compare">
+          <div className="grid grid-cols-1 gap-4 px-5 pt-7 min-[861px]:px-9 min-[1101px]:grid-cols-[1.12fr_1fr_1fr]">
             {parserOptions.map((option) => (
-              <article className={`parser-card parser-card-${option.tone}`} key={option.title}>
-                <div className="parser-card-head">
+              <article className="flex min-h-full flex-col gap-5 rounded-lg border border-line bg-surface p-[22px]" key={option.title}>
+                <div className="grid gap-3.5">
                   <div>
-                    <strong>{option.title}</strong>
-                    <p>{option.summary}</p>
+                    <strong className="block text-xl font-semibold tracking-[-0.02em] text-ink">{option.title}</strong>
+                    <p className="mb-0 mt-2 text-sm leading-[1.65] text-ink-secondary">{option.summary}</p>
                   </div>
-                  <span>{option.badge}</span>
+                  <span className="w-max rounded-full border border-brand-subtle bg-brand-subtle px-2.5 py-1.5 text-xs font-extrabold text-brand">{option.badge}</span>
                 </div>
-                <dl className="parser-metrics">
+                <dl className="m-0 overflow-hidden rounded-lg border border-line [&>div+div]:border-t [&>div+div]:border-line [&>div]:grid [&>div]:grid-cols-[86px_1fr] [&>div]:gap-3 [&>div]:bg-surface-subtle [&>div]:px-3.5 [&>div]:py-3">
                   {option.items.map(([label, value]) => (
                     <div key={`${option.title}-${label}`}>
-                      <dt>{label}</dt>
-                      <dd>{value}</dd>
+                      <dt className="text-[13px] text-ink-muted">{label}</dt>
+                      <dd className="m-0 font-bold leading-[1.45] text-ink">{value}</dd>
                     </div>
                   ))}
                 </dl>
               </article>
             ))}
           </div>
-          <div className="parser-note">
+          <div className="mb-0 ml-5 mr-5 mt-[18px] rounded-lg border border-brand-subtle bg-brand-subtle px-4 py-3.5 leading-[1.7] text-ink-secondary min-[861px]:ml-9 min-[861px]:mr-9">
             招标文件大多数是 Word 或 Word 导出的带文字层 PDF，本地解析可以适应 95% 以上的情况；如果解析失败，再尝试 MinerU 精准解析 API。
           </div>
-        </section>
+        </Card>
       )}
 
       {activeTab === 'agent' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>智能体配置</strong>
+        <Card className="overflow-hidden">
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">智能体配置</h3>
           </div>
           {(() => {
             const phase = agentStatusQuery.data?.phase || 'stopped';
@@ -1978,8 +2004,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
               ? (statusData.message || (statusData.available ? 'Agent sidecar 在线' : 'Agent sidecar 不可用——Agent 路径将自动降级'))
               : '正在读取 sidecar 状态…';
             return (
-              <div className={`agent-self-check-status ${phaseMeta.cls}`}>
-                <div>
+              <div className={SETTINGS_STATUS}>
+                <div className={SETTINGS_STATUS_COPY}>
                   <strong>Sidecar 状态：{phaseMeta.label}</strong>
                   <span>{statusText}</span>
                   {statusData?.active_task && (
@@ -1989,42 +2015,42 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                     <small>未配置 YIBIAO_OPENCODE_BIN 或 sidecar 启动失败时显示「未启动/异常」，此时目录修复等 Agent 能力自动降级为 LLM 兜底，不影响主流程。</small>
                   )}
                 </div>
-                <em>{phaseMeta.label}</em>
+                <em className={`${SETTINGS_STATUS_PILL} ${AGENT_PHASE_PILL[phaseMeta.cls] || AGENT_STATUS_PILL.untested}`}>{phaseMeta.label}</em>
               </div>
             );
           })()}
-          <div className={`agent-self-check-status is-${agentSelfCheckStatus}`}>
-            <div>
+          <div className={SETTINGS_STATUS}>
+            <div className={SETTINGS_STATUS_COPY}>
               <strong>智能体自检</strong>
               <span>{currentAgentSelfCheckStatus.description}</span>
             </div>
-            <em>{currentAgentSelfCheckStatus.label}</em>
+            <em className={`${SETTINGS_STATUS_PILL} ${AGENT_STATUS_PILL[agentSelfCheckStatus]}`}>{currentAgentSelfCheckStatus.label}</em>
           </div>
-          <div className="settings-list">
-            <div className="settings-row">
-              <div className="settings-row-copy">
+          <div className="divide-y divide-line border-t border-line">
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>自检 / 重启</strong>
                 <span>自检跑一个极简 Agent 任务，验证 OpenCode Server、AI proxy、命令工具、当前文本模型和输出校验链路；重启会终止当前 sidecar 并重新拉起（仅管理员）。</span>
               </div>
-              <div className="settings-action-cell">
-                <button type="button" className="inline-action" onClick={runAgentSelfCheck} disabled={selfCheckMutation.isPending || !isAdmin}>
-                  {selfCheckMutation.isPending && <span className="inline-spinner" aria-hidden="true" />}
+              <div className="flex items-center justify-end gap-3 max-[860px]:justify-start">
+                <Button variant="secondary" size="lg" onClick={runAgentSelfCheck} disabled={selfCheckMutation.isPending || !isAdmin}>
+                  {selfCheckMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   {selfCheckMutation.isPending ? '自检中' : '自检'}
-                </button>
-                <button type="button" className="inline-action" onClick={restartAgentSidecar} disabled={restartMutation.isPending || !isAdmin}>
-                  {restartMutation.isPending && <span className="inline-spinner" aria-hidden="true" />}
+                </Button>
+                <Button variant="secondary" size="lg" onClick={restartAgentSidecar} disabled={restartMutation.isPending || !isAdmin}>
+                  {restartMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   {restartMutation.isPending ? '重启中' : '重启'}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
-          <div className="settings-section-title">
-            <span />
-            <strong>在以下场景启用智能体模式</strong>
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">在以下场景启用智能体模式</h3>
           </div>
-          <div className="settings-list">
-            <label className="settings-row">
-              <div className="settings-row-copy">
+          <div className="divide-y divide-line border-t border-line">
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
                 <strong>已有方案扩写-旧目录提取</strong>
                 <span>开启后，已有方案扩写会把原方案交给智能体完成旧目录提取和补漏；关闭后使用原有分段提取流程。</span>
               </div>
@@ -2042,7 +2068,11 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
           </div>
           {selfCheckReport && (() => {
             const report = selfCheckReport;
-            const overallCls = report.overall === 'pass' ? 'is-normal' : report.overall === 'warn' ? 'is-busy' : 'is-error';
+            const overallCls = report.overall === 'pass'
+              ? 'border-[color:var(--status-success)]'
+              : report.overall === 'warn'
+                ? 'border-[color:var(--status-warning)]'
+                : 'border-[color:var(--status-danger)]';
             const headLabel = report.overall === 'pass' ? '自检通过' : report.overall === 'warn' ? '自检跳过' : '自检失败';
             const diag = (report.diagnostics || {}) as Record<string, unknown>;
             const summary = report.overall === 'pass'
@@ -2054,39 +2084,39 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
             const finishedMs = Date.parse(report.finished_at);
             const durationSec = Number.isFinite(startedMs) && Number.isFinite(finishedMs) ? Math.max(0, Math.round((finishedMs - startedMs) / 1000)) : null;
             return (
-              <div className={`agent-self-check-result ${overallCls}`}>
-                <div className="agent-self-check-result-head">
-                  <div>
+              <div className={`${SETTINGS_RESULT} ${overallCls}`}>
+                <div className={SETTINGS_RESULT_HEAD}>
+                  <div className={SETTINGS_RESULT_COPY}>
                     <strong>{headLabel}</strong>
                     <span>{summary}</span>
                   </div>
-                  <div className="agent-self-check-result-actions">
-                    <small>{durationSec !== null ? `${durationSec} 秒` : report.finished_at}</small>
-                    <button type="button" className="inline-action" onClick={exportAgentSelfCheckReport}>
+                  <div className="flex shrink-0 items-center justify-end gap-3 max-[860px]:justify-start">
+                    <small className="text-sm text-ink-secondary">{durationSec !== null ? `${durationSec} 秒` : report.finished_at}</small>
+                    <Button variant="secondary" size="lg" onClick={exportAgentSelfCheckReport}>
                       导出报告
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 {report.steps.length > 0 && (
-                  <div className="agent-self-check-steps">
+                  <div className="grid grid-cols-1 gap-2.5 min-[861px]:grid-cols-2 min-[1101px]:grid-cols-4">
                     {report.steps.map((step) => {
                       const meta = agentStepStatusMeta[step.status];
                       return (
-                        <div className={`agent-self-check-step ${meta.cls}`} key={step.id}>
-                          <strong>{step.label}</strong>
-                          <span>{step.message || meta.label}</span>
+                        <div className={`grid min-w-0 gap-1.5 rounded-lg border border-line bg-surface-subtle p-3 ${AGENT_STEP_BORDER[meta.cls] || ''}`} key={step.id}>
+                          <strong className="text-sm font-semibold text-ink">{step.label}</strong>
+                          <span className="overflow-hidden text-ellipsis whitespace-nowrap text-xs leading-[1.45] text-ink-secondary">{step.message || meta.label}</span>
                         </div>
                       );
                     })}
                   </div>
                 )}
                 {report.overall !== 'pass' && Object.keys(diag).length > 0 && (
-                  <pre>{JSON.stringify(diag, null, 2)}</pre>
+                  <pre className="m-0 max-h-[360px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-brand-subtle p-4 font-mono text-xs leading-[1.6] text-brand">{JSON.stringify(diag, null, 2)}</pre>
                 )}
               </div>
             );
           })()}
-        </section>
+        </Card>
       )}
 
       {activeTab === 'ai-diagnostics' && user?.role === 'admin' && <AiDiagnosticsPanel />}

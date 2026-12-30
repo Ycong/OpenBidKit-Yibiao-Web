@@ -203,7 +203,7 @@ export const agentPhaseMeta: Record<AgentRuntimePhase, { label: string; cls: str
   stopped: { label: '未启动', cls: 'is-untested' },
 };
 
-// 步骤状态 → 既有 CSS 类（feature-settings.css 的 .agent-self-check-step.is-success/is-error/is-running）。
+// 步骤状态 → 兼容键（由设置页映射为语义 Tailwind 边框色）。
 export const agentStepStatusMeta: Record<AgentSelfCheckStepStatus, { label: string; cls: string }> = {
   pass: { label: '通过', cls: 'is-success' },
   fail: { label: '失败', cls: 'is-error' },

@@ -1,5 +1,8 @@
+import { Card, Input, Select, Textarea } from '../../../shared/ui/primitives';
 import type { FeasibilityProjectInfo, FeasibilityProjectType } from '../types';
 import { DEFAULT_FEASIBILITY_PROJECT_INFO } from '../types';
+
+const SECTION_KICKER = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
 
 interface MaterialsPageProps {
   projectInfo: FeasibilityProjectInfo;
@@ -14,59 +17,59 @@ function MaterialsPage({ projectInfo, onProjectInfoChange }: MaterialsPageProps)
   };
 
   return (
-    <div className="plan-step-body feasibility-materials-page">
-      <section className="panel feasibility-project-form">
+    <div className="grid h-full min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden">
+      <Card className="grid min-h-0 content-start gap-4 overflow-auto px-6 py-[22px]">
         <div>
-          <span className="section-kicker">STEP 01</span>
-          <h3>项目资料</h3>
-          <p>第一阶段只保存已知投资口径，不自动计算 NPV、IRR、回收期等复杂财务指标。下一步可按需补充资料文件，不是必填。</p>
+          <span className={SECTION_KICKER}>STEP 01</span>
+          <h3 className="mt-[7px] mb-[5px] text-[24px] tracking-[-0.025em] text-ink">项目资料</h3>
+          <p className="m-0 text-ink-secondary">第一阶段只保存已知投资口径，不自动计算 NPV、IRR、回收期等复杂财务指标。下一步可按需补充资料文件，不是必填。</p>
         </div>
-        <div className="feasibility-form-grid">
-          <label>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3 max-[900px]:grid-cols-1">
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>项目名称 *</span>
-            <input value={draft.projectName} onChange={(event) => updateField('projectName', event.target.value)} placeholder="例如：某某产业园一期工程" />
+            <Input value={draft.projectName} onChange={(event) => updateField('projectName', event.target.value)} placeholder="例如：某某产业园一期工程" />
           </label>
-          <label>
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>项目类型</span>
-            <select value={draft.projectType} onChange={(event) => updateField('projectType', event.target.value as FeasibilityProjectType)}>
+            <Select value={draft.projectType} onChange={(event) => updateField('projectType', event.target.value as FeasibilityProjectType)}>
               <option value="government">政府投资项目</option>
               <option value="enterprise">企业投资项目</option>
-            </select>
+            </Select>
           </label>
-          <label>
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>所属行业</span>
-            <input value={draft.industry} onChange={(event) => updateField('industry', event.target.value)} />
+            <Input value={draft.industry} onChange={(event) => updateField('industry', event.target.value)} />
           </label>
-          <label>
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>建设单位</span>
-            <input value={draft.constructionUnit} onChange={(event) => updateField('constructionUnit', event.target.value)} />
+            <Input value={draft.constructionUnit} onChange={(event) => updateField('constructionUnit', event.target.value)} />
           </label>
-          <label>
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>建设地点</span>
-            <input value={draft.location} onChange={(event) => updateField('location', event.target.value)} />
+            <Input value={draft.location} onChange={(event) => updateField('location', event.target.value)} />
           </label>
-          <label>
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>总投资</span>
-            <input value={draft.totalInvestment} onChange={(event) => updateField('totalInvestment', event.target.value)} placeholder="已知则填写，未知可留空" />
+            <Input value={draft.totalInvestment} onChange={(event) => updateField('totalInvestment', event.target.value)} placeholder="已知则填写，未知可留空" />
           </label>
-          <label>
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>建设期（年）</span>
-            <input value={draft.constructionPeriodYears} onChange={(event) => updateField('constructionPeriodYears', event.target.value)} />
+            <Input value={draft.constructionPeriodYears} onChange={(event) => updateField('constructionPeriodYears', event.target.value)} />
           </label>
-          <label>
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>运营期（年）</span>
-            <input value={draft.operationPeriodYears} onChange={(event) => updateField('operationPeriodYears', event.target.value)} />
+            <Input value={draft.operationPeriodYears} onChange={(event) => updateField('operationPeriodYears', event.target.value)} />
           </label>
-          <label className="is-wide">
+          <label className="col-span-full grid gap-1.5 text-[13px] text-ink-secondary">
             <span>资金来源</span>
-            <input value={draft.fundingSource} onChange={(event) => updateField('fundingSource', event.target.value)} />
+            <Input value={draft.fundingSource} onChange={(event) => updateField('fundingSource', event.target.value)} />
           </label>
-          <label className="is-wide">
+          <label className="col-span-full grid gap-1.5 text-[13px] text-ink-secondary">
             <span>建设内容与规模</span>
-            <textarea value={draft.constructionContent} onChange={(event) => updateField('constructionContent', event.target.value)} rows={6} />
+            <Textarea className="resize-y" value={draft.constructionContent} onChange={(event) => updateField('constructionContent', event.target.value)} rows={6} />
           </label>
         </div>
-      </section>
+      </Card>
     </div>
   );
 }

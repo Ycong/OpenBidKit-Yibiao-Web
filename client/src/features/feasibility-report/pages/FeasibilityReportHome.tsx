@@ -1,7 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Stepper, WorkflowActionBar, type WorkflowActionGroup, type StepperProps } from '../../../shared/ui/primitives';
+import { Button, Input, Stepper, Textarea, WorkflowActionBar, type WorkflowActionGroup, type StepperProps } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui';
+import { cn } from '../../../shared/lib/cn';
 import { feasibilityReportApi, feasibilityErrorMessage } from '../../../shared/api/feasibility-report';
 import { sseManager } from '../../../shared/api/sse';
 import { templatesApi, type TemplateDto } from '../../../shared/api/templates';
@@ -45,6 +46,34 @@ const initialExportProgress = {
   warnings: [] as string[],
   error: '',
 };
+
+const SECTION_KICKER = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
+const MODAL_CARD = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[calc(100vh_-_48px)] w-[min(640px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 gap-3.5 overflow-auto rounded-[10px] border border-line bg-surface p-[22px] shadow-[var(--yb-shadow-modal)]';
+const EXPORT_DIALOG = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[min(780px,calc(100vh_-_48px))] w-[min(1120px,calc(100vw_-_48px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-3.5 overflow-hidden rounded-[10px] border border-line bg-surface p-[18px] shadow-[var(--yb-shadow-modal)] max-[900px]:max-h-[calc(100vh_-_28px)] max-[900px]:w-[calc(100vw_-_28px)]';
+const EXPORT_HEAD = 'flex items-start justify-between gap-4';
+const EXPORT_TITLE = 'mt-[5px] mb-[3px] text-[22px] tracking-[-0.02em] text-ink';
+const EXPORT_DESC = 'm-0 leading-[1.6] text-ink-secondary';
+const CLOSE_BUTTON = 'h-8 w-8 cursor-pointer rounded-full border border-line bg-surface-subtle text-[22px] leading-none text-ink-secondary';
+const EXPORT_BODY = 'grid min-h-0 grid-cols-[minmax(220px,260px)_minmax(0,1fr)] gap-3 overflow-hidden max-[900px]:grid-cols-1 max-[900px]:grid-rows-[minmax(180px,0.42fr)_minmax(280px,0.58fr)]';
+const TEMPLATE_LIST_PANEL = 'grid min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2.5 overflow-hidden rounded-lg border border-line bg-surface-subtle p-3';
+const TEMPLATE_SEARCH = 'h-[38px] w-full rounded-lg border border-line bg-surface px-3 text-ink outline-none focus:border-brand/50 focus:shadow-[var(--yb-focus-ring)]';
+const TEMPLATE_LIST = 'grid min-h-0 content-start gap-[7px] overflow-auto';
+const TEMPLATE_ROW = 'block min-h-[40px] w-full cursor-pointer rounded-lg border border-line bg-surface px-[11px] py-[9px] text-left text-ink transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease]';
+const TEMPLATE_ROW_NAME = 'block overflow-hidden text-ellipsis whitespace-nowrap text-sm';
+const TEMPLATE_EMPTY = 'grid min-h-[140px] place-items-center content-center gap-2 p-[18px] text-center text-ink-secondary';
+const TEMPLATE_EMPTY_STRONG = 'text-ink';
+const TEMPLATE_PREVIEW = 'grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface-subtle [&_.export-template-preview-panel]:relative [&_.export-template-preview-panel]:top-auto [&_.export-template-preview-panel]:h-full [&_.export-template-preview-panel]:max-h-none [&_.export-template-preview-panel]:min-h-0 [&_.export-template-preview-panel]:rounded-none [&_.export-template-preview-panel]:border-0 [&_.export-template-preview-panel]:shadow-none [&_.export-template-preview-scroll]:p-0 [&_.export-template-preview-paper]:min-h-0';
+const TEMPLATE_PREVIEW_HEAD = 'flex items-center justify-between gap-3 border-b border-line bg-surface-subtle px-3.5 py-2.5';
+const TEMPLATE_PREVIEW_NAME = 'overflow-hidden text-ellipsis whitespace-nowrap text-ink';
+const DIALOG_ACTIONS = 'flex flex-none flex-wrap justify-end gap-2.5';
+const PROGRESS_CARD = 'fixed left-1/2 top-1/2 z-[101] flex max-h-[min(680px,calc(100vh_-_40px))] w-[min(560px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-[var(--yb-shadow-lg)]';
+const PROGRESS_HEAD = 'grid flex-none gap-2';
+const PROGRESS_TITLE = 'm-0 text-[22px] tracking-[-0.02em] text-ink';
+const PROGRESS_DESC = 'm-0 leading-[1.7] text-ink-secondary';
+const PROGRESS_BODY = 'grid min-h-0 flex-auto gap-3.5 overflow-auto';
+const WARNING_LIST = 'grid gap-2 rounded-lg border border-[var(--status-warning)]/20 bg-[var(--status-warning-bg)] px-3.5 py-3';
+const WARNING_TITLE = 'text-[13px] text-[var(--status-warning)]';
+const WARNING_TEXT = 'text-xs leading-[1.55] text-[var(--status-warning)]';
 
 const emptyState: FeasibilityReportState = {
   step: 'materials',
@@ -512,7 +541,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
   }));
 
   return (
-    <div className="page-stack technical-workbench">
+    <div className="relative h-full min-h-0 flex-1 gap-[18px] overflow-hidden">
       <Stepper
         steps={stepperItems}
         activeId={state.step}
@@ -609,17 +638,17 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
       <Dialog.Root open={resetOpen} onOpenChange={setResetOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="feasibility-modal-card">
-            <span className="section-kicker">重置</span>
-            <Dialog.Title asChild><h2>重置可研报告？</h2></Dialog.Title>
+          <Dialog.Content className={MODAL_CARD}>
+            <span className={SECTION_KICKER}>重置</span>
+            <Dialog.Title asChild><h2 className="m-0 text-[20px] text-ink">重置可研报告？</h2></Dialog.Title>
             <Dialog.Description asChild>
-              <p>将清空本模块的项目资料、分析、目录、关键参数和正文，不影响技术方案、知识库和其他功能。</p>
+              <p className="m-0 leading-[1.6] text-ink-secondary">将清空本模块的项目资料、分析、目录、关键参数和正文，不影响技术方案、知识库和其他功能。</p>
             </Dialog.Description>
-            <div className="feasibility-modal-actions">
-              <button type="button" className="secondary-action" onClick={() => setResetOpen(false)}>取消</button>
-              <button
+            <div className="flex justify-end gap-2.5">
+              <Button size="lg" type="button" variant="secondary" onClick={() => setResetOpen(false)}>取消</Button>
+              <Button size="lg"
                 type="button"
-                className="danger-action"
+                variant="danger"
                 onClick={() => {
                   void feasibilityReportApi.clear().then(async (result) => {
                     setResetOpen(false);
@@ -627,7 +656,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
                     showToast(result.message || '已重置', 'success');
                   }).catch((error) => showToast(feasibilityErrorMessage(error, '重置失败'), 'error'));
                 }}
-              >确认重置</button>
+              >确认重置</Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -636,26 +665,27 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
       <Dialog.Root open={adjustOpen} onOpenChange={(open) => { if (!adjustSubmitting) setAdjustOpen(open); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="feasibility-modal-card feasibility-adjust-dialog">
-            <span className="section-kicker">AI 调整</span>
-            <Dialog.Title asChild><h2>调整当前报告目录</h2></Dialog.Title>
+          <Dialog.Content className={MODAL_CARD}>
+            <span className={SECTION_KICKER}>AI 调整</span>
+            <Dialog.Title asChild><h2 className="m-0 text-[20px] text-ink">调整当前报告目录</h2></Dialog.Title>
             <Dialog.Description asChild>
-              <p>输入你的调整要求，AI 会以当前最新目录为基础修改；与要求无关的节点保持原样。调整完成后旧关键参数和正文会被清空。</p>
+              <p className="m-0 leading-[1.6] text-ink-secondary">输入你的调整要求，AI 会以当前最新目录为基础修改；与要求无关的节点保持原样。调整完成后旧关键参数和正文会被清空。</p>
             </Dialog.Description>
-            <label>
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>调整要求</span>
-              <textarea
+              <Textarea
+                className="min-h-[150px] resize-y"
                 value={adjustRequirement}
                 onChange={(event) => setAdjustRequirement(event.target.value)}
                 placeholder="例如：将“项目概况”和“编制依据”合并为一节；在“建设方案”下增加“智慧园区方案”小节。"
                 disabled={adjustSubmitting}
               />
             </label>
-            <div className="feasibility-modal-actions">
-              <button type="button" className="secondary-action" onClick={() => setAdjustOpen(false)} disabled={adjustSubmitting}>取消</button>
-              <button type="button" className="primary-action" onClick={() => { void submitAdjust(); }} disabled={adjustSubmitting || !adjustRequirement.trim()}>
+            <div className="flex justify-end gap-2.5">
+              <Button size="lg" type="button" variant="secondary" onClick={() => setAdjustOpen(false)} disabled={adjustSubmitting}>取消</Button>
+              <Button size="lg" type="button" onClick={() => { void submitAdjust(); }} disabled={adjustSubmitting || !adjustRequirement.trim()}>
                 {adjustSubmitting ? '正在启动...' : '开始调整'}
-              </button>
+              </Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -664,59 +694,59 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
       <Dialog.Root open={exportTemplateDialogOpen} onOpenChange={(open) => { if (!open && !isExporting) setExportTemplateDialogOpen(false); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="export-template-select-dialog feasibility-export-dialog">
-            <div className="export-template-select-head">
+          <Dialog.Content className={EXPORT_DIALOG}>
+            <div className={EXPORT_HEAD}>
               <div>
-                <span className="section-kicker">Word 导出</span>
-                <Dialog.Title>选择导出模板</Dialog.Title>
-                <Dialog.Description>选择一个已保存模板后继续导出。可研封面、编制说明和基本情况附表在下方单独确认；无财务测算时只会生成项目基本情况表。</Dialog.Description>
+                <span className={SECTION_KICKER}>Word 导出</span>
+                <Dialog.Title className={EXPORT_TITLE}>选择导出模板</Dialog.Title>
+                <Dialog.Description className={EXPORT_DESC}>选择一个已保存模板后继续导出。可研封面、编制说明和基本情况附表在下方单独确认；无财务测算时只会生成项目基本情况表。</Dialog.Description>
               </div>
-              <Dialog.Close className="detail-help-close" type="button" aria-label="关闭模板选择" disabled={isExporting}>×</Dialog.Close>
+              <Dialog.Close className={CLOSE_BUTTON} type="button" aria-label="关闭模板选择" disabled={isExporting}>×</Dialog.Close>
             </div>
 
-            <div className="feasibility-export-options">
-              <label className="feasibility-check-label">
+            <div className="grid grid-cols-3 gap-x-4 gap-y-3 rounded-lg border border-line bg-surface-subtle px-3.5 py-3 max-[900px]:grid-cols-1">
+              <label className="flex min-w-0 items-center justify-between gap-2.5 text-[13px] text-ink">
                 <span>可研专用封面</span>
-                <input type="checkbox" checked={exportOptions.includeCover} onChange={(event) => setExportOptions((prev) => ({ ...prev, includeCover: event.target.checked }))} aria-label="可研专用封面" />
+                <input className="h-4 w-4 shrink-0" type="checkbox" checked={exportOptions.includeCover} onChange={(event) => setExportOptions((prev) => ({ ...prev, includeCover: event.target.checked }))} aria-label="可研专用封面" />
               </label>
-              <label className="feasibility-check-label">
+              <label className="flex min-w-0 items-center justify-between gap-2.5 text-[13px] text-ink">
                 <span>编制说明</span>
-                <input type="checkbox" checked={exportOptions.includePreparationNotes} onChange={(event) => setExportOptions((prev) => ({ ...prev, includePreparationNotes: event.target.checked }))} aria-label="编制说明" />
+                <input className="h-4 w-4 shrink-0" type="checkbox" checked={exportOptions.includePreparationNotes} onChange={(event) => setExportOptions((prev) => ({ ...prev, includePreparationNotes: event.target.checked }))} aria-label="编制说明" />
               </label>
-              <label className="feasibility-check-label">
+              <label className="flex min-w-0 items-center justify-between gap-2.5 text-[13px] text-ink">
                 <span>基本情况附表</span>
-                <input type="checkbox" checked={exportOptions.includeAppendixTables} onChange={(event) => setExportOptions((prev) => ({ ...prev, includeAppendixTables: event.target.checked }))} aria-label="基本情况附表" />
+                <input className="h-4 w-4 shrink-0" type="checkbox" checked={exportOptions.includeAppendixTables} onChange={(event) => setExportOptions((prev) => ({ ...prev, includeAppendixTables: event.target.checked }))} aria-label="基本情况附表" />
               </label>
-              <label>
+              <label className="grid min-w-0 gap-1.5 text-[13px] text-ink-secondary">
                 <span>编制单位</span>
-                <input value={exportOptions.preparationUnit} onChange={(event) => setExportOptions((prev) => ({ ...prev, preparationUnit: event.target.value }))} placeholder="可行性研究报告编制中心" />
+                <Input value={exportOptions.preparationUnit} onChange={(event) => setExportOptions((prev) => ({ ...prev, preparationUnit: event.target.value }))} placeholder="可行性研究报告编制中心" />
               </label>
-              <label>
+              <label className="grid min-w-0 gap-1.5 text-[13px] text-ink-secondary">
                 <span>密级</span>
-                <input value={exportOptions.securityLevel} onChange={(event) => setExportOptions((prev) => ({ ...prev, securityLevel: event.target.value }))} placeholder="内部资料 / 普通" />
+                <Input value={exportOptions.securityLevel} onChange={(event) => setExportOptions((prev) => ({ ...prev, securityLevel: event.target.value }))} placeholder="内部资料 / 普通" />
               </label>
-              <label>
+              <label className="grid min-w-0 gap-1.5 text-[13px] text-ink-secondary">
                 <span>文档号</span>
-                <input value={exportOptions.documentCode} onChange={(event) => setExportOptions((prev) => ({ ...prev, documentCode: event.target.value }))} placeholder="留空则自动生成 KYBG- 编号" />
+                <Input value={exportOptions.documentCode} onChange={(event) => setExportOptions((prev) => ({ ...prev, documentCode: event.target.value }))} placeholder="留空则自动生成 KYBG- 编号" />
               </label>
             </div>
 
-            <div className="export-template-select-body">
-              <section className="export-template-select-list-panel" aria-label="模板列表">
+            <div className={EXPORT_BODY}>
+              <section className={TEMPLATE_LIST_PANEL} aria-label="模板列表">
                 <input
-                  className="export-template-select-search"
+                  className={TEMPLATE_SEARCH}
                   type="text"
                   value={exportTemplateSearch}
                   onChange={(event) => setExportTemplateSearch(event.target.value)}
                   placeholder="搜索模板名称"
                 />
-                <div className="export-template-select-list">
+                <div className={TEMPLATE_LIST}>
                   {exportTemplatesLoading ? (
-                    <div className="export-template-select-empty"><strong>正在读取模板</strong><span>请稍候...</span></div>
+                    <div className={TEMPLATE_EMPTY}><strong className={TEMPLATE_EMPTY_STRONG}>正在读取模板</strong><span>请稍候...</span></div>
                   ) : null}
                   {!exportTemplatesLoading && filteredExportTemplates.length === 0 ? (
-                    <div className="export-template-select-empty">
-                      <strong>{exportTemplates.length ? '没有匹配模板' : '暂无已保存模板'}</strong>
+                    <div className={TEMPLATE_EMPTY}>
+                      <strong className={TEMPLATE_EMPTY_STRONG}>{exportTemplates.length ? '没有匹配模板' : '暂无已保存模板'}</strong>
                       <span>{exportTemplates.length ? '请换个关键词搜索。' : '将使用系统默认排版导出；也可先在“格式管理”中保存模板。'}</span>
                     </div>
                   ) : null}
@@ -725,39 +755,46 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
                     return (
                       <button
                         type="button"
-                        className={`export-template-select-row${selected ? ' is-active' : ''}`}
+                        className={cn(
+                          TEMPLATE_ROW,
+                          selected
+                            ? 'border-brand/35 bg-brand-subtle text-brand shadow-none'
+                            : 'hover:border-brand-subtle hover:shadow-[var(--yb-shadow-sm)]',
+                        )}
                         key={template.template_id}
                         onClick={() => setSelectedExportTemplateId(template.template_id)}
                       >
-                        <strong>{template.template_name}</strong>
+                        <strong className={TEMPLATE_ROW_NAME}>{template.template_name}</strong>
                       </button>
                     );
                   })}
                 </div>
               </section>
-              <section className="export-template-select-preview" aria-label="模板预览">
+              <section className={TEMPLATE_PREVIEW} aria-label="模板预览">
                 {selectedExportTemplate ? (
                   <>
-                    <div className="export-template-select-preview-head">
-                      <span className="section-kicker">预览</span>
-                      <strong>{selectedExportTemplate.template_name}</strong>
+                    <div className={TEMPLATE_PREVIEW_HEAD}>
+                      <span className={SECTION_KICKER}>预览</span>
+                      <strong className={TEMPLATE_PREVIEW_NAME}>{selectedExportTemplate.template_name}</strong>
                     </div>
                     <TemplatePreview config={selectedExportTemplate.config as unknown as ExportFormatConfig} previewStyle={exportPreviewStyle} />
                   </>
                 ) : (
-                  <div className="export-template-select-preview-empty">
-                    <strong>暂无模板预览</strong>
+                  <div className={TEMPLATE_EMPTY}>
+                    <strong className={TEMPLATE_EMPTY_STRONG}>暂无模板预览</strong>
                     <span>{exportTemplatesLoading ? '模板读取中...' : '未选择模板时将使用默认排版导出。'}</span>
                   </div>
                 )}
               </section>
             </div>
 
-            <div className="content-regenerate-actions export-template-select-actions">
-              <Dialog.Close className="secondary-action" type="button" disabled={isExporting}>取消</Dialog.Close>
-              <button type="button" className="primary-action" onClick={() => { void confirmExportTemplate(); }} disabled={exportTemplatesLoading || isExporting}>
+            <div className={DIALOG_ACTIONS}>
+              <Dialog.Close asChild>
+                <Button size="lg" variant="secondary" disabled={isExporting}>取消</Button>
+              </Dialog.Close>
+              <Button size="lg" type="button" onClick={() => { void confirmExportTemplate(); }} disabled={exportTemplatesLoading || isExporting}>
                 {selectedExportTemplate ? '继续导出' : '使用默认排版导出'}
-              </button>
+              </Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -771,28 +808,33 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="export-progress-card">
-            <div className="content-regenerate-card-head">
-              <span className="section-kicker">Word 导出</span>
-              <Dialog.Title>{exportProgress.running ? '正在导出 Word' : exportProgress.error ? '导出失败' : '导出完成'}</Dialog.Title>
-              <Dialog.Description>正在将正文、表格和图片写入 Word 文档，并按选项附加封面、编制说明和附表。</Dialog.Description>
+          <Dialog.Content className={PROGRESS_CARD}>
+            <div className={PROGRESS_HEAD}>
+              <span className={SECTION_KICKER}>Word 导出</span>
+              <Dialog.Title className={PROGRESS_TITLE}>{exportProgress.running ? '正在导出 Word' : exportProgress.error ? '导出失败' : '导出完成'}</Dialog.Title>
+              <Dialog.Description className={PROGRESS_DESC}>正在将正文、表格和图片写入 Word 文档，并按选项附加封面、编制说明和附表。</Dialog.Description>
             </div>
-            <div className="export-progress-body">
-              <div className="content-generation-progress-track" aria-label={`Word 导出进度 ${exportProgress.progress}%`}>
-                <span style={{ width: `${Math.max(0, Math.min(100, exportProgress.progress))}%` }} />
+            <div className={PROGRESS_BODY}>
+              <div className="relative h-2.5 overflow-hidden rounded-full bg-brand-subtle" aria-label={`Word 导出进度 ${exportProgress.progress}%`}>
+                <span
+                  className="block h-full rounded-[inherit] bg-surface transition-[width] duration-[180ms] ease-[ease]"
+                  style={{ width: `${Math.max(0, Math.min(100, exportProgress.progress))}%` }}
+                />
               </div>
-              <p>{exportProgress.message || '正在处理导出任务，请稍候。'}</p>
+              <p className="m-0 text-[13px] leading-[1.7] text-ink-secondary">{exportProgress.message || '正在处理导出任务，请稍候。'}</p>
               {exportProgress.warnings.length > 0 && (
-                <div className="export-warning-list">
-                  <strong>需要核对</strong>
-                  {exportProgress.warnings.slice(0, 4).map((warning) => <small key={warning}>{warning}</small>)}
-                  {exportProgress.warnings.length > 4 && <small>还有 {exportProgress.warnings.length - 4} 条提示，请打开导出的 Word 核对。</small>}
+                <div className={WARNING_LIST}>
+                  <strong className={WARNING_TITLE}>需要核对</strong>
+                  {exportProgress.warnings.slice(0, 4).map((warning) => <small className={WARNING_TEXT} key={warning}>{warning}</small>)}
+                  {exportProgress.warnings.length > 4 && <small className={WARNING_TEXT}>还有 {exportProgress.warnings.length - 4} 条提示，请打开导出的 Word 核对。</small>}
                 </div>
               )}
             </div>
             {!exportProgress.running && (
-              <div className="content-regenerate-actions">
-                <Dialog.Close className="primary-action" type="button">知道了</Dialog.Close>
+              <div className={DIALOG_ACTIONS}>
+                <Dialog.Close asChild>
+                  <Button size="lg" type="button">知道了</Button>
+                </Dialog.Close>
               </div>
             )}
           </Dialog.Content>

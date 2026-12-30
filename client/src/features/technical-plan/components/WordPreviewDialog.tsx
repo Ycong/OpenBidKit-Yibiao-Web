@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState } from 'react';
 import type { OutlineItem } from '../../../shared/types';
 import type { ExportFormatConfig } from '../../../shared/types/exportFormat';
+import { Button } from '../../../shared/ui/primitives';
 import ContentWordPreview from './ContentWordPreview';
 
 interface WordPreviewDialogProps {
@@ -25,16 +26,21 @@ function WordPreviewDialog({ open, onOpenChange, title, outline, exportFormat, p
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="word-preview-dialog" aria-describedby={undefined}>
-          <div className="word-preview-dialog-head">
+        <Dialog.Content
+          className="fixed left-1/2 top-1/2 z-[101] flex h-[min(860px,calc(100vh-48px))] w-[min(1180px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-line bg-surface px-5 pb-5 pt-[18px] text-ink shadow-[var(--yb-shadow-lg)]"
+          aria-describedby={undefined}
+        >
+          <div className="mb-3 flex items-start justify-between gap-4">
             <div>
-              <span className="section-kicker">Word 预览</span>
-              <Dialog.Title>{title}</Dialog.Title>
+              <span className="text-xs font-extrabold tracking-[0.08em] text-brand">Word 预览</span>
+              <Dialog.Title className="mt-1 text-[18px] font-semibold text-ink">{title}</Dialog.Title>
             </div>
-            <Dialog.Close className="secondary-action" type="button">关闭</Dialog.Close>
+            <Dialog.Close asChild>
+              <Button variant="secondary" size="lg" type="button">关闭</Button>
+            </Dialog.Close>
           </div>
           {open && (
-            <div className="word-preview-dialog-body">
+            <div className="min-h-0 flex-1 overflow-hidden rounded-[10px] border border-line bg-brand-subtle">
               <ContentWordPreview
                 outline={outline}
                 exportFormat={exportFormat}

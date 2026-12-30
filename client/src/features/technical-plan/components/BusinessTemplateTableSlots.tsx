@@ -1,6 +1,7 @@
 // 商务模板 kind="table" 槽位手工编辑：每个槽位是一张整表（列 + 数据行/分组行），
 // 保存时写入 fill-template-fields 的 rule_tables[].slot，与 AI 自动编制结果共用同一数据结构。
 import type { BidTemplateFieldDefinition, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
+import { Button, Input } from '../../../shared/ui/primitives';
 
 export interface TableSlotRowDraft {
   group?: string;
@@ -92,7 +93,7 @@ export default function BusinessTemplateTableSlots({ fields, drafts, disabled, o
   const slotFields = fields.filter(isTableSlotField);
   if (!slotFields.length) return null;
   return (
-    <div className="business-template-rule-tables business-template-table-slots">
+    <div className="grid gap-3.5">
       {slotFields.map((field) => {
         const draft = drafts[field.id] || { columns: [...DEFAULT_SLOT_COLUMNS], rows: [{ values: DEFAULT_SLOT_COLUMNS.map(() => '') }] };
         const setRow = (index: number, next: TableSlotRowDraft) => {
@@ -115,22 +116,23 @@ export default function BusinessTemplateTableSlots({ fields, drafts, disabled, o
         };
         const title = (field.section || field.subject || field.name || '新建表格').trim();
         return (
-          <section key={field.id} className="business-template-rule-table" data-slot-id={field.id}>
-            <h3>{title} · 新建表格（可手工填写）</h3>
-            <p className="business-template-rule-table-hint">
+          <section key={field.id} className="overflow-hidden rounded-lg border border-line bg-surface" data-slot-id={field.id}>
+            <h3 className="m-0 border-b border-line bg-brand-subtle px-3.5 py-2.5 text-[13px] font-extrabold text-brand">{title} · 新建表格（可手工填写）</h3>
+            <p className="m-0 border-b border-brand-subtle px-3.5 py-2 text-xs leading-[1.5] text-ink-secondary">
               {field.name}：在下方表格中直接录入列名、分组标题与数据行；保存后会写入商务模板 Word，与 AI 自动编制结果可互相保留。页码可写 {'{{YBPAGE:目录节点ID}}'}。
             </p>
-            <div className="business-template-rule-table-wrap">
-              <table className="has-borders">
+            <div className="overflow-x-auto px-3.5 pb-3.5 pt-2.5">
+              <table className="w-full border-collapse text-xs leading-[1.6]">
                 <thead>
                   <tr>
                     {draft.columns.map((column, index) => (
-                      <th key={index}>
-                        <input
+                      <th key={index} className="border border-brand-subtle bg-brand-subtle px-1.5 py-[5px]">
+                        <Input
                           type="text"
                           value={column}
                           aria-label={`${title} 第 ${index + 1} 列列名`}
                           disabled={disabled}
+                          className="h-[30px] min-w-[96px] rounded-lg border-brand-subtle bg-surface px-2 text-xs font-semibold"
                           onChange={(event) => onChange(field.id, {
                             ...draft,
                             columns: draft.columns.map((item, columnIndex) => (columnIndex === index ? event.target.value : item)),
@@ -138,30 +140,32 @@ export default function BusinessTemplateTableSlots({ fields, drafts, disabled, o
                         />
                       </th>
                     ))}
-                    <th>操作</th>
+                    <th className="border border-brand-subtle bg-brand-subtle px-1.5 py-[5px]">操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   {draft.rows.map((row, rowIndex) => (
                     <tr key={rowIndex}>
                       {row.group !== undefined ? (
-                        <td colSpan={draft.columns.length}>
-                          <input
+                        <td colSpan={draft.columns.length} className="border border-brand-subtle px-1.5 py-[5px] align-middle [overflow-wrap:anywhere]">
+                          <Input
                             type="text"
                             value={row.group}
                             placeholder="分组标题（如：一、资格审查）"
                             aria-label={`${title} 第 ${rowIndex + 1} 行分组标题`}
                             disabled={disabled}
+                            className="h-[30px] min-w-[96px] rounded-lg border-brand-subtle bg-surface px-2 text-xs"
                             onChange={(event) => setRow(rowIndex, { group: event.target.value })}
                           />
                         </td>
                       ) : draft.columns.map((_, columnIndex) => (
-                        <td key={columnIndex} className="is-rule-cell">
-                          <input
+                        <td key={columnIndex} className="border border-brand-subtle bg-brand-subtle p-1 align-middle [overflow-wrap:anywhere]">
+                          <Input
                             type="text"
                             value={row.values?.[columnIndex] || ''}
                             aria-label={`${title} 第 ${rowIndex + 1} 行 ${draft.columns[columnIndex] || `列${columnIndex + 1}`}`}
                             disabled={disabled}
+                            className="h-[30px] min-w-[96px] rounded-lg border-brand-subtle bg-surface px-2 text-xs"
                             onChange={(event) => {
                               const values = draft.columns.map((__, index) => String(row.values?.[index] || ''));
                               values[columnIndex] = event.target.value;
@@ -170,26 +174,64 @@ export default function BusinessTemplateTableSlots({ fields, drafts, disabled, o
                           />
                         </td>
                       ))}
-                      <td>
-                        <button
+                      <td className="border border-brand-subtle px-1.5 py-[5px] align-middle [overflow-wrap:anywhere]">
+                        <Button
+                          variant="outline"
+                          size="sm"
                           type="button"
-                          className="business-template-slot-row-remove"
+                          className="h-auto rounded-lg border-brand-subtle bg-surface px-2 py-1 text-xs text-[var(--status-danger)] hover:border-current hover:bg-surface disabled:opacity-[0.45]"
                           onClick={() => removeRow(rowIndex)}
                           disabled={disabled}
                         >
                           删除
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div className="business-template-slot-actions">
-              <button type="button" onClick={addDataRow} disabled={disabled}>+ 添加数据行</button>
-              <button type="button" onClick={addGroupRow} disabled={disabled}>+ 添加分组标题</button>
-              <button type="button" onClick={addColumn} disabled={disabled}>+ 添加列</button>
-              <button type="button" onClick={removeLastColumn} disabled={disabled || draft.columns.length <= 1}>删除最后一列</button>
+            <div className="flex flex-wrap gap-2 px-3.5 pb-3.5">
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                className="h-auto rounded-lg border-brand-subtle bg-surface px-2 py-1 text-xs text-brand hover:border-current hover:bg-surface disabled:opacity-[0.45]"
+                onClick={addDataRow}
+                disabled={disabled}
+              >
+                + 添加数据行
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                className="h-auto rounded-lg border-brand-subtle bg-surface px-2 py-1 text-xs text-brand hover:border-current hover:bg-surface disabled:opacity-[0.45]"
+                onClick={addGroupRow}
+                disabled={disabled}
+              >
+                + 添加分组标题
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                className="h-auto rounded-lg border-brand-subtle bg-surface px-2 py-1 text-xs text-brand hover:border-current hover:bg-surface disabled:opacity-[0.45]"
+                onClick={addColumn}
+                disabled={disabled}
+              >
+                + 添加列
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                className="h-auto rounded-lg border-brand-subtle bg-surface px-2 py-1 text-xs text-brand hover:border-current hover:bg-surface disabled:opacity-[0.45]"
+                onClick={removeLastColumn}
+                disabled={disabled || draft.columns.length <= 1}
+              >
+                删除最后一列
+              </Button>
             </div>
           </section>
         );

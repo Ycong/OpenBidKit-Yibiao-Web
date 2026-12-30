@@ -3,6 +3,7 @@ import { Settings as SettingsIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useBidAnalysisCatalog, type BidAnalysisCatalogTask } from '../hooks/useBidAnalysisCatalog';
 import { MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
+import { Button, Card } from '../../../shared/ui/primitives';
 import { useConfirmAction } from '../hooks/useConfirmAction';
 import BidSectionSelectorDialog from '../components/BidSectionSelectorDialog';
 import type { BackgroundTaskState, BidAnalysisMode, BidAnalysisTasks, BidAnalysisTaskState, BidSectionChoice, BidSectionExtractionStatus, BidSectionMode, DetectedBidSection, TechnicalPlanState } from '../types';
@@ -65,6 +66,20 @@ const statusLabel: Record<BidAnalysisTaskState['status'], string> = {
   running: '解析中',
   success: '已完成',
   error: '失败',
+};
+
+const taskStatusEmClass: Record<BidAnalysisTaskState['status'], string> = {
+  idle: 'text-ink-muted',
+  running: 'text-brand',
+  success: 'text-[var(--status-success)]',
+  error: 'text-[var(--status-danger)]',
+};
+
+const taskStatusBadgeClass: Record<BidAnalysisTaskState['status'], string> = {
+  idle: 'bg-line text-ink-muted',
+  running: 'bg-brand-subtle text-brand',
+  success: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  error: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
 };
 
 const jsonFieldLabels: Record<string, string> = {
@@ -152,7 +167,7 @@ function JsonResultTable({ content }: { content: string }) {
 
   if (!data) {
     return (
-      <MarkdownFullscreenViewer className="markdown-viewer bid-analysis-output" title="JSON 内容全屏预览">
+      <MarkdownFullscreenViewer className="markdown-viewer min-h-0 max-h-none overflow-auto px-6 pb-7 pt-[22px] max-[1100px]:max-h-[520px]" title="JSON 内容全屏预览">
         <MarkdownRenderer>
           {`\`\`\`json\n${content}\n\`\`\``}
         </MarkdownRenderer>
@@ -161,13 +176,13 @@ function JsonResultTable({ content }: { content: string }) {
   }
 
   return (
-    <div className="bid-analysis-json-table-wrap">
-      <table className="bid-analysis-json-table">
+    <div className="min-h-0 max-h-none overflow-auto bg-surface px-6 pb-7 pt-[22px] max-[1100px]:max-h-[520px]">
+      <table className="w-full overflow-hidden border-separate border-spacing-0 rounded-lg border border-line bg-surface text-ink">
         <tbody>
-          {Object.entries(data).map(([key, value]) => (
+          {Object.entries(data).map(([key, value], index) => (
             <tr key={key}>
-              <th>{jsonFieldLabels[key] || key}</th>
-              <td>{formatJsonValue(value)}</td>
+              <th className={`w-[190px] border-r border-line bg-brand-subtle px-4 py-[15px] text-left align-top font-extrabold leading-[1.65] text-ink-secondary ${index > 0 ? 'border-t' : ''}`}>{jsonFieldLabels[key] || key}</th>
+              <td className={`whitespace-pre-wrap px-4 py-[15px] text-left align-top leading-[1.65] text-ink ${index > 0 ? 'border-t border-line' : ''}`}>{formatJsonValue(value)}</td>
             </tr>
           ))}
         </tbody>
@@ -581,17 +596,18 @@ function BidAnalysisPage({
     const required = definition.required;
 
     return (
-      <label className={`bid-analysis-config-item${selected ? ' is-selected' : ''}${required ? ' is-required' : ''}`} key={definition.id}>
+      <label className={`relative grid min-h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[9px] rounded-lg border px-3 py-2.5 transition-colors ${selected ? 'border-brand/30 bg-surface shadow-sm' : 'border-line bg-surface-subtle'} ${required ? 'cursor-default' : selected ? '' : 'hover:border-brand-subtle hover:bg-surface'}`} key={definition.id}>
         <input
           type="checkbox"
+          className="m-0 h-[18px] w-[18px] accent-brand disabled:cursor-not-allowed"
           checked={selected}
           disabled={required || taskRunning}
           onChange={() => toggleDraftTask(definition.id)}
         />
-        <span>
-          <strong>{definition.label}</strong>
+        <span className="min-w-0">
+          <strong className="block overflow-hidden text-ellipsis whitespace-nowrap text-sm text-ink">{definition.label}</strong>
         </span>
-        {required && <em>必选</em>}
+        {required && <em className="rounded-full bg-brand-subtle px-[7px] py-[3px] text-xs font-extrabold not-italic text-brand">必选</em>}
       </label>
     );
   };
@@ -606,61 +622,62 @@ function BidAnalysisPage({
       : bidSectionExtractionStatus === 'error' ? '重新识别标段' : '识别标段';
 
   return (
-    <div className="plan-step-body bid-analysis-page">
-      <section className="bid-analysis-command-bar">
+    <div className="grid h-full min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden">
+      <Card className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] px-6 py-[22px] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch">
         <div>
-          <span className="section-kicker">STEP 02</span>
-          <strong>招标文件解析</strong>
-          <p>并发解析招标文件，全部选中解析项结束后进入目录生成。</p>
+          <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">STEP 02</span>
+          <strong className="mb-[5px] mt-[7px] block text-2xl font-bold tracking-[-0.025em] text-ink">招标文件解析</strong>
+          <p className="m-0 text-ink-secondary">并发解析招标文件，全部选中解析项结束后进入目录生成。</p>
         </div>
         {darkBidMode && (
-          <span className={`bid-analysis-dark-badge is-${darkBidMode}`} title="AI 根据当前投标范围招标文件识别">
+          <span className={`inline-flex items-center rounded-full px-3 py-[9px] text-[13px] font-extrabold ${darkBidMode === 'dark' ? 'border border-brand/25 bg-brand-subtle text-brand' : 'border border-[var(--status-info)]/20 bg-[var(--status-info-bg)] text-brand'}`} title="AI 根据当前投标范围招标文件识别">
             {darkBidMode === 'dark' ? '暗标' : '明标'}
           </span>
         )}
-        <div className="bid-analysis-config-chip" title="当前解析配置">
-          <span>{configLabel}</span>
-          <small>{selectedTasks.length} 项</small>
+        <div className="inline-flex items-center gap-2 justify-self-end rounded-full border border-brand-subtle bg-brand-subtle px-3 py-[9px] text-ink-secondary max-[1100px]:justify-self-start" title="当前解析配置">
+          <span className="text-[13px] font-extrabold text-brand">{configLabel}</span>
+          <small className="text-xs font-extrabold text-ink-muted">{selectedTasks.length} 项</small>
         </div>
-        <div className="bid-analysis-command-actions">
-          <button
-            type="button"
-            className="outline-config-action"
+        <div className="flex items-center gap-2.5 max-[1100px]:items-stretch max-[1100px]:justify-start">
+          <Button
+            variant="secondary"
+            size="icon"
+            className="h-[42px] w-[42px] rounded-lg border-brand-subtle bg-brand-subtle p-0 text-brand hover:border-brand/30 hover:bg-brand-subtle [&_svg]:h-5 [&_svg]:w-5 [&_svg]:stroke-[1.8]"
             onClick={openSettingsDialog}
             disabled={taskRunning}
             aria-label="打开招标文件解析配置"
             title="招标文件解析配置"
           >
             <SettingsIcon aria-hidden="true" />
-          </button>
-          <button type="button" className="primary-action" onClick={openSettingsDialog} disabled={taskRunning}>
+          </Button>
+          <Button size="lg" onClick={openSettingsDialog} disabled={taskRunning}>
             {sectionTaskRunning ? '识别中...' : taskRunning ? '解析中...' : failedTaskCount > 0 ? `重试失败项(${failedTaskCount})` : progress > 0 ? '重新解析' : '开始解析'}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Card>
 
-      <section className="bid-analysis-workspace">
-        <aside className="bid-analysis-task-pane" aria-label="解析任务列表">
-          <div className="analysis-result-head bid-analysis-task-head">
-            <strong>核心信息</strong>
-            <span>{doneCount}/{selectedTasks.length} 项</span>
+      <Card className="grid min-h-0 grid-cols-[330px_minmax(0,1fr)] overflow-hidden max-[1100px]:grid-cols-1">
+        <aside className="grid min-h-0 min-w-0 grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden border-r border-line bg-surface max-[1100px]:border-b max-[1100px]:border-r-0 max-[1100px]:border-line" aria-label="解析任务列表">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-[18px]">
+            <strong className="text-[18px] text-ink">核心信息</strong>
+            <span className="text-[13px] text-ink-muted">{doneCount}/{selectedTasks.length} 项</span>
           </div>
-          <div className={`content-outline-stats bid-analysis-progress-summary${progressCollapsed ? ' is-collapsed' : ''}`}>
-            <button type="button" onClick={() => setProgressCollapsed((prev) => !prev)} aria-expanded={!progressCollapsed}>
-              <span>解析进度</span>
-              <strong>{doneCount}/{selectedTasks.length}</strong>
-              <em>{progressCollapsed ? '展开' : '折叠'}</em>
+          <div className={`grid border-b border-line px-3.5 py-3 ${progressCollapsed ? 'gap-0' : 'gap-2.5'}`}>
+            <button type="button" className="group grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-0 bg-transparent p-0 text-left" onClick={() => setProgressCollapsed((prev) => !prev)} aria-expanded={!progressCollapsed}>
+              <span className="text-[13px] font-extrabold text-ink-secondary">解析进度</span>
+              <strong className="text-sm font-bold text-brand">{doneCount}/{selectedTasks.length}</strong>
+              <em className="rounded-full bg-line px-2 py-1 text-xs font-extrabold not-italic text-ink-muted group-hover:bg-brand-subtle group-hover:text-brand">{progressCollapsed ? '展开' : '折叠'}</em>
             </button>
             {(!progressCollapsed || sectionError) && (
-              <div className="content-outline-stats-body">
-                <div className="content-generation-progress-track" aria-label={`解析进度 ${progress}%`}>
-                  <span style={{ width: `${progress}%` }} />
+              <div className="grid gap-2">
+                <div className="relative h-2.5 overflow-hidden rounded-full bg-brand-subtle" aria-label={`解析进度 ${progress}%`}>
+                  <span className="block h-full rounded-[inherit] bg-surface transition-[width] duration-[180ms]" style={{ width: `${progress}%` }} />
                 </div>
-                {sectionError ? <small role="alert">标段识别失败：{sectionError}</small> : <p>{progressMessage}</p>}
+                {sectionError ? <small role="alert" className="m-0 text-xs font-extrabold leading-[1.55] text-[var(--status-danger)]">标段识别失败：{sectionError}</small> : <p className="m-0 text-xs leading-[1.55] text-ink-muted">{progressMessage}</p>}
               </div>
             )}
           </div>
-          <div className="bid-analysis-task-list">
+          <div className="grid min-h-0 content-start gap-[18px] overflow-auto p-4 [scrollbar-gutter:stable] max-[1100px]:max-h-[520px]">
             {sidebarGroups.map((group) => {
               const groupTasks = group.items;
               if (!groupTasks.length) {
@@ -668,22 +685,23 @@ function BidAnalysisPage({
               }
 
               return (
-                <div className="bid-analysis-task-group" key={group.name}>
-                  <span>{group.name}</span>
+                <div className="grid gap-2" key={group.name}>
+                  <span className="px-2 text-xs font-extrabold text-ink-muted">{group.name}</span>
                   {groupTasks.map((task) => {
                     const status = tasks[task.id]?.status || 'idle';
                     const content = tasks[task.id]?.content || '';
+                    const isActiveTask = visibleSelectedTaskId === task.id;
 
                     return (
                       <button
                         type="button"
-                        className={`bid-analysis-task-item is-${status}${visibleSelectedTaskId === task.id ? ' is-active' : ''}`}
+                        className={`relative grid gap-[5px] rounded-lg border py-[13px] pl-3.5 pr-[70px] text-left transition-colors hover:border-brand-subtle hover:bg-surface hover:shadow-sm ${isActiveTask ? "border-brand-subtle bg-surface shadow-sm before:absolute before:inset-y-3.5 before:left-0 before:w-1 before:rounded-full before:bg-brand before:content-['']" : 'border-transparent bg-transparent'}`}
                         key={task.id}
                         onClick={() => setSelectedTaskId(task.id)}
                       >
-                        <strong>{task.label}</strong>
-                        <small>{content ? `${content.length} 字` : task.description}</small>
-                        <em>{statusLabel[status]}</em>
+                        <strong className="text-sm text-ink">{task.label}</strong>
+                        <small className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-muted">{content ? `${content.length} 字` : task.description}</small>
+                        <em className={`absolute right-3 top-[13px] text-xs font-extrabold not-italic ${taskStatusEmClass[status]}`}>{statusLabel[status]}</em>
                       </button>
                     );
                   })}
@@ -693,19 +711,19 @@ function BidAnalysisPage({
           </div>
         </aside>
 
-        <article className="bid-analysis-reader">
-          <div className="bid-analysis-reader-head">
+        <article className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+          <div className="flex items-start justify-between gap-[18px] border-b border-line px-6 py-5 max-[860px]:flex-col">
             <div>
-              <span className="section-kicker">解析结果</span>
-              <strong>{activeTask?.label || '解析结果'}</strong>
-              <p>{activeTask?.description || '选择左侧任务查看解析结果。'}</p>
+              <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">解析结果</span>
+              <strong className="my-[7px] block text-[22px] font-bold tracking-[-0.02em] text-ink">{activeTask?.label || '解析结果'}</strong>
+              <p className="m-0 leading-[1.65] text-ink-secondary">{activeTask?.description || '选择左侧任务查看解析结果。'}</p>
             </div>
-            <div className="bid-analysis-reader-actions">
-              <span className={`bid-analysis-status is-${activeTaskStatus}`}>{statusLabel[activeTaskStatus]}</span>
+            <div className="flex flex-none items-center gap-2.5">
+              <span className={`flex-none rounded-full px-2.5 py-1.5 text-xs font-extrabold transition-colors ${taskStatusBadgeClass[activeTaskStatus]}`}>{statusLabel[activeTaskStatus]}</span>
               {activeTaskStatus === 'error' && (
-                <button type="button" className="secondary-action" onClick={retryActiveTask} disabled={taskRunning || !hasTenderFile}>重新解析此项</button>
+                <Button variant="secondary" size="lg" onClick={retryActiveTask} disabled={taskRunning || !hasTenderFile}>重新解析此项</Button>
               )}
-              <button type="button" className="secondary-action" onClick={copyActiveResult} disabled={!activeTaskContent}>复制</button>
+              <Button variant="secondary" size="lg" onClick={copyActiveResult} disabled={!activeTaskContent}>复制</Button>
             </div>
           </div>
 
@@ -713,80 +731,81 @@ function BidAnalysisPage({
             activeTask?.output === 'json' ? (
               <JsonResultTable content={activeTaskContent} />
             ) : (
-              <MarkdownFullscreenViewer className="markdown-viewer bid-analysis-output" title={`${activeTask?.label || '解析结果'}全屏预览`}>
+              <MarkdownFullscreenViewer className="markdown-viewer min-h-0 max-h-none overflow-auto px-6 pb-7 pt-[22px] max-[1100px]:max-h-[520px]" title={`${activeTask?.label || '解析结果'}全屏预览`}>
                 <MarkdownRenderer>
                   {activeTaskContent}
                 </MarkdownRenderer>
               </MarkdownFullscreenViewer>
             )
           ) : (
-            <div className="markdown-empty-state bid-analysis-empty">
+            <div className="markdown-empty-state min-h-0 overflow-auto">
               <strong>{activeTaskStatus === 'error' ? activeTaskState?.error || '解析失败' : '等待解析结果'}</strong>
               <p>{activeTaskStatus === 'idle' ? '点击开始解析后，左侧任务会并发运行；选择任一任务查看实时输出。' : '正在等待模型返回内容。'}</p>
             </div>
           )}
         </article>
-      </section>
+      </Card>
 
       <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="bid-analysis-config-card">
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] grid max-h-[min(720px,calc(100vh_-_40px))] w-[min(760px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-3.5 overflow-hidden rounded-lg border border-line bg-surface p-[22px] shadow-lg max-[860px]:max-h-[calc(100vh_-_28px)] max-[860px]:w-[calc(100vw_-_28px)] max-[860px]:p-5">
             <Dialog.Title className="sr-only">招标文件解析配置</Dialog.Title>
             <Dialog.Description className="sr-only">选择本次招标文件需要解析的项目。</Dialog.Description>
 
-            <header className="bid-analysis-config-head">
+            <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 max-[1100px]:grid-cols-1">
               <div>
-                <span className="section-kicker">解析配置</span>
-                <strong>招标文件解析配置</strong>
+                <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">解析配置</span>
+                <strong className="mb-0 mt-[5px] block text-[21px] font-bold tracking-[-0.02em] text-ink">招标文件解析配置</strong>
               </div>
             </header>
 
-            <div className="bid-analysis-config-body">
-              <section className="bid-analysis-config-section is-compact">
-                <div className="bid-analysis-config-section-head">
-                  <strong>投标范围</strong>
-                  <span>{draftBidSectionMode === 'auto' ? '自动识别标段' : draftBidSectionMode === 'multiple' ? '多标段' : '默认单标段'}</span>
+            <div className="grid min-h-0 gap-3.5 overflow-auto pr-1 [scrollbar-gutter:stable]">
+              <section className="grid min-h-0 gap-2">
+                <div className="flex items-center justify-between gap-3 px-0.5">
+                  <strong className="text-[15px] text-ink">投标范围</strong>
+                  <span className="text-[13px] text-ink-muted">{draftBidSectionMode === 'auto' ? '自动识别标段' : draftBidSectionMode === 'multiple' ? '多标段' : '默认单标段'}</span>
                 </div>
-                <div className="bid-analysis-config-presets" role="group" aria-label="投标范围模式">
+                <div className="inline-flex gap-1 rounded-full border border-brand-subtle bg-surface p-[5px] shadow-sm max-[860px]:w-full max-[860px]:overflow-x-auto" role="group" aria-label="投标范围模式">
                   <button
                     type="button"
-                    className={`bid-analysis-config-preset${draftBidSectionMode === 'single' ? ' is-active' : ''}`}
+                    className={`inline-flex min-w-[126px] items-center justify-center gap-2 rounded-full border px-3 py-2 transition-colors enabled:hover:bg-surface-subtle enabled:hover:text-brand disabled:cursor-not-allowed disabled:opacity-[0.68] max-[860px]:min-w-[132px] ${draftBidSectionMode === 'single' ? 'border-transparent bg-surface text-ink shadow-sm' : 'border-transparent bg-transparent text-ink-secondary'}`}
                     onClick={() => setDraftBidSectionMode('single')}
                     disabled={taskRunning}
                   >
-                    <span>单标段</span>
-                    <small>默认</small>
+                    <span className="font-extrabold">单标段</span>
+                    <small className="text-xs font-extrabold opacity-[0.82]">默认</small>
                   </button>
                   <button
                     type="button"
-                    className={`bid-analysis-config-preset${draftBidSectionMode === 'multiple' ? ' is-active' : ''}`}
+                    className={`inline-flex min-w-[126px] items-center justify-center gap-2 rounded-full border px-3 py-2 transition-colors enabled:hover:bg-surface-subtle enabled:hover:text-brand disabled:cursor-not-allowed disabled:opacity-[0.68] max-[860px]:min-w-[132px] ${draftBidSectionMode === 'multiple' ? 'border-transparent bg-surface text-ink shadow-sm' : 'border-transparent bg-transparent text-ink-secondary'}`}
                     onClick={() => setDraftBidSectionMode('multiple')}
                     disabled={taskRunning}
                   >
-                    <span>多标段</span>
-                    <small>AI 识别</small>
+                    <span className="font-extrabold">多标段</span>
+                    <small className="text-xs font-extrabold opacity-[0.82]">AI 识别</small>
                   </button>
                   <button
                     type="button"
-                    className={`bid-analysis-config-preset${draftBidSectionMode === 'auto' ? ' is-active' : ''}`}
+                    className={`inline-flex min-w-[126px] items-center justify-center gap-2 rounded-full border px-3 py-2 transition-colors enabled:hover:bg-surface-subtle enabled:hover:text-brand disabled:cursor-not-allowed disabled:opacity-[0.68] max-[860px]:min-w-[132px] ${draftBidSectionMode === 'auto' ? 'border-transparent bg-surface text-ink shadow-sm' : 'border-transparent bg-transparent text-ink-secondary'}`}
                     onClick={() => setDraftBidSectionMode('auto')}
                     disabled={taskRunning}
                   >
-                    <span>自动识别标段</span>
+                    <span className="font-extrabold">自动识别标段</span>
                   </button>
                 </div>
                 {(draftBidSectionMode === 'multiple' || (draftBidSectionMode === 'auto' && bidSectionAutoMode === 'multiple' && bidSectionMode === 'multiple')) && (
-                  <div className="bid-analysis-section-action">
+                  <div className="flex min-h-[34px] flex-wrap items-center gap-2">
                     {selectedSectionTitle && (
                       <>
-                        <span className="bid-analysis-section-label">当前选择的标段</span>
-                        <span className="bid-analysis-section-chip">{selectedSectionTitle}</span>
+                        <span className="text-[13px] font-bold text-ink-secondary">当前选择的标段</span>
+                        <span className="inline-flex max-w-[260px] items-center overflow-hidden text-ellipsis whitespace-nowrap rounded-full border border-brand-subtle bg-surface px-[11px] py-[5px] text-[13px] font-extrabold text-brand">{selectedSectionTitle}</span>
                       </>
                     )}
-                    <button
-                      type="button"
-                      className="secondary-action bid-analysis-section-change"
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="min-h-8 px-[13px]"
                       onClick={() => {
                         if (hasExtractedBidSections) {
                           void openSectionSelectorFromConfig();
@@ -797,58 +816,60 @@ function BidAnalysisPage({
                       disabled={!hasTenderFile || taskRunning}
                     >
                       {bidSectionActionLabel}
-                    </button>
+                    </Button>
                   </div>
                 )}
               </section>
 
-              <section className="bid-analysis-config-section is-compact">
-                <div className="bid-analysis-config-section-head">
-                  <strong>解析范围</strong>
-                  <span>{getModeLabel(draftMode)}</span>
+              <section className="grid min-h-0 gap-2">
+                <div className="flex items-center justify-between gap-3 px-0.5">
+                  <strong className="text-[15px] text-ink">解析范围</strong>
+                  <span className="text-[13px] text-ink-muted">{getModeLabel(draftMode)}</span>
                 </div>
-                <div className="bid-analysis-config-presets" role="group" aria-label="快速选择解析项">
+                <div className="inline-flex gap-1 rounded-full border border-brand-subtle bg-surface p-[5px] shadow-sm max-[860px]:w-full max-[860px]:overflow-x-auto" role="group" aria-label="快速选择解析项">
                   {modeOptions.map((option) => (
                     <button
                       type="button"
-                      className={`bid-analysis-config-preset${draftMode === option.id ? ' is-active' : ''}`}
+                      className={`inline-flex min-w-[126px] items-center justify-center gap-2 rounded-full border px-3 py-2 transition-colors enabled:hover:bg-surface-subtle enabled:hover:text-brand disabled:cursor-not-allowed disabled:opacity-[0.68] max-[860px]:min-w-[132px] ${draftMode === option.id ? 'border-transparent bg-surface text-ink shadow-sm' : 'border-transparent bg-transparent text-ink-secondary'}`}
                       key={option.id}
                       onClick={() => selectPreset(option.id)}
                       disabled={taskRunning}
                     >
-                      <span>{option.title}</span>
-                      <small>{option.badge}</small>
+                      <span className="font-extrabold">{option.title}</span>
+                      <small className="text-xs font-extrabold opacity-[0.82]">{option.badge}</small>
                     </button>
                   ))}
                 </div>
               </section>
 
-              <section className="bid-analysis-config-section">
-                <div className="bid-analysis-config-section-head">
-                  <strong>关键项</strong>
-                  <span>{selection.requiredIds.length} 项必选</span>
+              <section className="grid min-h-0 gap-2">
+                <div className="flex items-center justify-between gap-3 px-0.5">
+                  <strong className="text-[15px] text-ink">关键项</strong>
+                  <span className="text-[13px] text-ink-muted">{selection.requiredIds.length} 项必选</span>
                 </div>
-                <div className="bid-analysis-config-grid">
+                <div className="grid grid-cols-3 gap-2 max-[860px]:grid-cols-2">
                   {catalogTasks.filter((definition) => definition.required).map(renderConfigTask)}
                 </div>
               </section>
 
-              <section className="bid-analysis-config-section">
-                <div className="bid-analysis-config-section-head">
-                  <strong>其他项</strong>
-                  <span>当前共选择 {draftSelectedCount} 项</span>
+              <section className="grid min-h-0 gap-2">
+                <div className="flex items-center justify-between gap-3 px-0.5">
+                  <strong className="text-[15px] text-ink">其他项</strong>
+                  <span className="text-[13px] text-ink-muted">当前共选择 {draftSelectedCount} 项</span>
                 </div>
-                <div className="bid-analysis-config-grid">
+                <div className="grid grid-cols-3 gap-2 max-[860px]:grid-cols-2">
                   {catalogTasks.filter((definition) => !definition.required).map(renderConfigTask)}
                 </div>
               </section>
             </div>
 
-            <div className="content-regenerate-actions bid-analysis-config-actions">
-              <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-              <button
-                type="button"
-                className="secondary-action"
+            <div className="content-regenerate-actions pt-0.5 max-[860px]:flex-wrap">
+              <Dialog.Close asChild>
+                <Button variant="secondary" size="lg">取消</Button>
+              </Dialog.Close>
+              <Button
+                variant="secondary"
+                size="lg"
                 onClick={() => {
                   void requireSectionModeChangeConfirm().then((ok) => {
                     if (!ok) return;
@@ -858,10 +879,9 @@ function BidAnalysisPage({
                 disabled={taskRunning}
               >
                 保存配置
-              </button>
-              <button
-                type="button"
-                className="primary-action"
+              </Button>
+              <Button
+                size="lg"
                 onClick={() => {
                   void requireSectionModeChangeConfirm().then((ok) => {
                     if (ok) void startAnalysis(undefined, draftSelectedTaskIds);
@@ -870,7 +890,7 @@ function BidAnalysisPage({
                 disabled={taskRunning || !hasTenderFile}
               >
                 开始解析
-              </button>
+              </Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -889,13 +909,13 @@ function BidAnalysisPage({
             <div className="content-regenerate-actions">
               {sectionModeWarning?.type === 'single-suspected-multiple' ? (
                 <>
-                  <button type="button" className="secondary-action" onClick={() => continueFromSectionModeWarning('single')}>继续单标段</button>
-                  <button type="button" className="primary-action" onClick={() => continueFromSectionModeWarning('multiple')}>切换多标段</button>
+                  <Button variant="secondary" size="lg" onClick={() => continueFromSectionModeWarning('single')}>继续单标段</Button>
+                  <Button size="lg" onClick={() => continueFromSectionModeWarning('multiple')}>切换多标段</Button>
                 </>
               ) : (
                 <>
-                  <button type="button" className="secondary-action" onClick={() => continueFromSectionModeWarning('single')}>改为单标段</button>
-                  <button type="button" className="primary-action" onClick={() => continueFromSectionModeWarning('multiple')}>继续 AI 识别</button>
+                  <Button variant="secondary" size="lg" onClick={() => continueFromSectionModeWarning('single')}>改为单标段</Button>
+                  <Button size="lg" onClick={() => continueFromSectionModeWarning('multiple')}>继续 AI 识别</Button>
                 </>
               )}
             </div>

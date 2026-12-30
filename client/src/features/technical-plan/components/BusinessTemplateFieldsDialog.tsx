@@ -5,6 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Switch from '@radix-ui/react-switch';
 import { useEffect, useMemo, useState } from 'react';
 import { useAutoConfirmation, useAutoConfirmationCountdown } from '../../../shared/ui';
+import { Button, Input, Select } from '../../../shared/ui/primitives';
 import type {
   BidTemplateAssetImage,
   BidTemplateAttachment,
@@ -374,36 +375,42 @@ export default function BusinessTemplateFieldsDialog({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="outline-coverage-dialog business-template-dialog">
-          <div className="outline-coverage-dialog-titlebar">
-            <div>
-              <Dialog.Title>填写商务模板字段</Dialog.Title>
-              <Dialog.Description>
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[102] grid max-h-[min(760px,calc(100vh-40px))] w-[min(980px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-4 overflow-hidden rounded-[10px] border border-line bg-surface p-7 text-ink shadow-[var(--yb-shadow-lg)] max-[860px]:max-h-[calc(100vh-24px)] max-[860px]:w-[min(760px,calc(100vw-24px))] max-[860px]:p-5">
+          <div className="flex items-start justify-between gap-[18px] max-[860px]:flex-col max-[860px]:items-stretch">
+            <div className="grid min-w-0 gap-1.5">
+              <Dialog.Title className="m-0 text-[24px] font-semibold leading-[1.2] tracking-[-0.03em] text-ink">填写商务模板字段</Dialog.Title>
+              <Dialog.Description className="m-0 text-[13px] leading-[1.6] text-ink-secondary">
                 按模板原句填写字段值；留空的字段将保持模板占位文字。保存后生成填写后的商务模板，整本导出自动使用。
               </Dialog.Description>
             </div>
-            <div className="outline-coverage-dialog-stats">
-              <span className={`outline-coverage-status-pill ${hasFilled ? 'is-covered' : 'is-partial'}`}>
+            <div className="flex max-w-[420px] flex-none flex-wrap items-center justify-end gap-2 pt-0.5 max-[860px]:max-w-none max-[860px]:justify-start">
+              <span
+                className={`inline-flex min-h-6 items-center justify-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-black leading-none ${
+                  hasFilled
+                    ? 'border-[color:var(--status-success)] bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                    : 'border-[color:var(--status-warning)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                }`}
+              >
                 {hasFilled ? '已回填 Word' : '未回填'}
               </span>
-              <span className="outline-coverage-status-pill is-repaired">
+              <span className="inline-flex min-h-6 items-center justify-center whitespace-nowrap rounded-full border border-brand-subtle bg-brand-subtle px-2.5 py-1 text-xs font-black leading-none text-brand">
                 已填 {filledCount} / {editableFields.length + ruleTableFieldIds.size + tableSlotFields.length}
               </span>
             </div>
           </div>
 
-          <div className="outline-coverage-source-card">
-            <span>字段来自商务模板抽取：系统按模板原文候选自动生成字段清单（桌面版的语义分类由本地规则替代）。</span>
-            <p>文字字段直接填写；勾选项可多选；择一字段从模板选项中选一项；附件字段可多选上传图片、从已上传图片选择或从资信库绑定证据。招标明确允许不填的选填项可勾选“留空”。</p>
+          <div className="grid gap-2 rounded-lg border border-line border-l-4 border-l-brand bg-surface px-4 py-3.5">
+            <span className="text-[13px] font-black text-brand">字段来自商务模板抽取：系统按模板原文候选自动生成字段清单（桌面版的语义分类由本地规则替代）。</span>
+            <p className="m-0 text-[13px] leading-[1.65] text-ink-secondary">文字字段直接填写；勾选项可多选；择一字段从模板选项中选一项；附件字段可多选上传图片、从已上传图片选择或从资信库绑定证据。招标明确允许不填的选填项可勾选“留空”。</p>
             {credentialFactsSections.length > 0 && (
-              <p>资信库证据：已接入 {credentialFactsSections.join('、')} 事实与证书/人员/业绩图片；从资信库选图会在字段上记录证据来源。</p>
+              <p className="m-0 text-[13px] leading-[1.65] text-ink-secondary">资信库证据：已接入 {credentialFactsSections.join('、')} 事实与证书/人员/业绩图片；从资信库选图会在字段上记录证据来源。</p>
             )}
-            <div className="business-template-view-switch" role="tablist" aria-label="商务模板查看方式">
+            <div className="mt-1 inline-flex w-fit gap-1 rounded-[10px] bg-brand-subtle p-[3px]" role="tablist" aria-label="商务模板查看方式">
               <button
                 type="button"
                 role="tab"
                 aria-selected={view === 'form'}
-                className={view === 'form' ? 'is-active' : undefined}
+                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'form' ? 'bg-surface shadow-[var(--yb-shadow-xs)]' : 'bg-transparent'}`}
                 onClick={() => setView('form')}
               >
                 填写字段
@@ -412,7 +419,7 @@ export default function BusinessTemplateFieldsDialog({
                 type="button"
                 role="tab"
                 aria-selected={view === 'preview'}
-                className={view === 'preview' ? 'is-active' : undefined}
+                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'preview' ? 'bg-surface shadow-[var(--yb-shadow-xs)]' : 'bg-transparent'}`}
                 onClick={() => setView('preview')}
               >
                 版式预览
@@ -421,7 +428,7 @@ export default function BusinessTemplateFieldsDialog({
                 type="button"
                 role="tab"
                 aria-selected={view === 'check'}
-                className={view === 'check' ? 'is-active' : undefined}
+                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'check' ? 'bg-surface shadow-[var(--yb-shadow-xs)]' : 'bg-transparent'}`}
                 onClick={() => {
                   setView('check');
                   if (!layoutCheck && !layoutCheckLoading) runLayoutCheck();
@@ -431,10 +438,12 @@ export default function BusinessTemplateFieldsDialog({
               </button>
             </div>
             {(ruleTables.length > 0 || tableSlotFields.length > 0) && onGenerateRuleTables && (
-              <div className="business-template-ai-rule-actions">
-                <button
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
                   type="button"
-                  className="secondary-action"
+                  className="h-auto px-3 py-[5px] text-xs"
                   disabled={saving || generatingRuleTables}
                   onClick={() => {
                     if (generatingRuleTables) return;
@@ -445,9 +454,9 @@ export default function BusinessTemplateFieldsDialog({
                   }}
                 >
                   {generatingRuleTables ? '正在自动编制规则表…' : 'AI 自动编制规则表'}
-                </button>
+                </Button>
                 {savedRuleTables && savedRuleTables.length > 0 && (
-                  <span className="business-template-ai-rule-summary">
+                  <span className="text-xs font-normal leading-[1.5] text-ink-secondary">
                     已保存 {savedRuleTables.length} 张规则表（{savedRuleTables.reduce((sum, table) => sum + (table.rows?.length || 0), 0)} 行，含 AI 补行/新建表）；保存普通字段时会一并保留。
                   </span>
                 )}
@@ -456,35 +465,56 @@ export default function BusinessTemplateFieldsDialog({
           </div>
 
           {view === 'check' ? (
-            <div className="business-template-layout-check">
+            <div className="grid gap-3">
               {layoutCheckLoading ? (
-                <div className="business-template-preview-state">正在校验商务模板版式…</div>
+                <div className="grid min-h-40 content-center justify-items-center gap-2 rounded-lg bg-brand-subtle p-6 text-center text-[13px] text-ink-secondary">正在校验商务模板版式…</div>
               ) : layoutCheckError ? (
-                <div className="business-template-preview-state is-error">
-                  <strong>版式校验失败</strong>
-                  <p>{layoutCheckError}</p>
-                  <button type="button" className="secondary-action" onClick={runLayoutCheck}>重新校验</button>
+                <div className="grid min-h-40 content-center justify-items-center gap-2 rounded-lg bg-brand-subtle p-6 text-center text-[13px] text-ink-secondary">
+                  <strong className="text-[var(--status-danger)]">版式校验失败</strong>
+                  <p className="m-0">{layoutCheckError}</p>
+                  <Button variant="secondary" size="lg" type="button" onClick={runLayoutCheck}>重新校验</Button>
                 </div>
               ) : layoutCheck ? (
                 <>
-                  <div className={`business-template-layout-check-summary${layoutCheck.ok ? ' is-ok' : ' is-error'}`}>
+                  <div
+                    className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
+                      layoutCheck.ok
+                        ? 'border-[color:var(--status-success)] bg-[var(--status-success-bg)]'
+                        : 'border-[color:var(--status-danger)] bg-[var(--status-danger-bg)]'
+                    }`}
+                  >
                     <div>
-                      <strong>
+                      <strong className={`block text-[13px] ${layoutCheck.ok ? 'text-[var(--status-success)]' : 'text-[var(--status-danger)]'}`}>
                         {layoutCheck.ok
                           ? '版式校验通过'
                           : `发现 ${layoutCheck.summary.errors} 项错误、${layoutCheck.summary.warnings} 项提示`}
                       </strong>
-                      <p>
+                      <p className="mb-0 mt-1 text-xs text-ink-secondary">
                         字段 {layoutCheck.summary.fieldCount} 个 · 槽位 {layoutCheck.summary.slotCount} 处 · 规则表 {layoutCheck.summary.ruleTableCount} 张 · 页码引用 {layoutCheck.summary.pageRefCount} 处
                       </p>
                     </div>
-                    <button type="button" className="secondary-action" onClick={runLayoutCheck}>重新校验</button>
+                    <Button variant="secondary" size="lg" type="button" onClick={runLayoutCheck}>重新校验</Button>
                   </div>
                   {layoutCheck.issues.length > 0 ? (
-                    <ul className="business-template-layout-check-list">
+                    <ul className="m-0 grid list-none gap-2 p-0">
                       {layoutCheck.issues.map((issue, index) => (
-                        <li key={`${issue.code}-${index}`} className={`is-${issue.severity}`}>
-                          <span className="business-template-layout-check-badge">
+                        <li
+                          key={`${issue.code}-${index}`}
+                          className={`flex items-start gap-2 rounded-[10px] border px-3 py-2.5 text-xs leading-[1.6] text-brand ${
+                            issue.severity === 'error'
+                              ? 'border-[var(--status-danger-bg)] bg-[var(--status-danger-bg)]'
+                              : 'border-brand-subtle bg-brand-subtle'
+                          }`}
+                        >
+                          <span
+                            className={`flex-none rounded-md px-1.5 py-px text-[11px] font-semibold ${
+                              issue.severity === 'error'
+                                ? 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]'
+                                : issue.severity === 'warning'
+                                  ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                                  : 'bg-brand-subtle text-brand'
+                            }`}
+                          >
                             {issue.severity === 'error' ? '错误' : issue.severity === 'warning' ? '提示' : '说明'}
                           </span>
                           <span>{issue.message}</span>
@@ -492,29 +522,29 @@ export default function BusinessTemplateFieldsDialog({
                       ))}
                     </ul>
                   ) : (
-                    <p className="business-template-preview-hint">当前模板的字段槽位、规则表行列与页码引用均未发现问题。</p>
+                    <p className="m-0 text-xs leading-[1.5] text-ink-secondary">当前模板的字段槽位、规则表行列与页码引用均未发现问题。</p>
                   )}
                 </>
               ) : (
-                <div className="business-template-preview-state">尚未校验，点击“重新校验”。</div>
+                <div className="grid min-h-40 content-center justify-items-center gap-2 rounded-lg bg-brand-subtle p-6 text-center text-[13px] text-ink-secondary">尚未校验，点击“重新校验”。</div>
               )}
             </div>
           ) : view === 'preview' ? (
             layoutLoading ? (
-              <div className="business-template-preview-state">正在读取商务模板版式…</div>
+              <div className="grid min-h-40 content-center justify-items-center gap-2 rounded-lg bg-brand-subtle p-6 text-center text-[13px] text-ink-secondary">正在读取商务模板版式…</div>
             ) : layoutError ? (
-              <div className="business-template-preview-state is-error">
-                <strong>无法读取版式预览</strong>
-                <p>{layoutError}</p>
-                <button type="button" className="secondary-action" onClick={() => setView('form')}>返回填写字段</button>
+              <div className="grid min-h-40 content-center justify-items-center gap-2 rounded-lg bg-brand-subtle p-6 text-center text-[13px] text-ink-secondary">
+                <strong className="text-[var(--status-danger)]">无法读取版式预览</strong>
+                <p className="m-0">{layoutError}</p>
+                <Button variant="secondary" size="lg" type="button" onClick={() => setView('form')}>返回填写字段</Button>
               </div>
             ) : layout ? (
               <BusinessTemplateLayoutPreview layout={layout} fields={fields} drafts={drafts} />
             ) : (
-              <div className="business-template-preview-state">暂无版式数据，请重新抽取商务模板。</div>
+              <div className="grid min-h-40 content-center justify-items-center gap-2 rounded-lg bg-brand-subtle p-6 text-center text-[13px] text-ink-secondary">暂无版式数据，请重新抽取商务模板。</div>
             )
           ) : editableFields.length > 0 || ruleTables.length > 0 || tableSlotFields.length > 0 ? (
-            <div className="business-template-fields">
+            <div className="grid min-h-0 content-start gap-3.5 overflow-auto pr-1">
               {ruleTables.length > 0 && (
                 <BusinessTemplateRuleTables
                   tables={ruleTables}
@@ -537,33 +567,43 @@ export default function BusinessTemplateFieldsDialog({
               )}
               {editableFields.length > 0 && (
                 <>
-                  <div className="business-template-fields-toolbar">
-                    <input
+                  <div>
+                    <Input
                       type="search"
                       value={keyword}
                       onChange={(event) => setKeyword(event.target.value)}
                       placeholder="搜索字段名称、章节或原句"
                       aria-label="搜索模板字段"
+                      className="h-9 rounded-lg border-brand-subtle bg-surface"
                     />
                   </div>
                   {groups.length ? (
                     groups.map(([section, list]) => (
-                  <section className="business-template-group" key={section}>
-                    <h3>{section}</h3>
-                    <div className="business-template-group-body">
+                  <section className="overflow-hidden rounded-lg border border-line bg-surface" key={section}>
+                    <h3 className="m-0 border-b border-line bg-brand-subtle px-3.5 py-2.5 text-[13px] font-extrabold text-brand">{section}</h3>
+                    <div className="grid">
                       {list.map((field) => {
                         const kind = resolveFieldKind(field);
                         const draft = drafts[field.id] || { text: '', selected: [], option: '', image: '', blank: false };
                         return (
-                          <div className="business-template-field" key={field.id}>
-                            <div className="business-template-field-label">
-                              <strong>{field.name}</strong>
-                              {field.signature && <em className="business-template-badge">线下签章</em>}
-                              {field.fill_by === 'manual' && !field.signature && <em className="business-template-badge">人工填写</em>}
-                              {totalAmountLink?.targetId === field.id && <em className="business-template-badge">由总价小写联动</em>}
-                              {field.context && <code title={field.context}>{field.context}</code>}
+                          <div
+                            className="grid grid-cols-[minmax(220px,0.9fr)_minmax(0,1.1fr)] items-center gap-3 border-b border-brand-subtle px-3.5 py-2.5 last:border-b-0"
+                            key={field.id}
+                          >
+                            <div className="grid min-w-0 gap-1">
+                              <strong className="text-[13px] text-ink">{field.name}</strong>
+                              {field.signature && (
+                                <em className="inline-block w-fit rounded-full bg-[var(--status-warning-bg)] px-2 py-px text-[11px] not-italic text-[var(--status-warning)]">线下签章</em>
+                              )}
+                              {field.fill_by === 'manual' && !field.signature && (
+                                <em className="inline-block w-fit rounded-full bg-[var(--status-warning-bg)] px-2 py-px text-[11px] not-italic text-[var(--status-warning)]">人工填写</em>
+                              )}
+                              {totalAmountLink?.targetId === field.id && (
+                                <em className="inline-block w-fit rounded-full bg-[var(--status-warning-bg)] px-2 py-px text-[11px] not-italic text-[var(--status-warning)]">由总价小写联动</em>
+                              )}
+                              {field.context && <code className="truncate text-xs text-ink-secondary [font-family:inherit]" title={field.context}>{field.context}</code>}
                               {field.fill_by !== 'rule' && field.kind !== 'table' && (
-                                <label className="business-template-blank-toggle" title="仅招标文件或原表明确允许“如不适用可不填/若无则无需填写”的选填项使用；必填项缺失请留空不填并由模板保留待填写提示。">
+                                <label className="inline-flex cursor-pointer items-center gap-1 text-xs text-ink-secondary" title="仅招标文件或原表明确允许“如不适用可不填/若无则无需填写”的选填项使用；必填项缺失请留空不填并由模板保留待填写提示。">
                                   <input
                                     type="checkbox"
                                     checked={draft.blank}
@@ -574,13 +614,13 @@ export default function BusinessTemplateFieldsDialog({
                                 </label>
                               )}
                             </div>
-                            <div className="business-template-field-input">
+                            <div>
                               {draft.blank ? (
-                                <span className="business-template-field-blank">已设置留空：回填时清除该字段占位与底色，保留内容控件。</span>
+                                <span className="text-xs text-ink-secondary">已设置留空：回填时清除该字段占位与底色，保留内容控件。</span>
                               ) : kind === 'choice' && field.options?.length ? (
-                                <div className="business-template-options">
+                                <div className="flex flex-wrap gap-x-3.5 gap-y-2">
                                   {field.options.map((option) => (
-                                    <label key={option} className="business-template-option">
+                                    <label key={option} className="inline-flex items-center gap-1.5 text-[13px] text-ink">
                                       <input
                                         type="checkbox"
                                         checked={draft.selected.includes(option)}
@@ -591,15 +631,16 @@ export default function BusinessTemplateFieldsDialog({
                                   ))}
                                 </div>
                               ) : kind === 'select' && field.options?.length ? (
-                                <select
+                                <Select
                                   value={draft.option}
                                   onChange={(event) => updateDraft(field.id, { option: event.target.value })}
+                                  className="h-[34px] rounded-[10px] border-brand-subtle bg-surface px-2.5"
                                 >
                                   <option value="">请选择</option>
                                   {field.options.map((option) => (
                                     <option key={option} value={option}>{option}</option>
                                   ))}
-                                </select>
+                                </Select>
                               ) : kind === 'attachment' ? (
                                 <BusinessTemplateAttachmentField
                                   fieldId={field.id}
@@ -623,7 +664,7 @@ export default function BusinessTemplateFieldsDialog({
                                   onAttachmentsChange={(nextAttachments) => setAttachments(nextAttachments)}
                                 />
                               ) : (
-                                <input
+                                <Input
                                   type="text"
                                   value={draft.text}
                                   onChange={(event) => updateDraft(field.id, { text: event.target.value })}
@@ -632,6 +673,7 @@ export default function BusinessTemplateFieldsDialog({
                                     : field.instruction || '请输入字段值'}
                                   readOnly={totalAmountLink?.targetId === field.id}
                                   title={totalAmountLink?.targetId === field.id ? `由「${totalAmountLink.sourceName}」自动换算大写金额` : undefined}
+                                  className="h-[34px] rounded-[10px] border-brand-subtle bg-surface px-2.5"
                                 />
                               )}
                             </div>
@@ -642,21 +684,21 @@ export default function BusinessTemplateFieldsDialog({
                   </section>
                     ))
                   ) : (
-                    <div className="business-template-fields-empty">没有匹配的字段</div>
+                    <div className="p-6 text-center text-[13px] text-ink-secondary">没有匹配的字段</div>
                   )}
                 </>
               )}
             </div>
           ) : (
-            <div className="markdown-empty-state outline-empty-state">
-              <strong>暂无可填字段</strong>
-              <p>当前商务模板未扫描到可填字段；请确认招标原件含可填写的表格或下划线占位，或重新抽取商务模板。</p>
+            <div className="grid min-h-[360px] content-center justify-items-center bg-surface p-12 text-center">
+              <strong className="text-xl text-ink">暂无可填字段</strong>
+              <p className="mb-0 mt-3 max-w-[520px] leading-[1.8] text-ink-secondary">当前商务模板未扫描到可填字段；请确认招标原件含可填写的表格或下划线占位，或重新抽取商务模板。</p>
             </div>
           )}
 
-          <div className="outline-coverage-dialog-footer">
+          <div className="flex items-center justify-between gap-4 pt-0.5 max-[860px]:flex-col max-[860px]:items-stretch">
             <div className="flex min-w-0 flex-col gap-1.5">
-              <p>保存会调用 Open XML 助手回填字段并覆盖上一次填写结果。</p>
+              <p className="m-0 text-[13px] leading-[1.6] text-ink-secondary">保存会调用 Open XML 助手回填字段并覆盖上一次填写结果。</p>
               {filledCount > 0 && (
                 <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
                   <label className="inline-flex items-center gap-2">
@@ -681,18 +723,19 @@ export default function BusinessTemplateFieldsDialog({
                 </div>
               )}
             </div>
-            <div>
+            <div className="flex flex-none gap-2.5 max-[860px]:justify-end">
               <Dialog.Close asChild>
-                <button type="button" className="secondary-action" disabled={saving}>取消</button>
+                <Button variant="secondary" size="lg" type="button" disabled={saving}>取消</Button>
               </Dialog.Close>
-              <button
+              <Button
+                variant="primary"
+                size="lg"
                 type="button"
-                className="primary-action"
                 onClick={() => void handleSave()}
                 disabled={saving || filledCount === 0}
               >
                 {saving ? '正在回填 Word' : `保存并回填 Word（${filledCount}）`}
-              </button>
+              </Button>
             </div>
           </div>
         </Dialog.Content>

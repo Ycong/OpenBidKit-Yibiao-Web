@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
+import { Badge, Button } from '../../../shared/ui/primitives';
+import { cn } from '../../../shared/lib/cn';
 import type { OutlineData, OutlineItem } from '../../../shared/types';
 import { formatOutlineTitle } from '../../../shared/utils/outlineNumbering';
 import type { ExportFormatConfig } from '../../../shared/types/exportFormat';
@@ -34,6 +36,66 @@ const statusLabels: Record<TreeStatus, string> = {
   success: '已生成',
   error: '失败',
   partial: '部分生成',
+};
+
+const SECTION_KICKER = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
+const PAGE = 'relative grid h-full min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden';
+const COMMAND_BAR = 'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] rounded-lg border border-line bg-surface px-6 py-[22px] shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1 max-[860px]:items-stretch';
+const COMMAND_STRONG = 'my-[7px] block text-[24px] tracking-[-0.025em] text-ink';
+const COMMAND_TEXT = 'm-0 text-ink-secondary';
+const COMMAND_STATS = 'flex flex-wrap justify-end gap-2 max-[860px]:justify-start';
+const COMMAND_STAT = 'inline-flex items-baseline gap-[5px] rounded-full border border-brand-subtle bg-brand-subtle px-[11px] py-[9px] text-xs font-extrabold text-ink-secondary';
+const COMMAND_STAT_VALUE = 'm-0 text-base font-bold tracking-normal text-brand';
+const COMMAND_ACTIONS = 'flex items-center gap-2.5 max-[860px]:justify-start';
+const WORKSPACE = 'grid min-h-0 grid-cols-[360px_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1';
+const OUTLINE_PANEL = 'grid min-w-0 min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] border-r border-line bg-surface max-[1100px]:border-r-0 max-[1100px]:border-b max-[1100px]:border-line';
+const RESULT_HEAD = 'flex min-w-0 items-center justify-between gap-3 border-b border-line px-5 py-[18px]';
+const RESULT_HEAD_STRONG = 'text-[18px] text-ink';
+const RESULT_HEAD_SPAN = 'text-[13px] text-ink-muted';
+const STATS = 'grid gap-2.5 border-b border-line px-3.5 py-3';
+const STATS_BUTTON = 'group grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-0 bg-transparent p-0 text-left';
+const STATS_LABEL = 'text-[13px] font-extrabold text-ink-secondary';
+const STATS_VALUE = 'text-sm text-brand';
+const STATS_TOGGLE = 'rounded-full bg-line px-2 py-1 text-xs font-extrabold not-italic text-ink-muted group-hover:bg-brand-subtle group-hover:text-brand';
+const STATS_BODY = 'grid gap-2';
+const STATS_MESSAGE = 'm-0 text-xs leading-[1.55] text-ink-muted';
+const STATS_ERROR = 'm-0 text-xs font-extrabold leading-[1.55] text-[var(--status-danger)]';
+const OUTLINE_LIST = 'overflow-auto p-4 max-[1100px]:max-h-[520px]';
+const OUTLINE_ITEM = 'relative mb-2 grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg border border-transparent bg-transparent p-3 text-left transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease] hover:border-brand-subtle hover:bg-surface hover:shadow-[var(--yb-shadow-sm)]';
+const OUTLINE_DOT = 'h-2.5 w-2.5 rounded-full bg-control shadow-[0_0_0_5px_var(--bg-surface-subtle)]';
+const OUTLINE_TEXT = 'grid min-w-0 gap-1';
+const OUTLINE_TEXT_STRONG = 'overflow-hidden text-ellipsis whitespace-nowrap text-sm text-ink';
+const OUTLINE_TEXT_SMALL = 'overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-muted';
+const OUTLINE_EM = 'rounded-full bg-line px-2 py-[5px] text-xs font-extrabold not-italic text-ink-muted';
+const READER_PANEL = 'grid min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)]';
+const READER_HEAD = 'flex items-start justify-between gap-[18px] border-b border-line px-6 py-5 max-[860px]:flex-col';
+const READER_HEAD_STRONG = 'my-[7px] block text-[22px] tracking-[-0.02em] text-ink';
+const READER_HEAD_TEXT = 'm-0 leading-[1.65] text-ink-secondary';
+const READER_ACTIONS = 'flex flex-none items-center gap-2.5';
+const OUTPUT_VIEWER = 'markdown-viewer export-format-preview min-h-0 max-h-none max-[1100px]:max-h-[520px]';
+
+const STATUS_BADGE_TONE: Record<TreeStatus, 'neutral' | 'brand' | 'success' | 'warning' | 'danger'> = {
+  idle: 'neutral',
+  running: 'brand',
+  success: 'success',
+  error: 'danger',
+  partial: 'warning',
+};
+
+const OUTLINE_DOT_TONE: Record<TreeStatus, string> = {
+  idle: '',
+  running: 'animate-pulse bg-brand shadow-[0_0_0_5px_var(--brand-subtle)]',
+  success: 'bg-[var(--status-success)] shadow-[0_0_0_5px_var(--status-success-bg)]',
+  error: 'bg-[var(--status-danger)] shadow-[0_0_0_5px_var(--status-danger-bg)]',
+  partial: 'bg-[var(--status-warning)] shadow-[0_0_0_5px_var(--status-warning-bg)]',
+};
+
+const OUTLINE_EM_TONE: Record<TreeStatus, string> = {
+  idle: '',
+  running: 'bg-brand-subtle text-brand',
+  success: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  error: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+  partial: 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
 };
 
 function getLeafStatus(
@@ -243,18 +305,21 @@ function ContentPage({
       ? (inReviewPhase ? '审校中' : '生成中')
       : statusLabels[status];
     return (
-      <div className="content-outline-node" key={item.id} style={{ '--content-level': level } as CSSProperties}>
+      <div key={item.id} style={{ marginLeft: `${level * 4}px` }}>
         <button
           type="button"
-          className={`content-outline-item is-${status}${selectedItemId === item.id ? ' is-active' : ''}`}
+          className={cn(
+            OUTLINE_ITEM,
+            selectedItemId === item.id && 'border-brand-subtle bg-surface shadow-[var(--yb-shadow-sm)]',
+          )}
           onClick={() => { setSelectedItemId(item.id); setEditing(false); }}
         >
-          <span className="content-outline-dot" aria-hidden="true" />
-          <span className="content-outline-text">
-            <strong>{formatOutlineTitle(item.id, item.title, exportFormat.headings[Math.min(item.id.split('.').length - 1, 5)])}</strong>
-            <small>{isLeaf ? statusText : `${statusText} · ${leafCount} 个章节`}</small>
+          <span className={cn(OUTLINE_DOT, OUTLINE_DOT_TONE[status])} aria-hidden="true" />
+          <span className={OUTLINE_TEXT}>
+            <strong className={OUTLINE_TEXT_STRONG}>{formatOutlineTitle(item.id, item.title, exportFormat.headings[Math.min(item.id.split('.').length - 1, 5)])}</strong>
+            <small className={OUTLINE_TEXT_SMALL}>{isLeaf ? statusText : `${statusText} · ${leafCount} 个章节`}</small>
           </span>
-          <em>{statusText}</em>
+          <em className={cn(OUTLINE_EM, OUTLINE_EM_TONE[status])}>{statusText}</em>
         </button>
         {item.children?.length ? renderTree(item.children, level + 1) : null}
       </div>
@@ -271,8 +336,8 @@ function ContentPage({
 
   if (!outlineData?.outline?.length) {
     return (
-      <div className="plan-step-body content-generation-page">
-        <section className="markdown-empty-state content-generation-empty">
+      <div className={PAGE}>
+        <section className="markdown-empty-state min-h-0">
           <strong>暂无目录</strong>
           <p>请先完成报告目录和关键参数，再生成正文。</p>
         </section>
@@ -281,84 +346,85 @@ function ContentPage({
   }
 
   return (
-    <div className="plan-step-body content-generation-page">
-      <section className="content-generation-command-bar">
+    <div className={PAGE}>
+      <section className={COMMAND_BAR}>
         <div>
-          <span className="section-kicker">STEP 06</span>
-          <strong>正文生成</strong>
-          <p>按叶子章节增量生成正文，完成后自动自然化审校。选址、工艺、环保、进度类章节会插入插图指引框。</p>
+          <span className={SECTION_KICKER}>STEP 06</span>
+          <strong className={COMMAND_STRONG}>正文生成</strong>
+          <p className={COMMAND_TEXT}>按叶子章节增量生成正文，完成后自动自然化审校。选址、工艺、环保、进度类章节会插入插图指引框。</p>
         </div>
-        <div className="content-generation-stats" aria-label="正文生成统计">
-          <span><strong>{leaves.length}</strong> 个章节</span>
-          <span><strong>{generatedCount}</strong> 已生成</span>
-          {pendingCount > 0 && <span><strong>{pendingCount}</strong> 待生成</span>}
+        <div className={COMMAND_STATS} aria-label="正文生成统计">
+          <span className={COMMAND_STAT}><strong className={COMMAND_STAT_VALUE}>{leaves.length}</strong> 个章节</span>
+          <span className={COMMAND_STAT}><strong className={COMMAND_STAT_VALUE}>{generatedCount}</strong> 已生成</span>
+          {pendingCount > 0 && <span className={COMMAND_STAT}><strong className={COMMAND_STAT_VALUE}>{pendingCount}</strong> 待生成</span>}
         </div>
-        <div className="content-generation-actions">
-          <button
+        <div className={COMMAND_ACTIONS}>
+          <Button size="lg"
             type="button"
-            className="primary-action"
             onClick={handleGenerationButtonClick}
             disabled={pausing || !leaves.length || !hasKeyParameters}
           >
             {generationButtonLabel}
-          </button>
+          </Button>
         </div>
       </section>
 
-      <section className="content-generation-workspace">
-        <aside className="content-outline-panel">
-          <div className="analysis-result-head">
-            <strong>报告目录</strong>
-            <span>{leaves.length} 个章节</span>
+      <section className={WORKSPACE}>
+        <aside className={OUTLINE_PANEL}>
+          <div className={RESULT_HEAD}>
+            <strong className={RESULT_HEAD_STRONG}>报告目录</strong>
+            <span className={RESULT_HEAD_SPAN}>{leaves.length} 个章节</span>
           </div>
-          <div className={`content-outline-stats${statsCollapsed ? ' is-collapsed' : ''}`}>
-            <button type="button" onClick={() => setStatsCollapsed((prev) => !prev)} aria-expanded={!statsCollapsed}>
-              <span>{displayProgressLabel}</span>
-              <strong>{generatedCount}/{leaves.length}</strong>
-              <em>{statsCollapsed ? '展开' : '折叠'}</em>
+          <div className={cn(STATS, statsCollapsed && 'gap-0')}>
+            <button className={STATS_BUTTON} type="button" onClick={() => setStatsCollapsed((prev) => !prev)} aria-expanded={!statsCollapsed}>
+              <span className={STATS_LABEL}>{displayProgressLabel}</span>
+              <strong className={STATS_VALUE}>{generatedCount}/{leaves.length}</strong>
+              <em className={STATS_TOGGLE}>{statsCollapsed ? '展开' : '折叠'}</em>
             </button>
             {!statsCollapsed && (
-              <div className="content-outline-stats-body">
-                <div className="feasibility-progress-track" aria-label={`${phaseLabel}进度 ${progress}%`}>
-                  <span style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} />
+              <div className={STATS_BODY}>
+                <div className="relative h-2.5 overflow-hidden rounded-full bg-brand-subtle" aria-label={`${phaseLabel}进度 ${progress}%`}>
+                  <span
+                    className="block h-full rounded-[inherit] bg-surface transition-[width] duration-[180ms] ease-[ease]"
+                    style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}
+                  />
                 </div>
-                <p>{statusMessage}</p>
-                {failed && <small>{task?.error || latestLog || (inReviewPhase ? '自然化审校失败' : '正文生成失败')}</small>}
+                <p className={STATS_MESSAGE}>{statusMessage}</p>
+                {failed && <small className={STATS_ERROR}>{task?.error || latestLog || (inReviewPhase ? '自然化审校失败' : '正文生成失败')}</small>}
               </div>
             )}
           </div>
-          <div className="content-outline-list">
+          <div className={OUTLINE_LIST}>
             {renderTree(outlineData.outline)}
           </div>
         </aside>
 
-        <article className="content-reader-panel">
-          <div className="content-reader-head">
+        <article className={READER_PANEL}>
+          <div className={READER_HEAD}>
             <div>
-              <span className="section-kicker">正文内容</span>
-              <strong>{selectedItem ? `${selectedItem.id} ${selectedItem.title}` : '选择章节'}</strong>
-              <p>{selectedItem?.description || '选择左侧目录项查看生成正文。'}</p>
+              <span className={SECTION_KICKER}>正文内容</span>
+              <strong className={READER_HEAD_STRONG}>{selectedItem ? `${selectedItem.id} ${selectedItem.title}` : '选择章节'}</strong>
+              <p className={READER_HEAD_TEXT}>{selectedItem?.description || '选择左侧目录项查看生成正文。'}</p>
             </div>
-            <div className="content-reader-actions">
-              <span className={`content-status-badge is-${selectedStatus}`}>{selectedStatusText}</span>
+            <div className={READER_ACTIONS}>
+              <Badge tone={STATUS_BADGE_TONE[selectedStatus]}>{selectedStatusText}</Badge>
               {editing ? (
                 <>
-                  <button type="button" className={preview ? 'secondary-action' : 'primary-action'} onClick={() => setPreview((value) => !value)}>
+                  <Button size="lg" type="button" variant={preview ? 'secondary' : 'primary'} onClick={() => setPreview((value) => !value)}>
                     {preview ? '编辑' : '预览'}
-                  </button>
-                  <button
+                  </Button>
+                  <Button size="lg"
                     type="button"
-                    className="primary-action"
                     disabled={locked}
                     onClick={() => {
                       if (!selectedItem) return;
                       void onSave(selectedItem, draft).then(() => setEditing(false));
                     }}
-                  >保存</button>
-                  <button type="button" className="secondary-action" onClick={() => setEditing(false)}>取消</button>
+                  >保存</Button>
+                  <Button size="lg" type="button" variant="secondary" onClick={() => setEditing(false)}>取消</Button>
                 </>
               ) : (
-                <button type="button" className="secondary-action" onClick={startEditing} disabled={!selectedIsLeaf || locked}>编辑</button>
+                <Button size="lg" type="button" variant="secondary" onClick={startEditing} disabled={!selectedIsLeaf || locked}>编辑</Button>
               )}
             </div>
           </div>
@@ -372,14 +438,14 @@ function ContentPage({
             />
           ) : selectedIsLeaf && selectedContent.trim() ? (
             <MarkdownFullscreenViewer
-              className="markdown-viewer content-generation-output export-format-preview"
+              className={OUTPUT_VIEWER}
               style={exportFormatPreviewStyle}
               title={selectedItem ? `${selectedItem.id} ${selectedItem.title}全屏查看` : '正文预览全屏查看'}
             >
               <MarkdownRenderer allowRawHtml={false}>{selectedContent}</MarkdownRenderer>
             </MarkdownFullscreenViewer>
           ) : selectedIsLeaf ? (
-            <div className="markdown-empty-state content-generation-empty">
+            <div className="markdown-empty-state min-h-0">
               <strong>{selectedStatus === 'error' ? (task?.error || '正文生成失败') : selectedStatus === 'running' ? (inReviewPhase ? '正在审校此章节' : '正在生成此章节') : '正文待生成'}</strong>
               <p>{selectedStatus === 'running'
                 ? '模型返回内容后会显示在这里。'
@@ -390,7 +456,7 @@ function ContentPage({
                     : '点击右上角生成正文后，后台会按叶子章节撰写并自动审校。'}</p>
             </div>
           ) : (
-            <div className="markdown-empty-state content-generation-empty">
+            <div className="markdown-empty-state min-h-0">
               <strong>当前是目录分组</strong>
               <p>该目录下包含 {selectedItem ? (outlineMeta.get(selectedItem.id)?.leafCount || 0) : 0} 个章节，请选择叶子章节查看具体正文。</p>
             </div>

@@ -7,6 +7,8 @@ import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { http } from '../../../shared/api/http';
 import type { BidTemplateAssetImage, BidTemplateAttachment, BidTemplateEvidenceBinding } from '../../../shared/api/technical-plan';
+import { cn } from '../../../shared/lib/cn';
+import { Button, Input, Select } from '../../../shared/ui/primitives';
 
 interface BusinessTemplateAttachmentFieldProps {
   fieldId: string;
@@ -55,11 +57,24 @@ function useBlobUrl(url: string | null): string | null {
   return blobUrl;
 }
 
-function AttachmentThumb({ url, alt }: { url: string | null; alt: string }) {
+function AttachmentThumb({ url, alt, className }: { url: string | null; alt: string; className?: string }) {
   const blobUrl = useBlobUrl(url);
   if (!url) return null;
-  if (!blobUrl) return <span className="business-template-attachment-thumb is-loading" aria-label={`${alt}预览加载中`} />;
-  return <img className="business-template-attachment-thumb" src={blobUrl} alt={alt} />;
+  if (!blobUrl) {
+    return (
+      <span
+        className={cn('inline-block h-11 w-11 flex-none rounded-lg border border-brand-subtle bg-brand-subtle', className)}
+        aria-label={`${alt}预览加载中`}
+      />
+    );
+  }
+  return (
+    <img
+      className={cn('inline-block h-11 w-11 flex-none rounded-lg border border-brand-subtle bg-brand-subtle object-cover', className)}
+      src={blobUrl}
+      alt={alt}
+    />
+  );
 }
 
 function displayName(value: string): string {
@@ -220,104 +235,127 @@ export default function BusinessTemplateAttachmentField({
   };
 
   return (
-    <div className="business-template-attachment-field">
-      <div className="business-template-attachment-current">
+    <div className="grid gap-1.5">
+      <div className="flex min-w-0 items-center gap-2">
         {value ? (
           <>
             <AttachmentThumb url={workspacePreviewUrl} alt={fieldName} />
-            <code title={value}>{displayName(value)}</code>
-            <button type="button" className="business-template-attachment-clear" onClick={handleRemove} disabled={disabled || uploading || Boolean(importingId)}>
+            <code className="min-w-0 flex-1 truncate text-xs text-ink [font-family:inherit]" title={value}>{displayName(value)}</code>
+            <button
+              type="button"
+              className="flex-none rounded-lg border border-[var(--status-danger)] bg-transparent px-2 py-0.5 text-xs text-[var(--status-danger)] disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={handleRemove}
+              disabled={disabled || uploading || Boolean(importingId)}
+            >
               移除
             </button>
           </>
         ) : (
-          <span className="business-template-attachment-empty">尚未选择附件图片</span>
+          <span className="text-xs text-ink-secondary">尚未选择附件图片</span>
         )}
       </div>
       {activeBinding && (
-        <p className="business-template-attachment-binding">
+        <p className="m-0 text-xs text-[var(--status-success)]">
           已绑定资信库证据：{[activeBinding.libraryLabel, activeBinding.group, activeBinding.label].filter(Boolean).join(' · ') || activeBinding.library}
           {activeBinding.name ? `（${activeBinding.name}）` : ''}
         </p>
       )}
-      <div className="business-template-attachment-actions">
+      <div className="flex flex-wrap gap-2">
         <input
           ref={fileInputRef}
           type="file"
           accept={ATTACHMENT_ACCEPT}
           multiple
-          className="business-template-attachment-file-input"
+          className="sr-only"
           aria-label={`${fieldName}：上传本地图片（可多选）`}
           onChange={(event) => void handleUpload(event.target.files)}
           disabled={disabled || uploading}
         />
-        <button
+        <Button
+          variant="secondary"
+          size="sm"
           type="button"
-          className="secondary-action"
+          className="h-auto px-2.5 py-1 text-xs"
           onClick={() => fileInputRef.current?.click()}
           disabled={disabled || uploading || Boolean(importingId)}
         >
           {uploading ? '正在上传…' : '上传图片（可多选）'}
-        </button>
+        </Button>
         <Popover.Root open={pickerOpen} onOpenChange={setPickerOpen}>
           <Popover.Trigger asChild>
-            <button type="button" className="secondary-action" disabled={disabled || uploading || Boolean(importingId)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              type="button"
+              className="h-auto px-2.5 py-1 text-xs"
+              disabled={disabled || uploading || Boolean(importingId)}
+            >
               从资信库选图
-            </button>
+            </Button>
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Content className="business-template-asset-popover" side="bottom" align="start" sideOffset={6}>
-              <div className="business-template-asset-popover-head">
-                <strong>资信库图片</strong>
-                <input
+            <Popover.Content
+              className="z-[120] grid max-h-[420px] w-[min(560px,calc(100vw-48px))] grid-rows-[auto_minmax(0,1fr)] rounded-[10px] border border-line bg-surface p-3.5 text-ink shadow-[var(--yb-shadow-sm)]"
+              side="bottom"
+              align="start"
+              sideOffset={6}
+            >
+              <div className="grid gap-2 border-b border-brand-subtle pb-2.5">
+                <strong className="text-[13px]">资信库图片</strong>
+                <Input
                   type="search"
+                  compact
                   value={keyword}
                   onChange={(event) => setKeyword(event.target.value)}
                   placeholder="搜索资质名称、人员或文件"
                   aria-label="搜索资信库图片"
+                  className="rounded-[10px] border-brand-subtle bg-surface text-xs"
                 />
               </div>
-              <div className="business-template-asset-popover-body">
+              <div className="grid min-h-20 content-start gap-3 overflow-auto pt-2.5">
                 {assetsLoading ? (
-                  <div className="business-template-asset-state">正在读取资信库图片…</div>
+                  <div className="px-3 py-[18px] text-center text-xs leading-[1.6] text-ink-secondary">正在读取资信库图片…</div>
                 ) : assetsError ? (
-                  <div className="business-template-asset-state is-error">{assetsError}</div>
+                  <div className="px-3 py-[18px] text-center text-xs leading-[1.6] text-[var(--status-danger)]">{assetsError}</div>
                 ) : groupedImages.length ? (
                   groupedImages.map(([group, images]) => (
-                    <section key={group} className="business-template-asset-group">
-                      <h4>{group}</h4>
-                      <div className="business-template-asset-grid">
-                        {images.map((image) => (
-                          <button
-                            key={image.id}
-                            type="button"
-                            className={`business-template-asset-option${value && image.name && value.endsWith(image.name) ? ' is-selected' : ''}`}
-                            onClick={() => void handlePickAsset(image)}
-                            disabled={Boolean(importingId)}
-                            title={`${group} · ${image.name}`}
-                          >
-                            <AttachmentThumb url={image.fileUrl} alt={image.name} />
-                            <span>{importingId === image.id ? '正在导入…' : image.name}</span>
-                          </button>
-                        ))}
+                    <section key={group}>
+                      <h4 className="mb-1.5 mt-0 text-xs font-bold text-brand">{group}</h4>
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
+                        {images.map((image) => {
+                          const selected = Boolean(value && image.name && value.endsWith(image.name));
+                          return (
+                            <button
+                              key={image.id}
+                              type="button"
+                              className={`grid cursor-pointer grid-cols-[40px_minmax(0,1fr)] items-center gap-2 rounded-[10px] border bg-brand-subtle p-1.5 text-left text-xs text-ink transition-colors enabled:hover:border-brand disabled:cursor-default disabled:opacity-70 ${selected ? 'border-brand ring-2 ring-brand/10' : 'border-brand-subtle'}`}
+                              onClick={() => void handlePickAsset(image)}
+                              disabled={Boolean(importingId)}
+                              title={`${group} · ${image.name}`}
+                            >
+                              <AttachmentThumb url={image.fileUrl} alt={image.name} className="h-10 w-10" />
+                              <span className="truncate">{importingId === image.id ? '正在导入…' : image.name}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </section>
                   ))
                 ) : (
-                  <div className="business-template-asset-state">
+                  <div className="px-3 py-[18px] text-center text-xs leading-[1.6] text-ink-secondary">
                     {assetImages.length ? '没有匹配的资信库图片' : '资信库中还没有图片，可先在「知识库 → 资质库」上传公司资质或人员证书图片。'}
                   </div>
                 )}
               </div>
-              <Popover.Arrow className="business-template-asset-arrow" />
+              <Popover.Arrow className="fill-ink" />
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
       </div>
       {attachments.length > 0 && (
-        <label className="business-template-attachment-pick">
+        <label className="flex items-center gap-2 text-xs text-ink-secondary">
           <span>已上传图片</span>
-          <select
+          <Select
             value={isWorkspaceAttachment ? value : ''}
             disabled={disabled || uploading || Boolean(importingId)}
             onChange={(event) => {
@@ -326,6 +364,7 @@ export default function BusinessTemplateAttachmentField({
               if (!binding || binding.path !== next) onBindingChange?.(null);
             }}
             aria-label={`${fieldName}：从已上传图片选择`}
+            className="h-auto w-auto min-w-0 flex-1 rounded-lg border-brand-subtle px-1.5 py-[3px] text-xs"
           >
             <option value="">请选择已上传图片</option>
             {attachments.map((attachment) => (
@@ -333,14 +372,14 @@ export default function BusinessTemplateAttachmentField({
                 {attachment.name}（{formatSize(attachment.size)}）
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
-      <p className="business-template-attachment-hint">
+      <p className="m-0 text-[11px] text-ink-secondary">
         一个附件字段只放一张图片（多图材料会在字段列表中拆为多个附件字段）；单张 ≤ {MAX_ATTACHMENT_BYTES / 1024 / 1024} MB，单边 ≤ {ATTACHMENT_MAX_DIMENSION} 像素。
       </p>
-      {notice && <p className="business-template-attachment-notice">{notice}</p>}
-      {error && <p className="business-template-attachment-error" role="alert">{error}</p>}
+      {notice && <p className="m-0 text-xs text-[var(--status-success)]">{notice}</p>}
+      {error && <p className="m-0 text-xs text-[var(--status-danger)]" role="alert">{error}</p>}
     </div>
   );
 }

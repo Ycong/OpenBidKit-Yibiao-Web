@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
+import { Button, Card } from '../../../shared/ui/primitives';
 import type { OutlineData } from '../../../shared/types';
 import type { BackgroundTaskState, GlobalFactGroupState } from '../types';
 import type { SubjectReplacement } from '../../../shared/api/projects';
@@ -42,6 +43,13 @@ const statusLabels: Record<string, string> = {
   running: '生成中',
   success: '已完成',
   error: '失败',
+};
+
+const statusBadgeClass: Record<string, string> = {
+  idle: 'bg-line text-ink-muted',
+  running: 'bg-brand-subtle text-brand',
+  success: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  error: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
 };
 
 function createFactId() {
@@ -278,13 +286,13 @@ function GlobalFactsPage({
   };
 
   const renderAliasCandidates = (title: string, aliases: SubjectAliasCandidate[]) => (
-    <div className="subject-identity-alias-panel">
-      <strong>{title}</strong>
-      <div className="subject-identity-alias-list">
+    <div className="grid gap-2.5 rounded-lg border border-line bg-surface-subtle p-3.5">
+      <strong className="text-sm text-ink">{title}</strong>
+      <div className="flex flex-wrap gap-2">
         {aliases.map((item) => (
-          <span className={`subject-identity-alias-chip${item.needsReview ? ' needs-review' : ''}`} key={`${item.group}-${item.alias}`}>
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] ${item.needsReview ? 'border-[var(--status-warning)]/30 bg-[var(--status-warning-bg)] text-[var(--status-warning)]' : 'border-brand-subtle bg-brand-subtle text-brand'}`} key={`${item.group}-${item.alias}`}>
             {item.alias}
-            {item.needsReview && <em>需确认</em>}
+            {item.needsReview && <em className="text-[11px] not-italic">需确认</em>}
           </span>
         ))}
       </div>
@@ -345,95 +353,95 @@ function GlobalFactsPage({
   };
 
   return (
-    <div className="plan-step-body global-facts-page">
-      <section className="global-facts-command-bar">
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto [&>*]:shrink-0 [&>*]:grow-0 [&>*]:basis-auto">
+      <Card className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] px-6 py-[22px] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch">
         <div>
-          <span className="section-kicker">STEP 04</span>
-          <strong>全局事实设定</strong>
-          <p>基于目录提前预设正文会反复用到的事实变量，避免各小节随机生成人员、时间、型号等内容。</p>
+          <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">STEP 04</span>
+          <strong className="mb-[5px] mt-[7px] block text-2xl font-bold tracking-[-0.025em] text-ink">全局事实设定</strong>
+          <p className="m-0 text-ink-secondary">基于目录提前预设正文会反复用到的事实变量，避免各小节随机生成人员、时间、型号等内容。</p>
         </div>
-        <div className="global-facts-stats">
-          <span><strong>{globalFacts.length}</strong> 个大项</span>
-          <span><strong>{totalChars}</strong> 字</span>
+        <div className="flex flex-wrap justify-end gap-2">
+          <span className="inline-flex items-baseline gap-[5px] rounded-full border border-[var(--status-success)]/15 bg-[var(--status-success-bg)] px-[11px] py-[9px] text-xs font-extrabold text-ink-secondary"><strong className="m-0 text-base font-bold tracking-normal text-[var(--status-success)]">{globalFacts.length}</strong> 个大项</span>
+          <span className="inline-flex items-baseline gap-[5px] rounded-full border border-[var(--status-success)]/15 bg-[var(--status-success-bg)] px-[11px] py-[9px] text-xs font-extrabold text-ink-secondary"><strong className="m-0 text-base font-bold tracking-normal text-[var(--status-success)]">{totalChars}</strong> 字</span>
         </div>
-        <button type="button" className="primary-action" onClick={() => startGeneration()} disabled={running || !hasOutline}>
+        <Button size="lg" onClick={() => startGeneration()} disabled={running || !hasOutline}>
           {running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}
-        </button>
+        </Button>
         {running && (
-          <button type="button" className="secondary-action" onClick={() => void cancelGeneration()} disabled={cancelling}>
+          <Button variant="secondary" size="lg" onClick={() => void cancelGeneration()} disabled={cancelling}>
             {cancelling ? '正在取消...' : '取消生成'}
-          </button>
+          </Button>
         )}
-      </section>
+      </Card>
 
-      <section className="global-facts-workspace">
-        <aside className="global-facts-panel" aria-label="全局事实大项列表">
-          <div className="analysis-result-head global-facts-panel-head">
-            <strong>事实大项</strong>
-            <span className={`content-status-badge is-${statusKey}`}>{statusLabels[statusKey]}</span>
+      <Card className="grid h-[calc(100vh_-_248px)] min-h-[380px] flex-none grid-cols-[340px_minmax(0,1fr)] overflow-hidden max-[1100px]:grid-cols-1">
+        <aside className="grid min-h-0 min-w-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] border-r border-line bg-surface max-[1100px]:border-b max-[1100px]:border-r-0 max-[1100px]:border-line" aria-label="全局事实大项列表">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-[18px]">
+            <strong className="text-[18px] text-ink">事实大项</strong>
+            <span className={`flex-none rounded-full px-2.5 py-1.5 text-xs font-extrabold transition-colors ${statusBadgeClass[statusKey]}`}>{statusLabels[statusKey]}</span>
           </div>
-          <div className={`content-outline-stats global-facts-progress${progressCollapsed ? ' is-collapsed' : ''}`}>
-            <button type="button" onClick={() => setProgressCollapsed((prev) => !prev)} aria-expanded={!progressCollapsed}>
-              <span>设定进度</span>
-              <strong>{progress}%</strong>
-              <em>{progressCollapsed ? '展开' : '折叠'}</em>
+          <div className={`grid border-b border-line px-3.5 py-3 ${progressCollapsed ? 'gap-0' : 'gap-2.5'}`}>
+            <button type="button" className="group grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-0 bg-transparent p-0 text-left" onClick={() => setProgressCollapsed((prev) => !prev)} aria-expanded={!progressCollapsed}>
+              <span className="text-[13px] font-extrabold text-ink-secondary">设定进度</span>
+              <strong className="text-sm font-bold text-brand">{progress}%</strong>
+              <em className="rounded-full bg-line px-2 py-1 text-xs font-extrabold not-italic text-ink-muted group-hover:bg-brand-subtle group-hover:text-brand">{progressCollapsed ? '展开' : '折叠'}</em>
             </button>
             {!progressCollapsed && (
-              <div className="content-outline-stats-body">
-                <div className={`content-generation-progress-track${running ? ' is-active' : ''}`} aria-label={`全局事实设定进度 ${progress}%`}>
-                  <span style={{ width: `${progress}%` }} />
+              <div className="grid gap-2">
+                <div className={`relative h-2.5 overflow-hidden rounded-full bg-brand-subtle ${running ? "after:absolute after:inset-0 after:animate-[content-progress-sweep_1.35s_linear_infinite] after:bg-surface after:content-['']" : ''}`} aria-label={`全局事实设定进度 ${progress}%`}>
+                  <span className="block h-full rounded-[inherit] bg-surface transition-[width] duration-[180ms]" style={{ width: `${progress}%` }} />
                 </div>
-                <p>{taskFailed ? task?.error || latestLog || '全局事实设定失败，请重新解析。' : latestLog || '点击“开始解析”后，后台会生成全局事实变量。'}</p>
-                {taskFailed && <small>失败后不会自动重试，可点击“重新解析”。</small>}
-                {agentV2Text && <small>{agentV2Text}</small>}
-                {taskFailed && task?.diagnostic_trace_id && <small>诊断编号：{task.diagnostic_trace_id}</small>}
-                {task?.status === 'success' && task.degraded && <small>本次已启用安全降级：结果通过最低质量校验，建议人工复核。</small>}
+                <p className="m-0 text-xs leading-[1.55] text-ink-muted">{taskFailed ? task?.error || latestLog || '全局事实设定失败，请重新解析。' : latestLog || '点击“开始解析”后，后台会生成全局事实变量。'}</p>
+                {taskFailed && <small className="m-0 text-xs font-extrabold leading-[1.55] text-[var(--status-danger)]">失败后不会自动重试，可点击“重新解析”。</small>}
+                {agentV2Text && <small className="m-0 text-xs font-extrabold leading-[1.55] text-[var(--status-danger)]">{agentV2Text}</small>}
+                {taskFailed && task?.diagnostic_trace_id && <small className="m-0 text-xs font-extrabold leading-[1.55] text-[var(--status-danger)]">诊断编号：{task.diagnostic_trace_id}</small>}
+                {task?.status === 'success' && task.degraded && <small className="m-0 text-xs font-extrabold leading-[1.55] text-[var(--status-danger)]">本次已启用安全降级：结果通过最低质量校验，建议人工复核。</small>}
               </div>
             )}
           </div>
-          <div className="global-facts-list">
+          <div className="grid content-start gap-2 overflow-auto p-4 [scrollbar-gutter:stable] max-[1100px]:max-h-[520px]">
             {globalFacts.length ? globalFacts.map((group) => (
               <button
                 type="button"
-                className={`global-facts-item${group.id === activeGroup?.id ? ' is-active' : ''}`}
+                className={`grid gap-[5px] rounded-lg border p-3.5 text-left transition-colors ${group.id === activeGroup?.id ? 'border-[var(--status-success)]/20 bg-surface shadow-sm' : 'border-transparent bg-transparent hover:border-[var(--status-success)]/20 hover:bg-surface hover:shadow-sm'}`}
                 key={group.id}
                 onClick={() => setSelectedGroupId(group.id)}
               >
-                <strong>{group.title}</strong>
-                <small>{group.content.length} 字{group.updated_at ? ` · ${formatUpdatedAt(group.updated_at)}` : ''}</small>
+                <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-sm text-ink">{group.title}</strong>
+                <small className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-muted">{group.content.length} 字{group.updated_at ? ` · ${formatUpdatedAt(group.updated_at)}` : ''}</small>
               </button>
             )) : (
-              <div className="global-facts-empty-list">
-                <strong>{running ? '正在生成全局事实' : '暂无全局事实'}</strong>
-                <p>{hasOutline ? '点击“开始解析”后，等待后台任务返回事实大项。' : '请先完成目录生成。'}</p>
+              <div className="grid gap-2 rounded-lg border border-dashed border-line bg-surface-subtle p-[18px] text-center text-ink-secondary">
+                <strong className="text-ink">{running ? '正在生成全局事实' : '暂无全局事实'}</strong>
+                <p className="m-0 text-[13px] leading-[1.7]">{hasOutline ? '点击“开始解析”后，等待后台任务返回事实大项。' : '请先完成目录生成。'}</p>
               </div>
             )}
           </div>
-          <div className="global-facts-panel-actions">
-            <button type="button" className="secondary-action" onClick={addFactGroup} disabled={running || saving}>新增大项</button>
+          <div className="border-t border-line px-4 py-3.5">
+            <Button variant="secondary" size="lg" className="w-full" onClick={addFactGroup} disabled={running || saving}>新增大项</Button>
           </div>
         </aside>
 
-        <article className="global-facts-reader">
-          <div className="global-facts-reader-head">
+        <article className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+          <div className="flex items-start justify-between gap-[18px] border-b border-line px-6 py-5">
             <div>
-              <span className="section-kicker">事实内容</span>
-              <strong>{activeGroup?.title || '等待全局事实'}</strong>
-              <p>{activeGroup ? '可直接编辑事实变量；保存后会清空旧正文生成缓存，避免继续使用旧内容。' : '全局事实生成完成后，可在这里查看和编辑。'}</p>
+              <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">事实内容</span>
+              <strong className="my-[7px] block text-[22px] font-bold tracking-[-0.02em] text-ink">{activeGroup?.title || '等待全局事实'}</strong>
+              <p className="m-0 leading-[1.65] text-ink-secondary">{activeGroup ? '可直接编辑事实变量；保存后会清空旧正文生成缓存，避免继续使用旧内容。' : '全局事实生成完成后，可在这里查看和编辑。'}</p>
             </div>
-            <div className="global-facts-reader-actions">
-              <button type="button" className="secondary-action" onClick={copyActiveGroup} disabled={!activeGroup || !draftContent}>复制</button>
-              <button type="button" className="danger-action" onClick={deleteActiveGroup} disabled={!activeGroup || running || saving}>删除</button>
-              <button type="button" className="primary-action" onClick={saveActiveGroup} disabled={!activeGroup || !dirty || running || saving}>保存</button>
+            <div className="flex flex-none items-center gap-2.5">
+              <Button variant="secondary" size="lg" onClick={copyActiveGroup} disabled={!activeGroup || !draftContent}>复制</Button>
+              <Button variant="danger" size="lg" onClick={deleteActiveGroup} disabled={!activeGroup || running || saving}>删除</Button>
+              <Button size="lg" onClick={saveActiveGroup} disabled={!activeGroup || !dirty || running || saving}>保存</Button>
             </div>
           </div>
 
           {activeGroup ? (
-            <div className="global-facts-editor-grid">
-              <div className="global-facts-edit-pane">
-                <label>
-                  <span>大项标题</span>
-                  <input value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} disabled={running || saving} />
+            <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)] overflow-hidden max-[1100px]:grid-cols-1">
+              <div className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden border-r border-line max-[1100px]:border-b max-[1100px]:border-r-0 max-[1100px]:border-line">
+                <label className="grid gap-2 border-b border-line bg-surface px-[18px] py-3.5">
+                  <span className="text-xs font-extrabold text-ink-secondary">大项标题</span>
+                  <input className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-[11px] text-[15px] font-extrabold text-ink outline-none focus:border-[var(--status-success)]/45 focus:ring-[3px] focus:ring-[var(--status-success)]/15" value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} disabled={running || saving} />
                 </label>
                 <MarkdownEditor
                   value={draftContent}
@@ -442,7 +450,7 @@ function GlobalFactsPage({
                   placeholder="填写后续正文需要统一使用的事实变量，例如人员、时间、型号、服务承诺等..."
                 />
               </div>
-              <MarkdownFullscreenViewer className="global-facts-preview-pane markdown-viewer" title={`${activeGroup.title}全屏预览`}>
+              <MarkdownFullscreenViewer className="markdown-viewer min-h-0 max-h-none overflow-auto px-6 pb-7 pt-[22px] max-[1100px]:max-h-[520px]" title={`${activeGroup.title}全屏预览`}>
                 {draftContent.trim() ? (
                   <MarkdownRenderer allowRawHtml={false}>{draftContent}</MarkdownRenderer>
                 ) : (
@@ -451,31 +459,31 @@ function GlobalFactsPage({
               </MarkdownFullscreenViewer>
             </div>
           ) : (
-            <div className="markdown-empty-state global-facts-empty">
+            <div className="markdown-empty-state min-h-0 overflow-auto">
               <strong>{hasOutline ? '等待全局事实生成' : '请先生成目录'}</strong>
               <p>{hasOutline ? '点击“开始解析”后，AI 会基于目录提前生成正文可能反复用到的短小事实变量。' : '目录生成完成后，点击“开始解析”生成全局事实。'}</p>
             </div>
           )}
         </article>
-      </section>
+      </Card>
 
       <section className="global-facts-credential-card" aria-label="资信库引用">
         <div className="global-facts-credential-head">
           <div>
-            <span className="section-kicker">资信库引用</span>
+            <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">资信库引用</span>
             <strong>投标人资信资料</strong>
             <p>
               生成全局事实时，勾选的资信库内容会作为投标人自身事实自动带入提示词（默认带入企业基本信息、资质、员工、业绩）；也可把所选事实插入当前正在编辑的大项。
             </p>
           </div>
-          <button
-            type="button"
-            className="secondary-action"
+          <Button
+            variant="secondary"
+            size="lg"
             onClick={() => void insertCredentialFacts()}
             disabled={running || saving || insertingCredentials || !activeGroup || !effectiveCredentialSections.length}
           >
             {insertingCredentials ? '插入中…' : '插入所选到当前大项'}
-          </button>
+          </Button>
         </div>
         {credentialAvailableSections.length ? (
           <div className="global-facts-credential-options">
@@ -511,30 +519,32 @@ function GlobalFactsPage({
       <Dialog.Root open={identityDialogOpen} onOpenChange={(open) => !identitySaving && setIdentityDialogOpen(open)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="subject-identity-dialog" aria-describedby={undefined}>
-            <div className="content-regenerate-card-head">
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] grid max-h-[min(780px,calc(100vh_-_40px))] w-[min(860px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] gap-4 overflow-hidden rounded-[10px] border border-line bg-surface p-6 shadow-lg" aria-describedby={undefined}>
+            <div className="content-regenerate-card-head grid grid-cols-[minmax(0,1fr)_auto] items-start">
               <div>
                 <Dialog.Title>确认投标主体与代称替换</Dialog.Title>
-                <Dialog.Description>
+                <Dialog.Description className="mt-1.5">
                   系统会基于招标文件自动建议代称，确认后用于正文落库前的确定性替换。
                 </Dialog.Description>
               </div>
               <Dialog.Close className="detail-help-close" type="button" aria-label="关闭主体确认弹窗" disabled={identitySaving}>×</Dialog.Close>
             </div>
 
-            <div className="subject-identity-form-grid">
-              <label>
-                <span>我方公司全称</span>
+            <div className="grid grid-cols-2 gap-3.5 max-[900px]:grid-cols-1">
+              <label className="grid gap-1.5">
+                <span className="text-xs text-ink-secondary">我方公司全称</span>
                 <input
+                  className="h-[42px] rounded-lg border border-brand-subtle bg-brand-subtle px-3 text-sm text-ink outline-none focus:border-brand/40 focus:bg-surface focus:ring-4 focus:ring-brand-subtle"
                   value={bidderNameDraft}
                   onChange={(event) => setBidderNameDraft(event.target.value)}
                   placeholder="如：内蒙古思沃科技有限公司"
                   autoComplete="off"
                 />
               </label>
-              <label>
-                <span>采购人/招标人全称</span>
+              <label className="grid gap-1.5">
+                <span className="text-xs text-ink-secondary">采购人/招标人全称</span>
                 <input
+                  className="h-[42px] rounded-lg border border-brand-subtle bg-brand-subtle px-3 text-sm text-ink outline-none focus:border-brand/40 focus:bg-surface focus:ring-4 focus:ring-brand-subtle"
                   value={buyerNameDraft}
                   onChange={(event) => setBuyerNameDraft(event.target.value)}
                   placeholder="系统会优先从 STEP 02 甲方信息带出"
@@ -543,42 +553,44 @@ function GlobalFactsPage({
               </label>
             </div>
 
-            <div className="subject-identity-preview">
+            <div className="grid grid-cols-2 gap-3.5 max-[900px]:grid-cols-1">
               {renderAliasCandidates('我方代称', subjectIdentity.bidder.aliases)}
               {renderAliasCandidates('采购人代称', subjectIdentity.buyer.aliases)}
             </div>
 
             {detectedAliases.length > 0 && (
-              <div className="subject-identity-evidence-card">
-                <span className="section-kicker">自动识别证据</span>
-                <div className="subject-identity-evidence-list">
+              <div className="grid min-h-0 gap-2.5 overflow-hidden rounded-lg border border-line bg-surface p-3.5">
+                <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">自动识别证据</span>
+                <div className="grid min-h-0 gap-2.5 overflow-auto pr-1">
                   {detectedAliases.map((item) => (
-                    <div className={`subject-identity-evidence-item${item.needsReview ? ' needs-review' : ''}`} key={`evidence-${item.group}-${item.alias}`}>
-                      <div>
-                        <strong>{item.alias}</strong>
-                        <span>{item.group === 'bidder' ? '我方组' : '采购人组'} · {item.reason}</span>
+                    <div className={`grid gap-2 rounded-lg border p-3 ${item.needsReview ? 'border-[var(--status-warning)]/25 bg-[var(--status-warning-bg)]' : 'border-line bg-surface-subtle'}`} key={`evidence-${item.group}-${item.alias}`}>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <strong className="flex-none text-sm text-ink">{item.alias}</strong>
+                        <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-secondary">{item.group === 'bidder' ? '我方组' : '采购人组'} · {item.reason}</span>
                       </div>
-                      {item.evidence && <p>{item.evidence}</p>}
+                      {item.evidence && <p className="m-0 text-[13px] leading-[1.7] text-ink">{item.evidence}</p>}
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            <div className="subject-identity-dialog-actions">
-              <Dialog.Close
-                className="secondary-action"
-                type="button"
-                disabled={identitySaving}
-                onClick={() => {
-                  if (subjectIdentityPromptKey) window.localStorage.setItem(subjectIdentityPromptKey, 'dismissed');
-                }}
-              >
-                稍后处理
+            <div className="flex justify-end gap-3">
+              <Dialog.Close asChild>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  disabled={identitySaving}
+                  onClick={() => {
+                    if (subjectIdentityPromptKey) window.localStorage.setItem(subjectIdentityPromptKey, 'dismissed');
+                  }}
+                >
+                  稍后处理
+                </Button>
               </Dialog.Close>
-              <button type="button" className="primary-action" onClick={() => void confirmSubjectIdentity()} disabled={identitySaving}>
+              <Button size="lg" onClick={() => void confirmSubjectIdentity()} disabled={identitySaving}>
                 {identitySaving ? '保存中...' : '确认使用'}
-              </button>
+              </Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>

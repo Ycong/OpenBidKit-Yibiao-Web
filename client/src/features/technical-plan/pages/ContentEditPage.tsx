@@ -4,6 +4,8 @@ import * as Popover from '@radix-ui/react-popover';
 import * as Switch from '@radix-ui/react-switch';
 import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ImageAttachmentPicker, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
+import { Button, Card } from '../../../shared/ui/primitives';
+import { cn } from '../../../shared/lib/cn';
 import {
   releaseImageAttachments,
   uploadImageAttachmentDrafts,
@@ -106,7 +108,7 @@ const imageGenerationExamples: Record<ContentIllustrationKind, { src: string; al
 // 渲染生图示例入口使用的帮助图标。
 function ImageExampleIcon() {
   return (
-    <CircleHelpIcon aria-hidden="true" />
+    <CircleHelpIcon aria-hidden="true" className="h-[18px] w-[18px]" />
   );
 }
 
@@ -282,6 +284,68 @@ const MarkdownContent = memo(function MarkdownContent({ content, onPreviewImage 
     </MarkdownRenderer>
   );
 });
+
+const SECTION_KICKER_CLASS = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
+const PAGE_BODY_CLASS = 'relative grid h-full min-h-0 flex-1 gap-4 overflow-hidden';
+const COMMAND_BAR_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] p-[22px_24px] max-[1100px]:grid-cols-1 max-[860px]:items-stretch';
+const COMMAND_STATS_CLASS = 'flex flex-wrap justify-end gap-2 max-[860px]:justify-start [&_span]:inline-flex [&_span]:items-baseline [&_span]:gap-[5px] [&_span]:rounded-full [&_span]:border [&_span]:border-brand-subtle [&_span]:bg-brand-subtle [&_span]:px-[11px] [&_span]:py-[9px] [&_span]:text-xs [&_span]:font-extrabold [&_span]:text-ink-secondary [&_strong]:m-0 [&_strong]:block [&_strong]:text-base [&_strong]:font-bold [&_strong]:tracking-normal [&_strong]:text-brand';
+const COMMAND_ACTIONS_CLASS = 'flex items-center gap-2.5';
+const CONFIG_ACTION_CLASS = 'grid h-[42px] w-[42px] place-items-center rounded-lg border border-brand-subtle bg-brand-subtle text-brand hover:border-brand/30 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:h-5 [&_svg]:w-5 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.8] [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]';
+const WORKSPACE_CLASS = 'grid min-h-0 grid-cols-[360px_minmax(0,1fr)] overflow-hidden max-[1100px]:grid-cols-1';
+const OUTLINE_PANEL_CLASS = 'grid min-h-0 min-w-0 grid-rows-[auto_auto_minmax(0,1fr)] border-r border-line bg-surface max-[1100px]:border-b max-[1100px]:border-r-0';
+const OUTLINE_RESULT_HEAD_CLASS = 'flex items-center justify-between gap-3 border-b border-line px-5 py-[18px] [&_strong]:text-lg [&_strong]:text-ink [&_span]:text-[13px] [&_span]:text-ink-muted';
+const OUTLINE_STATS_BUTTON_CLASS = 'group grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-0 bg-transparent p-0 text-left';
+const OUTLINE_STATS_BODY_CLASS = 'grid gap-2';
+const OUTLINE_LIST_CLASS = 'overflow-auto p-4 max-[1100px]:max-h-[520px]';
+const READER_PANEL_CLASS = 'grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)]';
+const READER_HEAD_CLASS = 'flex items-start justify-between gap-[18px] border-b border-line px-6 py-5 max-[860px]:flex-col';
+const READER_HEAD_TITLE_CLASS = 'my-[7px] block text-[22px] font-bold tracking-[-0.02em] text-ink';
+const READER_HEAD_DESC_CLASS = 'm-0 leading-[1.65] text-ink-secondary';
+const READER_ACTIONS_CLASS = 'flex flex-none items-center gap-2.5';
+const OUTLINE_ITEM_CLASS = 'relative mb-2 grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg border border-transparent bg-transparent px-3 py-3 text-left transition hover:border-brand-subtle hover:bg-surface hover:shadow-sm';
+const OUTLINE_DOT_CLASS = 'h-2.5 w-2.5 rounded-full bg-control shadow-[0_0_0_5px_var(--bg-surface-subtle)]';
+const OUTLINE_TEXT_CLASS = 'grid min-w-0 gap-1';
+const OUTLINE_TEXT_STRONG_CLASS = 'overflow-hidden text-ellipsis whitespace-nowrap text-sm text-ink';
+const OUTLINE_TEXT_SMALL_CLASS = 'overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-muted';
+const OUTLINE_EM_CLASS = 'rounded-full bg-line px-2 py-[5px] text-xs font-extrabold not-italic text-ink-muted';
+const STATUS_BADGE_CLASS = 'flex-none rounded-full bg-line px-2.5 py-1.5 text-xs font-extrabold text-ink-muted transition-colors';
+const STATUS_TONE_CLASS: Record<string, string> = {
+  running: 'bg-brand-subtle text-brand',
+  planning: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  success: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  error: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+  partial: 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+};
+const OUTLINE_DOT_TONE_CLASS: Record<string, string> = {
+  running: 'animate-[ai-pulse_1.2s_ease-in-out_infinite] bg-brand shadow-[0_0_0_5px_var(--brand-subtle)]',
+  planning: 'animate-[ai-pulse_1.2s_ease-in-out_infinite] bg-[var(--status-success)] shadow-[0_0_0_5px_var(--status-success-bg)]',
+  success: 'bg-[var(--status-success)] shadow-[0_0_0_5px_var(--status-success-bg)]',
+  error: 'bg-[var(--status-danger)] shadow-[0_0_0_5px_var(--status-danger-bg)]',
+  partial: 'bg-[var(--status-warning)] shadow-[0_0_0_5px_var(--status-warning-bg)]',
+};
+const IMAGE_STATUS_BASE_CLASS = 'rounded-full px-2.5 py-[5px] text-xs font-extrabold not-italic';
+const IMAGE_STATUS_TONE_CLASS: Record<string, string> = {
+  available: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  untested: 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+  unavailable: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+};
+const ADJUSTMENT_STATE_BASE_CLASS = 'rounded-full bg-brand-subtle px-2 py-0.5 text-xs text-brand';
+const ADJUSTMENT_STATE_TONE_CLASS: Record<string, string> = {
+  success: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  error: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+  paused: 'bg-[var(--status-warning-bg)] text-[var(--status-danger)]',
+};
+const CONFIG_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] rounded-lg border border-line bg-surface-subtle p-4 [&_span]:grid [&_span]:gap-1.5 [&_strong]:text-[15px] [&_strong]:text-ink';
+const CONFIG_NOTE_CLASS = 'col-span-full m-0 min-h-0 overflow-auto rounded-lg border border-[var(--status-warning)]/20 bg-[var(--status-warning-bg)] px-3.5 py-3 text-[13px] leading-[1.65] text-ink-secondary';
+const CONFIG_CONTROL_CLASS = 'w-[110px] rounded-lg border border-line bg-surface px-3 py-2.5 text-ink';
+const CONFIG_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[min(760px,calc(100vh-40px))] w-[min(920px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg has-[.image-attachment-field]:grid-rows-[auto_minmax(0,1fr)_auto_auto]';
+const CONFIG_LIST_CLASS = 'grid min-h-0 grid-cols-2 gap-3 overflow-auto pr-1 [scrollbar-gutter:stable] max-[860px]:grid-cols-1';
+const CONFIG_CONTROL_ROW_CLASS = 'flex items-center gap-3';
+const CONFIG_IMAGE_TITLE_CLASS = 'flex min-w-0 items-center gap-2';
+const CONFIG_EXAMPLE_BUTTON_CLASS = 'grid h-6 w-6 flex-none place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted transition duration-150 hover:scale-[1.06] hover:bg-brand-subtle hover:text-brand focus-visible:scale-[1.06] focus-visible:bg-brand-subtle focus-visible:text-brand focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-brand-subtle';
+const CONFIG_SWITCH_CLASS = 'relative h-7 w-12 rounded-full border border-line-strong bg-line p-0 shadow-xs transition-[background,border-color,opacity] duration-[160ms] data-[state=checked]:border-brand/30 data-[state=checked]:bg-surface data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.48]';
+const CONFIG_SWITCH_THUMB_CLASS = 'block h-[22px] w-[22px] translate-x-[3px] rounded-full bg-surface shadow-xs transition-transform duration-[160ms] data-[state=checked]:translate-x-[21px]';
+const OUTPUT_CLASS = 'max-h-none min-h-0 max-[1100px]:max-h-[520px]';
 
 function ContentEditPage({
   workflowKind,
@@ -565,7 +629,15 @@ function ContentEditPage({
               ? `${illustrationGenerationCompleted}/${illustrationGenerationTotal}`
             : `${completedCount}/${leaves.length}`;
   const progressPhaseLabel = planning ? '正文编排' : restoring ? '原方案还原' : outlineExpanding ? '正文补目录' : expanding ? '正文扩写' : contentCorrecting ? '内容矫正' : illustrationPlanning ? '全文图片编排' : illustrationGenerating ? '全文图片生成' : '正文生成';
-  const progressTrackClass = `content-generation-progress-track${planning ? ' is-planning' : ''}${outlineExpanding ? ' is-outline-expanding' : ''}${contentCorrecting ? ' is-auditing' : ''}${illustrationPlanning || illustrationGenerating ? ' is-illustration-planning' : ''}${taskInFlight && (planning || outlineExpanding || expanding || contentCorrecting || illustrationPlanning || illustrationGenerating) ? ' is-active' : ''}`;
+  const progressTrackClass = cn(
+    'relative h-2.5 overflow-hidden rounded-full bg-brand-subtle',
+    planning && 'bg-[var(--status-success-bg)]',
+    outlineExpanding && 'bg-[var(--status-warning-bg)]',
+    contentCorrecting && 'bg-[var(--status-info-bg)]',
+    (illustrationPlanning || illustrationGenerating) && 'bg-[var(--yb-violet)]/10',
+    taskInFlight && (planning || outlineExpanding || expanding || contentCorrecting || illustrationPlanning || illustrationGenerating)
+      && "after:absolute after:inset-0 after:animate-[content-progress-sweep_1.35s_linear_infinite] after:bg-surface after:content-['']",
+  );
   const progressDescription = taskFailed
     ? minimumWordsUnmet
       ? `正文扩写失败：当前 ${currentWords}/${minimumWords} 字。${taskErrorMessage}`
@@ -1122,19 +1194,22 @@ function ContentEditPage({
 
     return (
       <div
-        className="content-outline-node"
+        className="ml-[calc(var(--content-level)*4px)]"
         key={item.id}
         style={{ '--content-level': Math.min(level, 4) } as CSSProperties}
       >
         <button
           type="button"
-          className={`content-outline-item is-${status}${selectedItemId === item.id ? ' is-active' : ''}`}
+          className={cn(
+            OUTLINE_ITEM_CLASS,
+            selectedItemId === item.id && 'border-brand-subtle bg-surface shadow-sm',
+          )}
           onClick={() => setSelectedItemId(item.id)}
         >
-          <span className="content-outline-dot" aria-hidden="true" />
-          <span className="content-outline-text">
-            <strong>{formatOutlineTitle(item.id, item.title, exportFormat.headings[Math.min(item.id.split('.').length - 1, 5)])}</strong>
-            <small>{isLeaf ? `${statusLabels[status]} · ${words} 字` : `${statusLabels[status]} · ${leafCount} 个小节 · ${words} 字`}</small>
+          <span className={cn(OUTLINE_DOT_CLASS, OUTLINE_DOT_TONE_CLASS[status])} aria-hidden="true" />
+          <span className={OUTLINE_TEXT_CLASS}>
+            <strong className={OUTLINE_TEXT_STRONG_CLASS}>{formatOutlineTitle(item.id, item.title, exportFormat.headings[Math.min(item.id.split('.').length - 1, 5)])}</strong>
+            <small className={OUTLINE_TEXT_SMALL_CLASS}>{isLeaf ? `${statusLabels[status]} · ${words} 字` : `${statusLabels[status]} · ${leafCount} 个小节 · ${words} 字`}</small>
           </span>
           {isLeaf && (status === 'success' || status === 'error') ? (
             <Popover.Root
@@ -1143,35 +1218,36 @@ function ContentEditPage({
             >
               <Popover.Trigger asChild>
                 <em
-                  className="is-clickable"
+                  className={cn(OUTLINE_EM_CLASS, STATUS_TONE_CLASS[status], 'cursor-pointer hover:bg-surface hover:text-ink')}
                   onClick={(event) => {
                     event.stopPropagation();
                   }}
                 >{statusLabels[status]}</em>
               </Popover.Trigger>
               <Popover.Portal>
-                <Popover.Content className="content-regenerate-popover" side="top" align="end" sideOffset={8}>
-                  <strong>重新生成此小节？</strong>
-                  <span>{status === 'error' ? '将重新尝试生成失败的小节。' : '将覆盖当前正文内容。'}</span>
-                  <div>
-                    <button
-                      type="button"
-                      className="primary-action"
+                <Popover.Content className="z-[100] grid w-max max-w-[240px] gap-2 rounded-[10px] border border-brand-subtle bg-surface p-3 shadow-sm" side="top" align="end" sideOffset={8}>
+                  <strong className="text-[13px] text-ink">重新生成此小节？</strong>
+                  <span className="text-xs text-ink-secondary">{status === 'error' ? '将重新尝试生成失败的小节。' : '将覆盖当前正文内容。'}</span>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      size="sm"
                       disabled={taskBlocksGeneration}
                       onClick={() => {
                         setRequirementItem(item);
                         setRegenerateRequirement('');
                         setConfirmRegenerateItem(null);
                       }}
-                    >是</button>
-                    <Popover.Close className="secondary-action" type="button">否</Popover.Close>
+                    >是</Button>
+                    <Popover.Close asChild>
+                      <Button variant="secondary" size="sm">否</Button>
+                    </Popover.Close>
                   </div>
-                  <Popover.Arrow className="content-regenerate-popover-arrow" />
+                  <Popover.Arrow className="fill-ink stroke-brand-subtle stroke-[1px]" />
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
           ) : (
-            <em>{statusLabels[status]}</em>
+            <em className={cn(OUTLINE_EM_CLASS, STATUS_TONE_CLASS[status])}>{statusLabels[status]}</em>
           )}
         </button>
         {item.children?.length ? renderTree(item.children, level + 1) : null}
@@ -1181,8 +1257,8 @@ function ContentEditPage({
 
   if (!outlineData?.outline?.length) {
     return (
-      <div className="plan-step-body content-generation-page">
-        <section className="markdown-empty-state content-generation-empty">
+      <div className={cn(PAGE_BODY_CLASS, 'grid-rows-[auto_minmax(0,1fr)]')}>
+        <section className="markdown-empty-state min-h-0">
           <strong>暂无目录</strong>
           <p>请先在目录生成步骤完成技术方案目录，再进入正文生成。</p>
         </section>
@@ -1191,14 +1267,14 @@ function ContentEditPage({
   }
 
   return (
-    <div className={`plan-step-body content-generation-page${showIllustrationStats ? ' has-dev-stats' : ''}`}>
-      <section className="content-generation-command-bar">
+    <div className={cn(PAGE_BODY_CLASS, showIllustrationStats ? 'grid-rows-[auto_auto_minmax(0,1fr)]' : 'grid-rows-[auto_minmax(0,1fr)]')}>
+      <Card className={COMMAND_BAR_CLASS}>
         <div>
-          <span className="section-kicker">STEP 05</span>
-          <strong>正文生成</strong>
-          <p>按目录叶子小节并发生成技术方案正文，页面切换不会中断后台任务。</p>
+          <span className={SECTION_KICKER_CLASS}>STEP 05</span>
+          <strong className="mb-[5px] mt-[7px] block text-2xl font-bold tracking-[-0.025em] text-ink">正文生成</strong>
+          <p className="m-0 text-ink-secondary">按目录叶子小节并发生成技术方案正文，页面切换不会中断后台任务。</p>
         </div>
-        <div className="content-generation-stats" aria-label="正文生成统计">
+        <div className={COMMAND_STATS_CLASS} aria-label="正文生成统计">
           <span><strong>{leaves.length}</strong> 个小节</span>
           <span><strong>{completedCount}</strong> 已生成</span>
           <span><strong>{totalWords}</strong> 字</span>
@@ -1209,10 +1285,10 @@ function ContentEditPage({
             </span>
           )}
         </div>
-        <div className="content-generation-actions">
+        <div className={COMMAND_ACTIONS_CLASS}>
           <button
             type="button"
-            className="outline-config-action"
+            className={CONFIG_ACTION_CLASS}
             onClick={openGenerationDialog}
             disabled={taskInFlight || !leaves.length}
             aria-label="打开正文生成配置"
@@ -1221,85 +1297,85 @@ function ContentEditPage({
             <SettingsIcon aria-hidden="true" />
           </button>
           {!documentAdjustmentEnabled && (
-            <button
-              type="button"
-              className="secondary-action"
+            <Button
+              variant="secondary"
+              size="lg"
               onClick={() => setEnableAdjustmentDialogOpen(true)}
               disabled={taskBlocksGeneration || adjustmentInFlight}
               title="启用后目录与正文通过 AI 调整修改；手动修改需先重置正文阶段"
-            >启用 AI 调整</button>
+            >启用 AI 调整</Button>
           )}
-          <button type="button" className="primary-action" onClick={handleGenerationButtonClick} disabled={pausing || !leaves.length}>
+          <Button size="lg" onClick={handleGenerationButtonClick} disabled={pausing || !leaves.length}>
             {generationButtonLabel}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Card>
 
       {documentAdjustmentEnabled && (
-        <section className="content-adjustment-panel" aria-label="正文 AI 调整">
-          <div className="content-adjustment-head">
-            <div>
-              <strong>AI 调整</strong>
-              <span className={`content-adjustment-state is-${adjustmentTask?.status || 'idle'}`}>
+        <section className="mx-6 mb-4 flex flex-col gap-2.5 rounded-lg border border-line bg-surface-subtle px-4 py-3.5" aria-label="正文 AI 调整">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <strong className="text-sm font-bold">AI 调整</strong>
+              <span className={cn(ADJUSTMENT_STATE_BASE_CLASS, ADJUSTMENT_STATE_TONE_CLASS[adjustmentTask?.status || 'idle'])}>
                 {adjustmentInFlight ? adjustmentPhaseLabel || '调整中' : adjustmentPaused ? '已暂停' : adjustmentTask?.status === 'error' ? '调整失败' : adjustmentTask?.status === 'success' ? '上次调整完成' : '待输入要求'}
               </span>
             </div>
-            <button
-              type="button"
-              className="secondary-action"
+            <Button
+              variant="secondary"
+              size="lg"
               onClick={() => setResetDialogOpen(true)}
               disabled={resetSubmitting || adjustmentInFlight}
               title="重置正文阶段并恢复手动修改模式"
-            >{resetSubmitting ? '正在重置...' : '重置正文阶段'}</button>
+            >{resetSubmitting ? '正在重置...' : '重置正文阶段'}</Button>
           </div>
-          <p className="content-adjustment-hint">
+          <p className="m-0 text-xs text-ink-secondary">
             已启用 AI 调整：输入要求后由 Agent 修改目录与正文并同步状态；手动编辑已关闭，如需手动修改请重置正文阶段（会清空已生成正文）。启用状态与新目录/正文状态会持久化。
           </p>
-          <div className="content-adjustment-input">
+          <div>
             <textarea
+              className="min-h-[72px] w-full resize-y rounded-lg border border-brand bg-surface px-2.5 py-2 text-ink"
               value={adjustRequirement}
               onChange={(event) => setAdjustRequirement(event.target.value)}
               placeholder="输入调整要求，例如：第 2 章补充实施组织与进度保证措施；删除重复的概况段落；新增小节 3.4 质量保证体系。"
               disabled={adjustmentInFlight}
               rows={3}
             />
-            <div className="content-adjustment-actions">
-              <button
-                type="button"
-                className="primary-action"
+            <div className="mt-2 flex gap-2">
+              <Button
+                size="lg"
                 onClick={() => void startAdjustment()}
                 disabled={adjustSubmitting || adjustmentInFlight || adjustmentPaused || !adjustRequirement.trim() || taskInFlight || paused}
-              >{adjustSubmitting ? '正在提交...' : '提交 AI 调整'}</button>
+              >{adjustSubmitting ? '正在提交...' : '提交 AI 调整'}</Button>
               {adjustmentPaused && (
-                <button
-                  type="button"
-                  className="secondary-action"
+                <Button
+                  variant="secondary"
+                  size="lg"
                   onClick={() => void startAdjustment({ resume: true })}
                   disabled={adjustSubmitting || taskInFlight || paused}
-                >继续上次调整</button>
+                >继续上次调整</Button>
               )}
             </div>
           </div>
           {latestExportFailure && !adjustmentInFlight && (
-            <div className="content-adjustment-export">
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--status-warning-bg)] px-2.5 py-2 text-xs text-[var(--status-danger)]">
               <span>最近一次导出失败（{new Date(latestExportFailure.at).toLocaleString()}）：{latestExportFailure.errors?.[0]?.message || '未知错误'}</span>
-              <button
-                type="button"
-                className="secondary-action"
+              <Button
+                variant="secondary"
+                size="lg"
                 onClick={() => void startAdjustment({ origin: 'export', failureId: latestExportFailure.id })}
                 disabled={adjustSubmitting || taskBlocksGeneration || taskInFlight || paused}
-              >AI 修复导出失败</button>
+              >AI 修复导出失败</Button>
             </div>
           )}
           {adjustmentTask && (
-            <div className="content-adjustment-status">
-              {adjustmentStats?.summary && <p><strong>调整说明：</strong>{adjustmentStats.summary}</p>}
-              {adjustmentStats?.export_verified && <p>已按原导出配置完成整本导出验收。</p>}
-              {adjustmentStats?.changed_node_ids?.length ? <p>本次涉及 {adjustmentStats.changed_node_ids.length} 个小节。</p> : null}
-              {adjustmentTask.status === 'error' && <p role="alert" className="content-adjustment-error">{adjustmentTask.error}</p>}
+            <div className="flex flex-col gap-1.5 text-xs text-brand">
+              {adjustmentStats?.summary && <p className="m-0"><strong>调整说明：</strong>{adjustmentStats.summary}</p>}
+              {adjustmentStats?.export_verified && <p className="m-0">已按原导出配置完成整本导出验收。</p>}
+              {adjustmentStats?.changed_node_ids?.length ? <p className="m-0">本次涉及 {adjustmentStats.changed_node_ids.length} 个小节。</p> : null}
+              {adjustmentTask.status === 'error' && <p role="alert" className="m-0 text-[var(--status-danger)]">{adjustmentTask.error}</p>}
               <details>
                 <summary>查看任务日志（{adjustmentTask.logs?.length || 0}）</summary>
-                <pre>{[...(adjustmentTask.logs || [])].slice(-12).join('\n')}</pre>
+                <pre className="mb-0 mt-1.5 max-h-[180px] overflow-auto whitespace-pre-wrap rounded-lg bg-brand px-2.5 py-2 text-[11px] text-brand-subtle">{[...(adjustmentTask.logs || [])].slice(-12).join('\n')}</pre>
               </details>
             </div>
           )}
@@ -1307,74 +1383,75 @@ function ContentEditPage({
       )}
 
       {showIllustrationStats && (
-        <aside className="content-dev-stats-panel" aria-label="开发者配图统计">
-          <div className="content-dev-stats-summary">
-            <strong>配图统计</strong>
-            <span>共编排 <b>{illustrationPlannedTotal}</b>，成功 <b>{illustrationSuccessTotal}</b></span>
+        <aside className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-xs font-extrabold text-ink-secondary shadow-sm" aria-label="开发者配图统计">
+          <div className="mr-0.5 flex items-baseline gap-2">
+            <strong className="text-ink">配图统计</strong>
+            <span className="text-ink-muted">共编排 <b className="text-[13px] text-[var(--status-success)]">{illustrationPlannedTotal}</b>，成功 <b className="text-[13px] text-[var(--status-success)]">{illustrationSuccessTotal}</b></span>
           </div>
           {illustrationKinds.map((kind) => (
-            <span className="content-dev-image-stat" key={kind}>
-              <strong>{illustrationKindLabels[kind]}</strong>
-              编排 <b>{illustrationStats[kind].planned}</b>
-              成功 <b>{illustrationStats[kind].success}</b>
+            <span className="inline-flex items-baseline gap-[5px] rounded-full border border-brand-subtle bg-brand-subtle px-[9px] py-1.5" key={kind}>
+              <strong className="text-ink">{illustrationKindLabels[kind]}</strong>
+              编排 <b className="text-[13px] text-[var(--status-success)]">{illustrationStats[kind].planned}</b>
+              成功 <b className="text-[13px] text-[var(--status-success)]">{illustrationStats[kind].success}</b>
             </span>
           ))}
-          <button
-            type="button"
-            className="secondary-action content-dev-stats-action"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="ml-auto"
             disabled={taskBlocksGeneration}
             onClick={() => void rerunIllustrations()}
-          >仅重新配图</button>
+          >仅重新配图</Button>
         </aside>
       )}
 
-      <section className="content-generation-workspace">
-        <aside className="content-outline-panel">
-          <div className="analysis-result-head">
+      <Card className={WORKSPACE_CLASS}>
+        <aside className={OUTLINE_PANEL_CLASS}>
+          <div className={OUTLINE_RESULT_HEAD_CLASS}>
             <strong>标书目录</strong>
             <span>{leaves.length} 个小节</span>
           </div>
-          <div className={`content-outline-stats${statsCollapsed ? ' is-collapsed' : ''}`}>
-            <button type="button" onClick={() => setStatsCollapsed((prev) => !prev)} aria-expanded={!statsCollapsed}>
-              <span>{displayProgressLabel}</span>
-              <strong>{displayProgressCount}</strong>
-              <em>{statsCollapsed ? '展开' : '折叠'}</em>
+          <div className={cn('grid border-b border-line px-3.5 py-3', statsCollapsed ? 'gap-0' : 'gap-2.5')}>
+            <button type="button" className={OUTLINE_STATS_BUTTON_CLASS} onClick={() => setStatsCollapsed((prev) => !prev)} aria-expanded={!statsCollapsed}>
+              <span className="text-[13px] font-extrabold text-ink-secondary">{displayProgressLabel}</span>
+              <strong className="text-sm font-bold text-brand">{displayProgressCount}</strong>
+              <em className="rounded-full bg-line px-2 py-1 text-xs font-extrabold not-italic text-ink-muted group-hover:bg-brand-subtle group-hover:text-brand">{statsCollapsed ? '展开' : '折叠'}</em>
             </button>
             {!statsCollapsed && (
-              <div className="content-outline-stats-body">
+              <div className={OUTLINE_STATS_BODY_CLASS}>
                 <div className={progressTrackClass} aria-label={`${progressPhaseLabel}进度 ${displayProgress}%`}>
-                  <span style={{ width: `${displayProgress}%` }} />
+                  <span className="block h-full rounded-[inherit] bg-surface transition-[width] duration-[180ms]" style={{ width: `${displayProgress}%` }} />
                 </div>
-                <p>{progressDescription}</p>
-                {failedCount > 0 && <small>失败 {failedCount} 个小节</small>}
+                <p className="m-0 text-xs leading-[1.55] text-ink-muted">{progressDescription}</p>
+                {failedCount > 0 && <small className="m-0 text-xs font-extrabold leading-[1.55] text-[var(--status-danger)]">失败 {failedCount} 个小节</small>}
               </div>
             )}
           </div>
-          <div className="content-outline-list">
+          <div className={OUTLINE_LIST_CLASS}>
             {renderTree(outlineData.outline)}
           </div>
         </aside>
 
-        <article className="content-reader-panel">
-          <div className="content-reader-head">
+        <article className={READER_PANEL_CLASS}>
+          <div className={READER_HEAD_CLASS}>
             <div>
-              <span className="section-kicker">正文内容</span>
-              <strong>{selectedItem ? `${selectedItem.id} ${selectedItem.title}` : '选择小节'}</strong>
-              <p>{selectedItem?.description || '选择左侧目录项查看生成正文。'}</p>
+              <span className={SECTION_KICKER_CLASS}>正文内容</span>
+              <strong className={READER_HEAD_TITLE_CLASS}>{selectedItem ? `${selectedItem.id} ${selectedItem.title}` : '选择小节'}</strong>
+              <p className={READER_HEAD_DESC_CLASS}>{selectedItem?.description || '选择左侧目录项查看生成正文。'}</p>
             </div>
-            <div className="content-reader-actions">
-              <span className={`content-status-badge is-${selectedStatus}`}>{statusLabels[selectedStatus]}</span>
-              <button type="button" className="secondary-action" onClick={() => setWordPreviewOpen(true)} disabled={!previewOutline.length}>Word 预览</button>
+            <div className={READER_ACTIONS_CLASS}>
+              <span className={cn(STATUS_BADGE_CLASS, STATUS_TONE_CLASS[selectedStatus])}>{statusLabels[selectedStatus]}</span>
+              <Button variant="secondary" size="lg" onClick={() => setWordPreviewOpen(true)} disabled={!previewOutline.length}>Word 预览</Button>
               {editing ? (
                 <>
-                  <button type="button" className={isPreviewing ? 'secondary-action' : 'primary-action'} onClick={togglePreview}>
+                  <Button variant={isPreviewing ? 'secondary' : 'primary'} size="lg" onClick={togglePreview}>
                     {isPreviewing ? '编辑' : '预览'}
-                  </button>
-                  <button type="button" className="primary-action" onClick={saveEditingContent} disabled={taskBlocksGeneration}>保存</button>
-                  <button type="button" className="secondary-action" onClick={cancelEditingContent}>取消</button>
+                  </Button>
+                  <Button size="lg" onClick={saveEditingContent} disabled={taskBlocksGeneration}>保存</Button>
+                  <Button variant="secondary" size="lg" onClick={cancelEditingContent}>取消</Button>
                 </>
               ) : (
-                <button type="button" className="secondary-action" onClick={startEditingContent} disabled={!selectedItem || !selectedIsLeaf || taskBlocksGeneration || documentAdjustmentEnabled} title={documentAdjustmentEnabled ? '已启用 AI 调整，请通过 AI 调整修改；重置正文阶段后可手动编辑' : undefined}>编辑</button>
+                <Button variant="secondary" size="lg" onClick={startEditingContent} disabled={!selectedItem || !selectedIsLeaf || taskBlocksGeneration || documentAdjustmentEnabled} title={documentAdjustmentEnabled ? '已启用 AI 调整，请通过 AI 调整修改；重置正文阶段后可手动编辑' : undefined}>编辑</Button>
               )}
             </div>
           </div>
@@ -1387,7 +1464,7 @@ function ContentEditPage({
               disabled={taskBlocksGeneration}
             />
           ) : selectedItem && selectedIsLeaf && editing && isPreviewing ? (
-            <MarkdownFullscreenViewer className="markdown-viewer content-generation-output export-format-preview" style={exportFormatPreviewStyle} title="正文预览全屏查看">
+            <MarkdownFullscreenViewer className={cn('markdown-viewer export-format-preview', OUTPUT_CLASS)} style={exportFormatPreviewStyle} title="正文预览全屏查看">
               {draftContent.trim() ? (
                 <MarkdownContent content={draftContent} onPreviewImage={handlePreviewImage} />
               ) : (
@@ -1395,22 +1472,22 @@ function ContentEditPage({
               )}
             </MarkdownFullscreenViewer>
           ) : selectedItem && selectedIsLeaf && selectedContent.trim() ? (
-            <MarkdownFullscreenViewer className="markdown-viewer content-generation-output export-format-preview" style={exportFormatPreviewStyle} title={`${selectedItem.id} ${selectedItem.title}全屏查看`}>
+            <MarkdownFullscreenViewer className={cn('markdown-viewer export-format-preview', OUTPUT_CLASS)} style={exportFormatPreviewStyle} title={`${selectedItem.id} ${selectedItem.title}全屏查看`}>
               <MarkdownContent content={selectedContent} onPreviewImage={handlePreviewImage} />
             </MarkdownFullscreenViewer>
           ) : selectedItem && selectedIsLeaf ? (
-            <div className="markdown-empty-state content-generation-empty">
+            <div className="markdown-empty-state min-h-0">
               <strong>{getLeafStatus(selectedItem, sections) === 'error' ? sections[selectedItem.id]?.error || '正文生成失败' : '正文待生成'}</strong>
               <p>{taskInFlight ? '如果该小节正在生成，模型返回内容后会实时显示在这里。' : paused ? '任务已暂停，可先导出当前内容或点击继续。' : '点击生成正文后，后台会按目录小节生成内容。'}</p>
             </div>
           ) : (
-            <div className="markdown-empty-state content-generation-empty">
+            <div className="markdown-empty-state min-h-0">
               <strong>当前是目录分组</strong>
               <p>该目录下包含 {selectedItem?.children ? collectLeafItems(selectedItem.children).length : 0} 个小节，请选择叶子小节查看具体正文。</p>
             </div>
           )}
         </article>
-      </section>
+      </Card>
 
       <Dialog.Root
         open={generationDialogOpen}
@@ -1424,16 +1501,17 @@ function ContentEditPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-generation-config-card" aria-describedby={undefined}>
+          <Dialog.Content className={CONFIG_CARD_CLASS} aria-describedby={undefined}>
             <div className="content-regenerate-card-head">
               <Dialog.Title>正文生成配置</Dialog.Title>
             </div>
-            <div className="content-generation-config-list">
-              <label className="content-generation-config-row">
+            <div className={CONFIG_LIST_CLASS}>
+              <label className={CONFIG_ROW_CLASS}>
                 <span>
                   <strong>正文框架</strong>
                 </span>
                 <select
+                  className={CONFIG_CONTROL_CLASS}
                   value={draftGenerationOptions.contentFramework || 'legacy'}
                   disabled={generationStrategyLocked}
                   onChange={(event) => setDraftGenerationOptions((prev) => ({
@@ -1445,14 +1523,15 @@ function ContentEditPage({
                   <option value="v2">v2 框架（实验：调度/专用模式）</option>
                 </select>
               </label>
-              <div className="content-generation-config-note">
+              <div className={CONFIG_NOTE_CLASS}>
                 v2 框架启用声明式调度、商务表专用生成（rule-page / priced-boq 等）、一致性审计与格式自检；遇到已有方案扩写、字数控制、局部重生成、Agent 一致性修复或非 heavy 表格需求时会自动回退标准流程。默认保持标准流程。
               </div>
-              <label className="content-generation-config-row">
+              <label className={CONFIG_ROW_CLASS}>
                 <span>
                   <strong>表格需求</strong>
                 </span>
                 <select
+                  className={CONFIG_CONTROL_CLASS}
                   value={draftGenerationOptions.tableRequirement}
                   disabled={generationStrategyLocked}
                   onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, tableRequirement: event.target.value as ContentTableRequirement }))}
@@ -1460,29 +1539,30 @@ function ContentEditPage({
                   {tableRequirementOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
                 </select>
               </label>
-              <div className="content-generation-config-note">
+              <div className={CONFIG_NOTE_CLASS}>
                 全文字数、最多字数和每小节字数由 STEP 03「目录生成配置」统一控制；如需调整，请回到 STEP 03 修改并重新生成目录后再生成正文。
               </div>
-              <label className="content-generation-config-row">
+              <label className={CONFIG_ROW_CLASS}>
                 <span>
                   <strong>全文一致性审计</strong>
                 </span>
                 <Switch.Root
-                  className="content-generation-switch"
+                  className={CONFIG_SWITCH_CLASS}
                   checked={draftGenerationOptions.enableConsistencyAudit}
                   disabled={generationStrategyLocked}
                   onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, enableConsistencyAudit: checked }))}
                   aria-label="是否启用全文一致性审计"
                 >
-                  <Switch.Thumb className="content-generation-switch-thumb" />
+                  <Switch.Thumb className={CONFIG_SWITCH_THUMB_CLASS} />
                 </Switch.Root>
               </label>
               {draftGenerationOptions.enableConsistencyAudit && (
-                <label className="content-generation-config-row">
+                <label className={CONFIG_ROW_CLASS}>
                   <span>
                     <strong>一致性修复方式</strong>
                   </span>
                   <select
+                    className={CONFIG_CONTROL_CLASS}
                     value={draftGenerationOptions.consistencyRepairMode}
                     disabled={generationStrategyLocked}
                     onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, consistencyRepairMode: event.target.value as ConsistencyRepairMode }))}
@@ -1493,26 +1573,27 @@ function ContentEditPage({
               )}
               {isExpansionWorkflow && (
                 <>
-                  <label className="content-generation-config-row">
+                  <label className={CONFIG_ROW_CLASS}>
                     <span>
                       <strong>原方案覆盖审计</strong>
                     </span>
                     <Switch.Root
-                      className="content-generation-switch"
+                      className={CONFIG_SWITCH_CLASS}
                       checked={draftGenerationOptions.enableOriginalPlanCoverageAudit}
                       disabled={generationStrategyLocked}
                       onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, enableOriginalPlanCoverageAudit: checked }))}
                       aria-label="是否启用原方案覆盖审计"
                     >
-                      <Switch.Thumb className="content-generation-switch-thumb" />
+                      <Switch.Thumb className={CONFIG_SWITCH_THUMB_CLASS} />
                     </Switch.Root>
                   </label>
                   {draftGenerationOptions.enableOriginalPlanCoverageAudit && (
-                    <label className="content-generation-config-row">
+                    <label className={CONFIG_ROW_CLASS}>
                       <span>
                         <strong>原方案覆盖修复方式</strong>
                       </span>
                       <select
+                        className={CONFIG_CONTROL_CLASS}
                         value={draftGenerationOptions.originalPlanCoverageRepairMode}
                         disabled={generationStrategyLocked}
                         onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, originalPlanCoverageRepairMode: event.target.value as OriginalPlanCoverageRepairMode }))}
@@ -1523,12 +1604,12 @@ function ContentEditPage({
                   )}
                 </>
               )}
-              <div className="content-generation-config-row">
-                <div className="content-generation-image-option-title">
+              <div className={CONFIG_ROW_CLASS}>
+                <div className={CONFIG_IMAGE_TITLE_CLASS}>
                   <strong>使用 AI 生图</strong>
                   <button
                     type="button"
-                    className="content-generation-example-button"
+                    className={CONFIG_EXAMPLE_BUTTON_CLASS}
                     onClick={() => setPreviewImage(imageGenerationExamples.ai)}
                     aria-label="查看 AI 生图示例"
                     title="查看 AI 生图示例"
@@ -1536,24 +1617,25 @@ function ContentEditPage({
                     <ImageExampleIcon />
                   </button>
                 </div>
-                <div className="content-generation-config-control">
-                  <em className={`content-image-status is-${imageModelStatus}`}>{imageModelStatusLabels[imageModelStatus]}</em>
+                <div className={CONFIG_CONTROL_ROW_CLASS}>
+                  <em className={cn(IMAGE_STATUS_BASE_CLASS, IMAGE_STATUS_TONE_CLASS[imageModelStatus])}>{imageModelStatusLabels[imageModelStatus]}</em>
                   <Switch.Root
-                    className="content-generation-switch"
+                    className={CONFIG_SWITCH_CLASS}
                     checked={draftGenerationOptions.useAiImages && imageModelAvailable}
                     disabled={generationStrategyLocked || !imageModelAvailable}
                     onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, useAiImages: checked }))}
                     aria-label="是否使用 AI 生图"
                   >
-                    <Switch.Thumb className="content-generation-switch-thumb" />
+                    <Switch.Thumb className={CONFIG_SWITCH_THUMB_CLASS} />
                   </Switch.Root>
                 </div>
               </div>
               {draftGenerationOptions.useAiImages && imageModelAvailable && (
-                <label className="content-generation-config-row">
+                <label className={CONFIG_ROW_CLASS}>
                   <span><strong>AI 生图上限</strong></span>
                   <input
                     type="number"
+                    className={CONFIG_CONTROL_CLASS}
                     min="0"
                     max={Math.max(1, leaves.length)}
                     value={draftGenerationOptions.maxAiImages}
@@ -1565,12 +1647,12 @@ function ContentEditPage({
                   />
                 </label>
               )}
-              <div className="content-generation-config-row">
-                <div className="content-generation-image-option-title">
+              <div className={CONFIG_ROW_CLASS}>
+                <div className={CONFIG_IMAGE_TITLE_CLASS}>
                   <strong>自动配图（SVG）</strong>
                   <button
                     type="button"
-                    className="content-generation-example-button"
+                    className={CONFIG_EXAMPLE_BUTTON_CLASS}
                     onClick={() => setPreviewImage(imageGenerationExamples.mermaid)}
                     aria-label="查看 SVG 配图示例"
                     title="查看 SVG 配图示例"
@@ -1579,20 +1661,21 @@ function ContentEditPage({
                   </button>
                 </div>
                 <Switch.Root
-                  className="content-generation-switch"
+                  className={CONFIG_SWITCH_CLASS}
                   checked={draftGenerationOptions.useMermaidImages}
                   disabled={generationStrategyLocked}
                   onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, useMermaidImages: checked }))}
                   aria-label="是否开启自动配图"
                 >
-                  <Switch.Thumb className="content-generation-switch-thumb" />
+                  <Switch.Thumb className={CONFIG_SWITCH_THUMB_CLASS} />
                 </Switch.Root>
               </div>
               {draftGenerationOptions.useMermaidImages && (
-                <label className="content-generation-config-row">
+                <label className={CONFIG_ROW_CLASS}>
                   <span><strong>配图数量上限</strong></span>
                   <input
                     type="number"
+                    className={CONFIG_CONTROL_CLASS}
                     min="0"
                     max={Math.max(1, leaves.length)}
                     value={draftGenerationOptions.maxMermaidImages}
@@ -1604,12 +1687,12 @@ function ContentEditPage({
                   />
                 </label>
               )}
-              <div className="content-generation-config-row">
-                <div className="content-generation-image-option-title">
+              <div className={CONFIG_ROW_CLASS}>
+                <div className={CONFIG_IMAGE_TITLE_CLASS}>
                   <strong>生成 HTML 图片</strong>
                   <button
                     type="button"
-                    className="content-generation-example-button"
+                    className={CONFIG_EXAMPLE_BUTTON_CLASS}
                     onClick={() => setPreviewImage(imageGenerationExamples.html)}
                     aria-label="查看 HTML 生图示例"
                     title="查看 HTML 生图示例"
@@ -1618,21 +1701,22 @@ function ContentEditPage({
                   </button>
                 </div>
                 <Switch.Root
-                  className="content-generation-switch"
+                  className={CONFIG_SWITCH_CLASS}
                   checked={draftGenerationOptions.useHtmlImages}
                   disabled={generationStrategyLocked}
                   onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, useHtmlImages: checked }))}
                   aria-label="是否生成 HTML 图片"
                 >
-                  <Switch.Thumb className="content-generation-switch-thumb" />
+                  <Switch.Thumb className={CONFIG_SWITCH_THUMB_CLASS} />
                 </Switch.Root>
               </div>
               {draftGenerationOptions.useHtmlImages && (
                 <>
-                  <label className="content-generation-config-row">
+                  <label className={CONFIG_ROW_CLASS}>
                     <span><strong>HTML 生图上限</strong></span>
                     <input
                       type="number"
+                      className={CONFIG_CONTROL_CLASS}
                       min="0"
                       max={Math.max(1, leaves.length)}
                       value={draftGenerationOptions.maxHtmlImages}
@@ -1643,9 +1727,9 @@ function ContentEditPage({
                       }))}
                     />
                   </label>
-                  <div className="content-generation-config-row">
+                  <div className={CONFIG_ROW_CLASS}>
                     <span><strong>高级设置</strong></span>
-                    <button type="button" className="secondary-action" onClick={openHtmlImageTypesDialog} disabled={generationStrategyLocked}>打开</button>
+                    <Button variant="secondary" size="lg" onClick={openHtmlImageTypesDialog} disabled={generationStrategyLocked}>打开</Button>
                   </div>
                 </>
               )}
@@ -1656,11 +1740,13 @@ function ContentEditPage({
               disabled={!multimodalEnabled || generationStrategyLocked}
             />
             <div className="content-regenerate-actions">
-              <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-              <button type="button" className="secondary-action" onClick={saveGenerationOptions} disabled={taskInFlight || paused}>
+              <Dialog.Close asChild>
+                <Button variant="secondary" size="lg">取消</Button>
+              </Dialog.Close>
+              <Button variant="secondary" size="lg" onClick={saveGenerationOptions} disabled={taskInFlight || paused}>
                 保存配置
-              </button>
-              {!paused && <button type="button" className="primary-action" onClick={startGeneration} disabled={taskBlocksGeneration}>{canRetryMinimumWords ? '继续补足字数' : '开始生成'}</button>}
+              </Button>
+              {!paused && <Button size="lg" onClick={startGeneration} disabled={taskBlocksGeneration}>{canRetryMinimumWords ? '继续补足字数' : '开始生成'}</Button>}
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1668,19 +1754,22 @@ function ContentEditPage({
 
       <Dialog.Root open={htmlImageTypesDialogOpen} onOpenChange={setHtmlImageTypesDialogOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px] html-image-types-modal" />
-          <Dialog.Content className="content-regenerate-card html-image-types-card" aria-describedby={undefined}>
+          <Dialog.Overlay className="fixed inset-0 z-[120] bg-slate-950/45 backdrop-blur-[1px]" />
+          <Dialog.Content className="content-regenerate-card z-[121] w-[min(640px,calc(100vw-40px))]" aria-describedby={undefined}>
             <div className="content-regenerate-card-head">
               <Dialog.Title>HTML 可生成的图片类型</Dialog.Title>
             </div>
             <textarea
+              className="min-h-[260px]"
               value={htmlImageTypesDraft}
               onChange={(event) => setHtmlImageTypesDraft(event.target.value)}
               aria-label="HTML 可生成的图片类型"
             />
             <div className="content-regenerate-actions">
-              <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-              <button type="button" className="primary-action" onClick={confirmHtmlImageTypes}>确认</button>
+              <Dialog.Close asChild>
+                <Button variant="secondary" size="lg">取消</Button>
+              </Dialog.Close>
+              <Button size="lg" onClick={confirmHtmlImageTypes}>确认</Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1697,15 +1786,15 @@ function ContentEditPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-generation-config-card">
+          <Dialog.Content className={CONFIG_CARD_CLASS}>
             <div className="content-regenerate-card-head">
-              <span className="section-kicker">补齐字数</span>
+              <span className={SECTION_KICKER_CLASS}>补齐字数</span>
               <Dialog.Title>正文已生成，是否继续补齐字数？</Dialog.Title>
               <Dialog.Description>
                 当前约 {pendingMinimumWordsChoice?.currentWords ?? totalWords} 字，STEP 03 设置的最低字数为 {pendingMinimumWordsChoice?.minimumWords ?? 0} 字。可以保留现有正文继续补齐，也可以清空后重新生成。
               </Dialog.Description>
             </div>
-            <div className="content-generation-config-note">
+            <div className={CONFIG_NOTE_CLASS}>
               选择“继续补齐字数”会保留已生成正文，仅执行补目录和正文扩写；选择“清空重新生成”会覆盖当前全部正文。
             </div>
             <ImageAttachmentPicker
@@ -1714,9 +1803,11 @@ function ContentEditPage({
               disabled={!multimodalEnabled}
             />
             <div className="content-regenerate-actions">
-              <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-              <button type="button" className="secondary-action" onClick={regenerateAfterMinimumWordsChoice} disabled={taskBlocksGeneration}>清空重新生成</button>
-              <button type="button" className="primary-action" onClick={continueMinimumWordsExpansion} disabled={taskBlocksGeneration}>继续补齐字数</button>
+              <Dialog.Close asChild>
+                <Button variant="secondary" size="lg">取消</Button>
+              </Dialog.Close>
+              <Button variant="secondary" size="lg" onClick={regenerateAfterMinimumWordsChoice} disabled={taskBlocksGeneration}>清空重新生成</Button>
+              <Button size="lg" onClick={continueMinimumWordsExpansion} disabled={taskBlocksGeneration}>继续补齐字数</Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1730,17 +1821,19 @@ function ContentEditPage({
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card">
             <div className="content-regenerate-card-head">
-              <span className="section-kicker">AI 调整</span>
+              <span className={SECTION_KICKER_CLASS}>AI 调整</span>
               <Dialog.Title>启用正文 AI 调整？</Dialog.Title>
               <Dialog.Description>
                 启用后，目录与正文的修改由 AI 调整任务承担：可输入调整要求让 Agent 修改并同步目录/正文，也可在导出失败后一键修复。启用状态会持久化；手动编辑将关闭，需要手动修改时请重置正文阶段（会清空已生成正文，目录与全局事实保留）。项目权限隔离保持不变。
               </Dialog.Description>
             </div>
             <div className="content-regenerate-actions">
-              <Dialog.Close className="secondary-action" type="button" disabled={enableAdjustmentSubmitting}>取消</Dialog.Close>
-              <button type="button" className="primary-action" onClick={() => void enableDocumentAdjustment()} disabled={enableAdjustmentSubmitting}>
+              <Dialog.Close asChild>
+                <Button variant="secondary" size="lg" disabled={enableAdjustmentSubmitting}>取消</Button>
+              </Dialog.Close>
+              <Button size="lg" onClick={() => void enableDocumentAdjustment()} disabled={enableAdjustmentSubmitting}>
                 {enableAdjustmentSubmitting ? '正在启用...' : '确认启用'}
-              </button>
+              </Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1754,17 +1847,19 @@ function ContentEditPage({
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card">
             <div className="content-regenerate-card-head">
-              <span className="section-kicker">重置正文</span>
+              <span className={SECTION_KICKER_CLASS}>重置正文</span>
               <Dialog.Title>重置正文阶段？</Dialog.Title>
               <Dialog.Description>
                 将清空已生成正文、正文编排缓存与正文/调整任务，并退出 AI 调整恢复手动修改模式。目录、全局事实与生成配置会保留。此操作不可撤销。
               </Dialog.Description>
             </div>
             <div className="content-regenerate-actions">
-              <Dialog.Close className="secondary-action" type="button" disabled={resetSubmitting}>取消</Dialog.Close>
-              <button type="button" className="danger-action" onClick={() => void resetContentStage()} disabled={resetSubmitting || !onContentGenerationReset}>
+              <Dialog.Close asChild>
+                <Button variant="secondary" size="lg" disabled={resetSubmitting}>取消</Button>
+              </Dialog.Close>
+              <Button variant="danger" size="lg" onClick={() => void resetContentStage()} disabled={resetSubmitting || !onContentGenerationReset}>
                 {resetSubmitting ? '正在重置...' : '确认重置'}
-              </button>
+              </Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1784,7 +1879,7 @@ function ContentEditPage({
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card">
             <div className="content-regenerate-card-head">
-              <span className="section-kicker">{documentAdjustmentEnabled ? 'AI 调整' : '重新生成'}</span>
+              <span className={SECTION_KICKER_CLASS}>{documentAdjustmentEnabled ? 'AI 调整' : '重新生成'}</span>
               <Dialog.Title>{requirementItem?.id} {requirementItem?.title}</Dialog.Title>
               <Dialog.Description>{documentAdjustmentEnabled ? '输入本次小节修改要求，AI 调整会同步修改当前小节正文与目录（如标题/描述），未要求的内容保持不变。' : '输入本次重新生成的具体要求，AI 会只覆盖当前小节正文。'}</Dialog.Description>
             </div>
@@ -1799,8 +1894,10 @@ function ContentEditPage({
               disabled={!multimodalEnabled || taskBlocksGeneration}
             />
             <div className="content-regenerate-actions">
-              <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-              <button type="button" className="primary-action" onClick={startSectionRegeneration} disabled={taskBlocksGeneration}>{documentAdjustmentEnabled ? '交给 AI 调整' : '开始重新生成'}</button>
+              <Dialog.Close asChild>
+                <Button variant="secondary" size="lg">取消</Button>
+              </Dialog.Close>
+              <Button size="lg" onClick={startSectionRegeneration} disabled={taskBlocksGeneration}>{documentAdjustmentEnabled ? '交给 AI 调整' : '开始重新生成'}</Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>

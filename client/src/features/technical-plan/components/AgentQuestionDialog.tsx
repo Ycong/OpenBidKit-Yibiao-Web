@@ -3,6 +3,7 @@ import * as Switch from '@radix-ui/react-switch';
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentPendingQuestion } from '../../../shared/api/agent';
 import { useAutoConfirmation, useAutoConfirmationCountdown } from '../../../shared/ui';
+import { Button } from '../../../shared/ui/primitives';
 
 interface AgentQuestionDialogProps {
   question: AgentPendingQuestion | null;
@@ -93,25 +94,25 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
     <Dialog.Root open>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="agent-question-card">
-          <div className="agent-question-head">
-            <Dialog.Title>需要您确认以下问题</Dialog.Title>
-            <Dialog.Description>
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[103] grid max-h-[min(760px,calc(100vh-40px))] w-[min(780px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-lg border border-line bg-surface p-7 text-ink shadow-[var(--yb-shadow-lg)]">
+          <div className="grid gap-2">
+            <Dialog.Title className="m-0 text-[22px] font-semibold leading-[1.25] tracking-[-0.02em] text-ink">需要您确认以下问题</Dialog.Title>
+            <Dialog.Description className="m-0 text-[13px] text-ink-muted">
               {question.task_title || '提交后，后台 Agent 会继续执行当前任务。'}
             </Dialog.Description>
           </div>
 
-          <section className="agent-question-summary">
-            <p>{question.question}</p>
+          <section className="grid gap-3 rounded-lg border-l-[3px] border-l-brand bg-surface px-5 py-[18px]">
+            <p className="m-0 text-[15px] leading-[1.75] text-ink">{question.question}</p>
             {itemTitles.length > 0 && (
-              <div className="agent-question-detected-items">
-                <strong>检测到“{title}”章节要求 · {itemCount} 项</strong>
-                <span>{itemTitles.join('、')}</span>
+              <div className="grid gap-[5px] pt-1">
+                <strong className="text-[13px] text-brand">检测到“{title}”章节要求 · {itemCount} 项</strong>
+                <span className="text-[13px] leading-[1.65] text-ink-secondary">{itemTitles.join('、')}</span>
               </div>
             )}
           </section>
 
-          <div className="agent-question-options" role="radiogroup" aria-label="确认选项">
+          <div className="grid gap-2.5" role="radiogroup" aria-label="确认选项">
             {question.options.map((option) => {
               const optionId = option.id || option.label;
               const active = selectedOptionId === optionId;
@@ -119,26 +120,33 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
                 <button
                   type="button"
                   key={optionId}
-                  className={`agent-question-option${active ? ' is-active' : ''}`}
+                  className={`grid w-full grid-cols-[26px_minmax(0,1fr)] items-start gap-3 rounded-lg border p-4 text-left text-ink transition-[border-color,background-color,box-shadow] duration-[140ms] ${active ? 'border-brand/40 bg-brand-subtle shadow-[var(--yb-shadow-sm)]' : 'border-line bg-surface'} enabled:hover:border-brand/40 enabled:hover:bg-brand-subtle enabled:hover:shadow-[var(--yb-shadow-sm)]`}
                   onClick={() => selectOption(optionId)}
                   role="radio"
                   aria-checked={active}
                   disabled={submitting}
                 >
-                  <span className="agent-question-radio" aria-hidden="true" />
-                  <span className="agent-question-option-copy">
-                    <strong>
+                  <span
+                    className={`relative mt-px inline-flex h-5 w-5 rounded-full border-[1.5px] bg-surface ${active ? 'border-brand' : 'border-line-strong'}`}
+                    aria-hidden="true"
+                  >
+                    {active && <span className="absolute inset-1 rounded-full bg-brand" />}
+                  </span>
+                  <span className="grid gap-1.5">
+                    <strong className="flex flex-wrap items-center gap-2 text-[15px] text-ink">
                       {option.label}
-                      {(option.recommended || optionId === recommendedOptionId) && <em>推荐</em>}
+                      {(option.recommended || optionId === recommendedOptionId) && (
+                        <em className="rounded-full bg-brand-subtle px-2 py-0.5 text-xs not-italic text-brand">推荐</em>
+                      )}
                     </strong>
-                    {option.description && <small>{option.description}</small>}
+                    {option.description && <small className="text-[13px] leading-[1.55] text-ink-muted">{option.description}</small>}
                   </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="agent-question-actions">
+          <div className="flex items-center justify-between gap-4 pt-1.5">
             <div className="flex min-w-0 flex-col gap-1.5">
               <label className="inline-flex items-center gap-2 text-xs text-ink-secondary">
                 <Switch.Root
@@ -163,13 +171,14 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
                 <span className="text-xs leading-[1.5] text-ink-muted">请人工确认后继续，确保本项目目录策略准确。</span>
               )}
             </div>
-            <div className="agent-question-action-buttons">
-              <button type="button" className="secondary-action" onClick={onDefer} disabled={submitting}>
+            <div className="inline-flex items-center gap-3">
+              <Button variant="secondary" size="lg" type="button" onClick={onDefer} disabled={submitting}>
                 稍后处理
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="primary"
+                size="lg"
                 type="button"
-                className="primary-action"
                 onClick={() => {
                   if (selectedIsDefer) {
                     onDefer();
@@ -180,7 +189,7 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
                 disabled={confirmDisabled}
               >
                 {submitting ? '正在提交...' : '确定并继续'}
-              </button>
+              </Button>
             </div>
           </div>
         </Dialog.Content>

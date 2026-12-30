@@ -12,7 +12,7 @@ import { useTechnicalPlanWorkflow } from '../hooks/useTechnicalPlanWorkflow';
 import { useBidAnalysisCatalog } from '../hooks/useBidAnalysisCatalog';
 import { ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
-import { Stepper, WorkflowActionBar, type StepperProps } from '../../../shared/ui/primitives';
+import { Button, buttonVariants, Input, Stepper, WorkflowActionBar, type StepperProps } from '../../../shared/ui/primitives';
 import { useProject } from '../../../app/ProjectContext';
 import { updateProject } from '../../../shared/api/projects';
 import { answerAgentQuestion, getPendingAgentQuestion, type AgentPendingQuestion } from '../../../shared/api/agent';
@@ -1157,7 +1157,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
     }));
 
   return (
-    <div className="page-stack technical-workbench">
+    <div className="relative h-full min-h-0 flex-1 gap-[18px] overflow-hidden">
       <Stepper
         steps={stepperItems}
         activeId={state.step}
@@ -1292,20 +1292,20 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
       <Dialog.Root open={sortLeaveDialogOpen} onOpenChange={(open) => !open && continueSorting()}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-regenerate-card outline-sort-leave-card">
-            <div className="content-regenerate-card-head">
-              <span className="section-kicker">目录排序</span>
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] flex max-h-[min(720px,calc(100vh-40px))] w-[min(560px,100%)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg focus:outline-none">
+            <div className="grid shrink-0 gap-2 [&_h2]:m-0 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-ink [&_p]:m-0 [&_p]:leading-[1.7] [&_p]:text-ink-secondary">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand">目录排序</span>
               <Dialog.Title>排序结果是否保存</Dialog.Title>
               <Dialog.Description>
                 当前目录排序还没有保存。保存后会更新目录编号并保留已生成正文；不保存则丢弃本次排序草稿。
               </Dialog.Description>
             </div>
-            <div className="content-regenerate-actions">
-              <button type="button" className="secondary-action" onClick={continueSorting} disabled={savingSortBeforeLeave}>继续排序</button>
-              <button type="button" className="secondary-action" onClick={discardSortAndLeave} disabled={savingSortBeforeLeave}>不保存</button>
-              <button type="button" className="primary-action" onClick={() => { void saveSortAndLeave(); }} disabled={savingSortBeforeLeave}>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2.5">
+              <Button variant="secondary" size="lg" onClick={continueSorting} disabled={savingSortBeforeLeave}>继续排序</Button>
+              <Button variant="secondary" size="lg" onClick={discardSortAndLeave} disabled={savingSortBeforeLeave}>不保存</Button>
+              <Button variant="primary" size="lg" onClick={() => { void saveSortAndLeave(); }} disabled={savingSortBeforeLeave}>
                 {savingSortBeforeLeave ? '正在保存...' : '保存排序'}
-              </button>
+              </Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1314,9 +1314,9 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
       <Dialog.Root open={Boolean(workflowSwitchRequest)} onOpenChange={(open) => !open && !switchingWorkflow && cancelWorkflowSwitch()}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-regenerate-card workflow-switch-card">
-            <div className="content-regenerate-card-head">
-              <span className="section-kicker">切换模式</span>
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] flex max-h-[min(720px,calc(100vh-40px))] w-[min(620px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg focus:outline-none">
+            <div className="grid shrink-0 gap-2 [&_h2]:m-0 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-ink [&_p]:m-0 [&_p]:leading-[1.7] [&_p]:text-ink-secondary">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand">切换模式</span>
               <Dialog.Title>确认切换到{workflowSwitchRequest ? workflowLabel(workflowSwitchRequest.to) : '新模式'}</Dialog.Title>
               <Dialog.Description>
                 {workflowSwitchRequest
@@ -1324,15 +1324,15 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
                   : '切换模式会清空当前模式下的生成进度。'}
               </Dialog.Description>
             </div>
-            <div className="workflow-switch-summary">
+            <div className="grid gap-2 rounded-lg border border-line bg-surface-subtle px-4 py-3.5 text-[13px] leading-[1.7] text-ink-secondary [&>span:first-child]:text-[var(--status-success)] [&>span:last-child]:text-[var(--status-danger)]">
               <span>保留：招标文件、招标文件解析结果、参考知识库选择</span>
               <span>清空：{workflowSwitchClearText}</span>
             </div>
-            <div className="content-regenerate-actions">
-              <button type="button" className="secondary-action" onClick={cancelWorkflowSwitch} disabled={switchingWorkflow}>取消</button>
-              <button type="button" className="primary-action" onClick={() => { void confirmWorkflowSwitch(); }} disabled={switchingWorkflow}>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2.5">
+              <Button variant="secondary" size="lg" onClick={cancelWorkflowSwitch} disabled={switchingWorkflow}>取消</Button>
+              <Button variant="primary" size="lg" onClick={() => { void confirmWorkflowSwitch(); }} disabled={switchingWorkflow}>
                 {switchingWorkflow ? '正在切换...' : '继续切换'}
-              </button>
+              </Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1341,34 +1341,43 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
       <Dialog.Root open={exportTemplateDialogOpen} onOpenChange={(open) => !open && !isExporting && setExportTemplateDialogOpen(false)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="export-template-select-dialog">
-            <div className="export-template-select-head">
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] grid max-h-[min(780px,calc(100vh-48px))] w-[min(1120px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-3.5 overflow-hidden rounded-[10px] border border-line bg-surface p-[18px] shadow-lg focus:outline-none max-[900px]:max-h-[calc(100vh-28px)] max-[900px]:w-[calc(100vw-28px)]">
+            <div className="flex items-start justify-between gap-4 [&_h2]:mb-1 [&_h2]:mt-1.5 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-ink [&_p]:m-0 [&_p]:leading-[1.6] [&_p]:text-ink-secondary">
               <div>
-                <span className="section-kicker">Word 导出</span>
+                <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand">Word 导出</span>
                 <Dialog.Title>选择导出模板</Dialog.Title>
                 <Dialog.Description>选择一个已保存模板后继续导出。模板样式应用范围保持现有导出逻辑。</Dialog.Description>
               </div>
-              <Dialog.Close className="detail-help-close" type="button" aria-label="关闭模板选择" disabled={isExporting}>×</Dialog.Close>
+              <Dialog.Close
+                className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+                type="button"
+                aria-label="关闭模板选择"
+                disabled={isExporting}
+              >
+                ×
+              </Dialog.Close>
             </div>
 
-            <div className="export-template-select-body">
-              <section className="export-template-select-list-panel" aria-label="模板列表">
-                <input
-                  className="export-template-select-search"
+            <div className="grid min-h-0 grid-cols-[minmax(220px,260px)_minmax(0,1fr)] gap-3 overflow-hidden max-[900px]:grid-cols-1 max-[900px]:grid-rows-[minmax(180px,0.42fr)_minmax(280px,0.58fr)]">
+              <section className="grid grid-rows-[auto_minmax(0,1fr)] gap-2.5 p-3" aria-label="模板列表">
+                <Input
+                  className="h-[38px] rounded-lg border-line bg-surface"
                   type="text"
                   value={exportTemplateSearch}
                   onChange={(event) => setExportTemplateSearch(event.target.value)}
                   placeholder="搜索模板名称"
                 />
-                <div className="export-template-select-list">
+                <div className="grid min-h-0 content-start gap-1.5 overflow-auto">
                   {exportTemplatesLoading ? (
-                    <div className="export-template-select-empty"><strong>正在读取模板</strong><span>请稍候...</span></div>
+                    <div className="grid min-h-[140px] place-items-center content-center gap-2 p-[18px] text-center text-sm text-ink-secondary [&_strong]:text-ink">
+                      <strong>正在读取模板</strong><span>请稍候...</span>
+                    </div>
                   ) : null}
                   {!exportTemplatesLoading && filteredExportTemplates.length === 0 ? (
-                    <div className="export-template-select-empty">
+                    <div className="grid min-h-[140px] place-items-center content-center gap-2 p-[18px] text-center text-sm text-ink-secondary [&_strong]:text-ink">
                       <strong>{exportTemplates.length ? '没有匹配模板' : '暂无可用模板'}</strong>
                       <span>{exportTemplates.length ? '请换个关键词搜索，或新建一个模板。' : '请先新建并保存模板，保存后再返回导出。'}</span>
-                      <button type="button" className="secondary-action" onClick={createExportTemplate} disabled={isExporting}>新建模板</button>
+                      <Button variant="secondary" size="lg" onClick={createExportTemplate} disabled={isExporting}>新建模板</Button>
                     </div>
                   ) : null}
                   {!exportTemplatesLoading && filteredExportTemplates.map((template) => {
@@ -1376,28 +1385,28 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
                     return (
                       <button
                         type="button"
-                        className={`export-template-select-row${selected ? ' is-active' : ''}`}
+                        className={`block min-h-10 w-full cursor-pointer rounded-lg border px-[11px] py-[9px] text-left transition-colors ${selected ? 'border-brand bg-brand-subtle text-brand' : 'border-line bg-surface text-ink hover:border-brand-subtle hover:shadow-sm'}`}
                         key={template.template_id}
                         onClick={() => setSelectedExportTemplateId(template.template_id)}
                       >
-                        <strong>{template.template_name}</strong>
+                        <strong className="block truncate text-sm">{template.template_name}</strong>
                       </button>
                     );
                   })}
                 </div>
               </section>
 
-              <section className="export-template-select-preview" aria-label="模板预览">
+              <section className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface-subtle" aria-label="模板预览">
                 {selectedExportTemplate ? (
                   <>
-                    <div className="export-template-select-preview-head">
-                      <span className="section-kicker">预览</span>
+                    <div className="flex items-center justify-between gap-3 border-b border-line bg-surface-subtle px-3.5 py-2.5 [&_strong]:truncate [&_strong]:text-ink">
+                      <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand">预览</span>
                       <strong>{selectedExportTemplate.template_name}</strong>
                     </div>
                     <TemplatePreview config={selectedExportTemplate.config} previewStyle={exportTemplatePreviewStyle} />
                   </>
                 ) : (
-                  <div className="export-template-select-preview-empty">
+                  <div className="grid min-h-[140px] place-items-center content-center gap-2 p-[18px] text-center text-sm text-ink-secondary [&_strong]:text-ink">
                     <strong>暂无模板预览</strong>
                     <span>选择模板后会在这里显示预览。</span>
                   </div>
@@ -1405,10 +1414,10 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
               </section>
             </div>
 
-            <div className="content-regenerate-actions export-template-select-actions">
-              <button type="button" className="secondary-action" onClick={createExportTemplate} disabled={isExporting}>新建模板</button>
-              <Dialog.Close className="secondary-action" type="button" disabled={isExporting}>取消</Dialog.Close>
-              <button type="button" className="primary-action" onClick={() => { void confirmExportTemplate(); }} disabled={exportTemplatesLoading || !selectedExportTemplate || isExporting}>继续导出</button>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 pt-0">
+              <Button variant="secondary" size="lg" onClick={createExportTemplate} disabled={isExporting}>新建模板</Button>
+              <Dialog.Close className={buttonVariants({ variant: 'secondary', size: 'lg' })} type="button" disabled={isExporting}>取消</Dialog.Close>
+              <Button variant="primary" size="lg" onClick={() => { void confirmExportTemplate(); }} disabled={exportTemplatesLoading || !selectedExportTemplate || isExporting}>继续导出</Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1424,9 +1433,9 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="export-progress-card">
-            <div className="content-regenerate-card-head">
-              <span className="section-kicker">Word 导出</span>
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] flex max-h-[min(680px,calc(100vh-40px))] w-[min(560px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg focus:outline-none">
+            <div className="grid shrink-0 gap-2 [&_h2]:m-0 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-ink [&_p]:m-0 [&_p]:leading-[1.7] [&_p]:text-ink-secondary">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand">Word 导出</span>
               <Dialog.Title>{exportProgress.running ? '正在导出 Word' : exportProgress.error ? '导出失败' : '导出完成'}</Dialog.Title>
               <Dialog.Description>
                 {exportProgress.mermaidCount > 0
@@ -1434,32 +1443,39 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
                   : '正在将正文、表格和图片写入 Word 文档。'}
               </Dialog.Description>
             </div>
-            <div className="export-progress-body">
-              <div className="content-generation-progress-track" aria-label={`Word 导出进度 ${exportProgress.progress}%`}>
-                <span style={{ width: `${exportProgress.progress}%` }} />
+            <div className="grid min-h-0 flex-1 gap-3.5 overflow-auto [&_p]:m-0 [&_p]:text-[13px] [&_p]:leading-[1.7] [&_p]:text-ink-secondary">
+              <div className="relative h-2.5 overflow-hidden rounded-full bg-brand-subtle" aria-label={`Word 导出进度 ${exportProgress.progress}%`}>
+                <span className="block h-full rounded-full bg-surface transition-[width] duration-200" style={{ width: `${exportProgress.progress}%` }} />
               </div>
               <p>{exportProgress.message || '正在处理导出任务，请稍候。'}</p>
               {exportProgress.warnings.length > 0 && (
-                <div className="export-warning-list">
+                <div className="grid gap-2 rounded-lg border border-[var(--status-warning-bg)] bg-[var(--status-warning-bg)] px-3.5 py-3 [&_strong]:text-[13px] [&_strong]:text-[var(--status-warning)] [&_small]:text-xs [&_small]:leading-[1.55] [&_small]:text-[var(--status-warning)]">
                   <strong>需要核对</strong>
                   {exportProgress.warnings.slice(0, 4).map((warning) => <small key={warning}>{warning}</small>)}
                   {exportProgress.warnings.length > 4 && <small>还有 {exportProgress.warnings.length - 4} 条图片提示，请打开导出的 Word 核对。</small>}
                 </div>
               )}
               {!exportProgress.running && !exportProgress.error && shouldPromptResponseDeviation && responseDeviationAvailability && (
-                <div className="export-response-next-card">
+                <div className="mt-4 rounded-lg border border-brand-subtle bg-surface px-[17px] py-[15px] [&_strong]:mb-1 [&_strong]:block [&_strong]:text-brand [&_span]:text-[13px] [&_span]:text-brand">
                   <strong>{responseDeviationAvailability.workspaceStatus === 'stale' ? '偏离表来源已变化' : `已发现“${responseDeviationAvailability.templateTitle}”`}</strong>
                   <span>来源章节：{responseDeviationAvailability.sourceChapterTitle}。是否继续生成技术响应与偏离表？系统会复用当前招标原文和分析结果。</span>
                 </div>
               )}
             </div>
             {!exportProgress.running && (
-              <div className="content-regenerate-actions">
-                {!exportProgress.error && exportProgress.filePath && <button className="secondary-action" type="button" onClick={() => { void handleOpenExportedFile(); }}>打开技术方案 Word</button>}
+              <div className="flex shrink-0 flex-wrap justify-end gap-2.5">
+                {!exportProgress.error && exportProgress.filePath && <Button variant="secondary" size="lg" onClick={() => { void handleOpenExportedFile(); }}>打开技术方案 Word</Button>}
                 {shouldPromptResponseDeviation && !exportProgress.error ? <>
-                  <Dialog.Close className="secondary-action" type="button">暂不处理</Dialog.Close>
-                  <button className="primary-action" type="button" onClick={enterResponseDeviationWorkbench}>进入偏离表工作台</button>
-                </> : <Dialog.Close className={exportProgress.filePath && !exportProgress.error ? 'secondary-action' : 'primary-action'} type="button">知道了</Dialog.Close>}
+                  <Dialog.Close className={buttonVariants({ variant: 'secondary', size: 'lg' })} type="button">暂不处理</Dialog.Close>
+                  <Button variant="primary" size="lg" onClick={enterResponseDeviationWorkbench}>进入偏离表工作台</Button>
+                </> : (
+                  <Dialog.Close
+                    className={buttonVariants({ variant: exportProgress.filePath && !exportProgress.error ? 'secondary' : 'primary', size: 'lg' })}
+                    type="button"
+                  >
+                    知道了
+                  </Dialog.Close>
+                )}
               </div>
             )}
           </Dialog.Content>

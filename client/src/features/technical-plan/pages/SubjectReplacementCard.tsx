@@ -3,6 +3,7 @@
 // 透传给父级（GlobalFactsPage → TechnicalPlanHome）做 PATCH 落库。
 import { useEffect, useRef, useState } from 'react';
 import type { SubjectReplacement } from '../../../shared/api/projects';
+import { Button, Card } from '../../../shared/ui/primitives';
 
 interface SubjectReplacementCardProps {
   value: SubjectReplacement[];
@@ -93,27 +94,28 @@ function SubjectReplacementCard({ value, onChange, onConfirmIdentity }: SubjectR
   };
 
   return (
-    <section className="subject-replacement-card">
-      <div className="subject-replacement-head">
-        <span className="section-kicker">代称替换表 · {draft.length} 组</span>
-        <strong>投标主体身份替换</strong>
-        <p>正文落库前会按本表把「代称」确定性替换为「公司全称」。投标是响应不是复述：中标人/供应商/我方 → 我方全称；采购人/招标人/甲方 → 采购人全称。</p>
+    <Card className="grid gap-3.5 px-[22px] py-[18px]">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">代称替换表 · {draft.length} 组</span>
+        <strong className="m-0 text-base tracking-[-0.01em] text-ink">投标主体身份替换</strong>
+        <p className="m-0 text-[13px] leading-[1.6] text-ink-secondary">正文落库前会按本表把「代称」确定性替换为「公司全称」。投标是响应不是复述：中标人/供应商/我方 → 我方全称；采购人/招标人/甲方 → 采购人全称。</p>
       </div>
 
-      <div className="subject-replacement-rows">
+      <div className="grid gap-3">
             {draft.length === 0 && (
-              <div className="subject-replacement-empty">
-                <strong>暂无替换组</strong>
-                <p>在 STEP 04 确认投标主体后可自动生成；或点击下方新增一组。</p>
+              <div className="rounded-lg border border-dashed border-brand-subtle p-[18px] text-center">
+                <strong className="text-sm text-ink">暂无替换组</strong>
+                <p className="mt-1 text-[13px] text-ink-secondary">在 STEP 04 确认投标主体后可自动生成；或点击下方新增一组。</p>
               </div>
             )}
             {draft.map((group) => (
-              <div className="subject-replacement-row" key={group._id}>
-                <div className="subject-replacement-fullname">
-                  <label>
-                    <span>公司全称</span>
+              <div className="grid grid-cols-[minmax(220px,320px)_minmax(0,1fr)_auto] items-start gap-4 rounded-lg border border-line bg-surface p-3.5 max-[900px]:grid-cols-1" key={group._id}>
+                <div>
+                  <label className="grid gap-1">
+                    <span className="text-xs text-ink-secondary">公司全称</span>
                     <input
                       type="text"
+                      className="h-10 w-full rounded-[10px] border border-brand-subtle px-3 text-sm text-ink outline-none transition-colors focus:border-brand"
                       value={group.fullname}
                       onChange={(event) => updateFullname(group._id, event.target.value)}
                       placeholder="如：湖南金盾信息评估中心有限公司"
@@ -121,15 +123,15 @@ function SubjectReplacementCard({ value, onChange, onConfirmIdentity }: SubjectR
                     />
                   </label>
                 </div>
-                <div className="subject-replacement-synonyms">
-                  <span className="subject-replacement-synonyms-label">替换代称</span>
-                  <div className="subject-replacement-synonyms-body">
+                <div className="grid content-start gap-1">
+                  <span className="text-xs text-ink-secondary">替换代称</span>
+                  <div className="flex flex-wrap items-center gap-2">
                     {group.synonyms.map((synonym, synIndex) => (
-                      <span className="subject-replacement-chip" key={`${synonym}-${synIndex}`}>
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-subtle bg-brand-subtle py-1 pl-2.5 pr-1.5 text-[13px] text-brand" key={`${synonym}-${synIndex}`}>
                         {synonym}
                         <button
                           type="button"
-                          className="subject-replacement-chip-remove"
+                          className="inline-flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[15px] leading-none text-brand hover:bg-brand-subtle"
                           onClick={() => removeSynonym(group._id, synIndex)}
                           aria-label={`移除代称 ${synonym}`}
                         >
@@ -139,7 +141,7 @@ function SubjectReplacementCard({ value, onChange, onConfirmIdentity }: SubjectR
                     ))}
                     <input
                       type="text"
-                      className="subject-replacement-synonym-input"
+                      className="h-[30px] flex-[0_1_140px] rounded-full border border-dashed border-brand-subtle bg-transparent px-2.5 text-[13px] text-ink outline-none focus:border-solid focus:border-brand"
                       value={newSynonymInputs[group._id] || ''}
                       onChange={(event) => setNewSynonymInputs((prev) => ({ ...prev, [group._id]: event.target.value }))}
                       onKeyDown={(event) => {
@@ -154,24 +156,25 @@ function SubjectReplacementCard({ value, onChange, onConfirmIdentity }: SubjectR
                     />
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="danger-action subject-replacement-remove"
+                <Button
+                  variant="danger"
+                  size="lg"
+                  className="self-start whitespace-nowrap"
                   onClick={() => removeGroup(group._id)}
                 >
                   删除组
-                </button>
+                </Button>
               </div>
             ))}
           </div>
 
-      <div className="subject-replacement-actions">
+      <div className="flex flex-wrap gap-2.5">
         {onConfirmIdentity && (
-          <button type="button" className="secondary-action" onClick={onConfirmIdentity}>确认主体与代称</button>
+          <Button variant="secondary" size="lg" onClick={onConfirmIdentity}>确认主体与代称</Button>
         )}
-        <button type="button" className="secondary-action" onClick={addGroup}>+ 新增一组</button>
+        <Button variant="secondary" size="lg" onClick={addGroup}>+ 新增一组</Button>
       </div>
-    </section>
+    </Card>
   );
 }
 

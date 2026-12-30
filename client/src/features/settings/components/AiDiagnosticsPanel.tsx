@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button, Card } from '../../../shared/ui/primitives';
 import {
   aiDiagnosticsApi,
   type AiDiagnosticAttempt,
@@ -6,6 +7,14 @@ import {
 } from '../../../shared/api/ai-diagnostics';
 
 type DiagnosisTone = 'success' | 'warning' | 'danger' | 'info';
+
+const STATUS_PILL = 'self-start rounded-full border px-2.5 py-1 text-xs font-extrabold';
+const STATUS_PILL_TONE: Record<DiagnosisTone, string> = {
+  success: 'border-[color:var(--status-success)] bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  warning: 'border-[color:var(--status-warning)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+  danger: 'border-[var(--status-danger-bg)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+  info: 'border-brand-subtle bg-brand-subtle text-brand',
+};
 
 interface DiagnosisSummary {
   tone: DiagnosisTone;
@@ -229,126 +238,129 @@ export function AiDiagnosticsPanel() {
   const diagnosis = useMemo(() => buildDiagnosis(selected), [selected]);
 
   return (
-    <section className="settings-page-section ai-diagnostics-panel">
-      <div className="settings-section-title"><span /><strong>AI 任务诊断</strong></div>
+    <Card className="flex flex-col gap-4 overflow-hidden">
+      <div className="flex items-center gap-3 px-5 py-5 min-[861px]:px-9">
+        <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+        <h3 className="text-lg font-semibold text-ink">AI 任务诊断</h3>
+      </div>
 
-      <div className="ai-diagnostics-hero">
+      <div className="flex flex-col items-start justify-between gap-[18px] rounded-lg border border-brand-subtle bg-surface p-5 shadow-sm min-[901px]:flex-row min-[901px]:items-center">
         <div>
-          <h3>管理员诊断台</h3>
-          <p>把后台 AI 任务的失败、降级和修复过程翻译成可处理的结论；失败响应已脱敏，最多保留 7 天。</p>
+          <h3 className="mb-1.5 text-xl font-semibold text-ink">管理员诊断台</h3>
+          <p className="m-0 text-sm leading-[1.65] text-ink-secondary">把后台 AI 任务的失败、降级和修复过程翻译成可处理的结论；失败响应已脱敏，最多保留 7 天。</p>
         </div>
-        <button type="button" className="inline-action" onClick={() => void load()}>{loading ? '刷新中…' : '刷新记录'}</button>
+        <Button variant="secondary" size="lg" onClick={() => void load()}>{loading ? '刷新中…' : '刷新记录'}</Button>
       </div>
 
-      <div className="ai-diagnostics-statbar">
-        <span><strong>{stats.total}</strong> 最近记录</span>
-        <span className="is-success"><strong>{stats.success}</strong> 正常</span>
-        <span className="is-warning"><strong>{stats.degraded}</strong> 降级</span>
-        <span className="is-danger"><strong>{stats.errors}</strong> 失败</span>
+      <div className="grid grid-cols-1 gap-3 min-[901px]:grid-cols-2 min-[1101px]:grid-cols-4">
+        <span className="rounded-lg border border-line bg-surface px-3.5 py-3 text-ink-secondary"><strong className="mr-1.5 text-[22px] font-semibold text-brand">{stats.total}</strong> 最近记录</span>
+        <span className="rounded-lg border border-line bg-surface px-3.5 py-3 text-ink-secondary"><strong className="mr-1.5 text-[22px] font-semibold text-[var(--status-success)]">{stats.success}</strong> 正常</span>
+        <span className="rounded-lg border border-line bg-surface px-3.5 py-3 text-ink-secondary"><strong className="mr-1.5 text-[22px] font-semibold text-[var(--status-warning)]">{stats.degraded}</strong> 降级</span>
+        <span className="rounded-lg border border-line bg-surface px-3.5 py-3 text-ink-secondary"><strong className="mr-1.5 text-[22px] font-semibold text-[var(--status-danger)]">{stats.errors}</strong> 失败</span>
       </div>
 
-      {error && <div className="ai-diagnostics-alert">{error}</div>}
+      {error && <div className="rounded-lg border border-[var(--status-danger-bg)] bg-[var(--status-danger-bg)] px-3.5 py-3 text-[var(--status-danger)]">{error}</div>}
 
-      <div className="ai-diagnostics-grid">
-        <div className="ai-diagnostics-list">
-          <div className="ai-diagnostics-list-head">
-            <strong>最近 AI 任务</strong>
-            <small>点击查看结论</small>
+      <div className="grid min-h-[560px] overflow-hidden rounded-lg border border-line bg-surface shadow-sm min-[901px]:grid-cols-[minmax(320px,360px)_minmax(0,1fr)]">
+        <div className="overflow-auto bg-surface max-[900px]:max-h-[300px] max-[900px]:border-b max-[900px]:border-line min-[901px]:border-r min-[901px]:border-line">
+          <div className="sticky top-0 z-[1] flex items-center justify-between gap-3 border-b border-line bg-surface p-4 backdrop-blur-sm">
+            <strong className="text-ink">最近 AI 任务</strong>
+            <small className="text-xs text-ink-muted">点击查看结论</small>
           </div>
           {runs.map((run) => (
             <button
               key={run.traceId}
               type="button"
-              className={`ai-diagnostic-row ${selected?.traceId === run.traceId ? 'is-active' : ''}`}
+              className={`m-2.5 grid w-[calc(100%-20px)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2.5 rounded-lg border p-3.5 text-left text-inherit transition-colors ${selected?.traceId === run.traceId ? 'border-brand-subtle bg-surface shadow-sm' : 'border-transparent bg-surface-subtle hover:border-brand-subtle hover:bg-surface hover:shadow-sm'}`}
               onClick={() => void open(run)}
             >
-              <div className="ai-diagnostic-row-title">
-                <strong>{labelTask(run)}</strong>
-                <span className={`ai-diagnostic-status is-${statusTone(run)}`}>{labelStatus(run.status, run.degraded)}</span>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <strong className="truncate text-ink">{labelTask(run)}</strong>
+                <span className={`${STATUS_PILL} ${STATUS_PILL_TONE[statusTone(run)]}`}>{labelStatus(run.status, run.degraded)}</span>
               </div>
-              <span>{run.model || '未记录模型'} · {run.requestMode || '默认请求'}</span>
-              <small>{formatDate(run.startedAt)} · {run.traceId.slice(0, 8)}</small>
+              <span className="text-xs text-ink-muted">{run.model || '未记录模型'} · {run.requestMode || '默认请求'}</span>
+              <small className="text-xs text-ink-muted">{formatDate(run.startedAt)} · {run.traceId.slice(0, 8)}</small>
             </button>
           ))}
-          {!runs.length && !loading && <div className="settings-empty">暂无 AI 诊断记录</div>}
+          {!runs.length && !loading && <div className="p-5 text-center text-sm text-ink-muted">暂无 AI 诊断记录</div>}
         </div>
 
-        <div className="ai-diagnostics-detail">
-          {!selected && <div className="settings-empty">选择一条记录查看诊断结论</div>}
+        <div className="min-w-0 overflow-auto p-[22px]">
+          {!selected && <div className="p-5 text-center text-sm text-ink-muted">选择一条记录查看诊断结论</div>}
           {selected && diagnosis && (
             <>
-              <div className="ai-diagnostics-detail-head">
+              <div className="mb-4 flex flex-col items-stretch justify-between gap-3.5 min-[901px]:flex-row min-[901px]:items-start">
                 <div>
-                  <span className="ai-diagnostics-eyebrow">{labelTask(selected)}</span>
-                  <h3>{diagnosis.title}</h3>
+                  <span className="text-xs font-extrabold tracking-[0.08em] text-brand">{labelTask(selected)}</span>
+                  <h3 className="mb-2 mt-1 text-[22px] font-semibold text-ink">{diagnosis.title}</h3>
                 </div>
-                <button type="button" className="inline-action" onClick={() => void copyTrace()}>复制诊断编号</button>
+                <Button variant="secondary" size="lg" onClick={() => void copyTrace()}>复制诊断编号</Button>
               </div>
 
-              <div className={`ai-diagnosis-card is-${diagnosis.tone}`}>
-                <div className="ai-diagnosis-main">
-                  <strong>诊断结论</strong>
-                  <p>{diagnosis.reason}</p>
-                  {diagnosis.primaryIssue && <small>{diagnosis.primaryIssue}</small>}
+              <div className="mb-3.5 grid grid-cols-1 gap-3.5 rounded-lg border border-brand-subtle bg-surface p-4 min-[1101px]:grid-cols-[minmax(0,1.35fr)_minmax(220px,0.65fr)]">
+                <div className="flex flex-col gap-2">
+                  <strong className="text-base text-ink">诊断结论</strong>
+                  <p className="m-0 leading-[1.7] text-ink-secondary">{diagnosis.reason}</p>
+                  {diagnosis.primaryIssue && <small className="text-xs text-ink-muted">{diagnosis.primaryIssue}</small>}
                 </div>
-                <div className="ai-diagnosis-impact">
-                  <strong>影响范围</strong>
-                  <p>{diagnosis.impact}</p>
+                <div className="flex flex-col gap-2">
+                  <strong className="text-base text-ink">影响范围</strong>
+                  <p className="m-0 leading-[1.7] text-ink-secondary">{diagnosis.impact}</p>
                 </div>
               </div>
 
-              <div className="ai-diagnostics-meta-grid">
-                <span><small>状态</small><strong>{labelStatus(selected.status, selected.degraded)}</strong></span>
-                <span><small>阶段</small><strong>{STAGE_LABEL[selected.stage] || selected.stage || '-'}</strong></span>
-                <span><small>模型</small><strong>{selected.model || '-'}</strong></span>
-                <span><small>耗时</small><strong>{durationText(selected)}</strong></span>
-                <span><small>项目 ID</small><strong>{selected.projectId || '-'}</strong></span>
-                <span><small>任务 ID</small><strong>{selected.taskId || '-'}</strong></span>
+              <div className="my-3.5 grid grid-cols-1 gap-2.5 min-[901px]:grid-cols-2 min-[1101px]:grid-cols-3">
+                <span className="rounded-lg border border-line bg-brand-subtle p-3 text-ink-secondary"><small className="text-xs text-ink-muted">状态</small><strong className="mt-1.5 block truncate text-ink">{labelStatus(selected.status, selected.degraded)}</strong></span>
+                <span className="rounded-lg border border-line bg-brand-subtle p-3 text-ink-secondary"><small className="text-xs text-ink-muted">阶段</small><strong className="mt-1.5 block truncate text-ink">{STAGE_LABEL[selected.stage] || selected.stage || '-'}</strong></span>
+                <span className="rounded-lg border border-line bg-brand-subtle p-3 text-ink-secondary"><small className="text-xs text-ink-muted">模型</small><strong className="mt-1.5 block truncate text-ink">{selected.model || '-'}</strong></span>
+                <span className="rounded-lg border border-line bg-brand-subtle p-3 text-ink-secondary"><small className="text-xs text-ink-muted">耗时</small><strong className="mt-1.5 block truncate text-ink">{durationText(selected)}</strong></span>
+                <span className="rounded-lg border border-line bg-brand-subtle p-3 text-ink-secondary"><small className="text-xs text-ink-muted">项目 ID</small><strong className="mt-1.5 block truncate text-ink">{selected.projectId || '-'}</strong></span>
+                <span className="rounded-lg border border-line bg-brand-subtle p-3 text-ink-secondary"><small className="text-xs text-ink-muted">任务 ID</small><strong className="mt-1.5 block truncate text-ink">{selected.taskId || '-'}</strong></span>
               </div>
 
-              <div className="ai-diagnostics-actions">
-                <strong>建议处理</strong>
-                <ol>
+              <div className="mb-[18px] mt-3.5 rounded-lg border border-brand-subtle bg-brand-subtle px-4.5 py-4">
+                <strong className="font-extrabold text-ink">建议处理</strong>
+                <ol className="mb-0 ml-0 mt-2.5 list-decimal pl-5 leading-[1.8] text-ink-secondary">
                   {diagnosis.actions.map((action) => <li key={action}>{action}</li>)}
                 </ol>
               </div>
 
-              <div className="ai-diagnostics-section-title">
+              <div className="mb-2.5 mt-[18px] flex items-center gap-2 font-extrabold text-ink">
                 <strong>阶段详情</strong>
-                {detailLoading && <small>加载中…</small>}
+                {detailLoading && <small className="font-normal text-ink-muted">加载中…</small>}
               </div>
 
               {(selected.attempts || []).map((attempt) => (
-                <article key={attempt.id} className={`ai-diagnostic-attempt is-${attempt.status === 'error' ? 'danger' : 'neutral'}`}>
-                  <div className="ai-diagnostic-attempt-head">
-                    <strong>第 {attempt.attemptNo} 次 · {PHASE_LABEL[attempt.phase] || attempt.phase}</strong>
-                    <span>{STAGE_LABEL[attempt.stage] || attempt.stage} · {labelStatus(attempt.status)}</span>
+                <article key={attempt.id} className={`mt-2.5 flex flex-col gap-2.5 rounded-lg border bg-surface p-3.5 ${attempt.status === 'error' ? 'border-[color:var(--status-danger)]' : 'border-line'}`}>
+                  <div className="flex flex-col items-start justify-between gap-3 min-[901px]:flex-row min-[901px]:items-center">
+                    <strong className="text-ink">第 {attempt.attemptNo} 次 · {PHASE_LABEL[attempt.phase] || attempt.phase}</strong>
+                    <span className="text-xs text-ink-muted">{STAGE_LABEL[attempt.stage] || attempt.stage} · {labelStatus(attempt.status)}</span>
                   </div>
-                  <div className="ai-diagnostic-attempt-metrics">
-                    <span>请求 {attempt.requestChars} 字符</span>
-                    <span>响应 {attempt.responseChars} 字符</span>
-                    {attempt.createdAt && <span>{formatDate(attempt.createdAt)}</span>}
+                  <div className="flex flex-wrap gap-2">
+                    <span className="rounded-full border border-brand-subtle bg-brand-subtle px-2 py-1 text-xs text-ink-secondary">请求 {attempt.requestChars} 字符</span>
+                    <span className="rounded-full border border-brand-subtle bg-brand-subtle px-2 py-1 text-xs text-ink-secondary">响应 {attempt.responseChars} 字符</span>
+                    {attempt.createdAt && <span className="rounded-full border border-brand-subtle bg-brand-subtle px-2 py-1 text-xs text-ink-secondary">{formatDate(attempt.createdAt)}</span>}
                   </div>
                   {(attempt.issues || []).map((issue, index) => (
-                    <p key={`${issue.code}-${index}`} className="ai-diagnostic-issue">
+                    <p key={`${issue.code}-${index}`} className="m-0 leading-[1.7] text-[var(--status-warning)]">
                       <strong>{issue.code || 'AI_DIAGNOSTIC'}</strong>：{issue.message}
-                      {issue.path && <small>位置：{issue.path}</small>}
+                      {issue.path && <small className="block text-xs text-ink-muted">位置：{issue.path}</small>}
                     </p>
                   ))}
-                  {attempt.responseShape ? <details className="ai-diagnostic-details">
-                    <summary>查看响应结构摘要</summary>
-                    <pre>{tryStringify(attempt.responseShape)}</pre>
+                  {attempt.responseShape ? <details className="mt-1">
+                    <summary className="cursor-pointer text-brand">查看响应结构摘要</summary>
+                    <pre className="max-h-[260px] overflow-auto whitespace-pre-wrap break-all rounded-[10px] bg-brand p-3 text-xs text-ink-secondary">{tryStringify(attempt.responseShape)}</pre>
                   </details> : null}
                   {attempt.hasFailureContent && !content[attempt.id] && (
-                    <button type="button" className="inline-action" onClick={() => void loadContent(selected, attempt.id)}>查看脱敏失败响应</button>
+                    <Button variant="secondary" size="lg" onClick={() => void loadContent(selected, attempt.id)}>查看脱敏失败响应</Button>
                   )}
-                  {content[attempt.id] && <pre>{content[attempt.id]}</pre>}
+                  {content[attempt.id] && <pre className="max-h-[260px] overflow-auto whitespace-pre-wrap break-all rounded-[10px] bg-brand p-3 text-xs text-ink-secondary">{content[attempt.id]}</pre>}
                 </article>
               ))}
             </>
           )}
         </div>
       </div>
-    </section>
+    </Card>
   );
 }

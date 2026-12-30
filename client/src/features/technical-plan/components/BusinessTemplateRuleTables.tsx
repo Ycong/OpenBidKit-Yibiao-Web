@@ -2,6 +2,7 @@
 // 按原表格行列渲染可编辑单元格；保存时拼成 fill-template-fields 的 rule_tables（RuleTableWriter 原地填写）。
 // 当前只支持原表已有行的原地填写，未填写内容的新增行/表格位置仍留给后续规则和页码自动编制。
 import type { BidTemplateFieldDefinition, BidTemplateLayout, BidTemplateLayoutBlock, BidTemplateRuleTableFill } from '../../../shared/api/technical-plan';
+import { Input } from '../../../shared/ui/primitives';
 
 export interface TemplateRuleTableDraft {
   text: string;
@@ -178,13 +179,13 @@ interface BusinessTemplateRuleTablesProps {
 export default function BusinessTemplateRuleTables({ tables, fields, drafts, disabled, onDraftChange }: BusinessTemplateRuleTablesProps) {
   const fieldsById = new Map(fields.map((field) => [field.id, field]));
   return (
-    <div className="business-template-rule-tables">
+    <div className="grid gap-3.5">
       {tables.map((table) => (
-        <section key={table.key} className="business-template-rule-table">
-          <h3>{table.title} · 规则表</h3>
-          <p className="business-template-rule-table-hint">按原表行列填写规则和页码内容；只提交已填写的行，未填写的空白数据行会在回填时删除。页码引用写成 {'{{YBPAGE:目录节点ID}}'} 或 {'{{YBPAGE:目录节点ID|text}}'}。</p>
-          <div className="business-template-rule-table-wrap">
-            <table className={table.borders ? 'has-borders' : undefined}>
+        <section key={table.key} className="overflow-hidden rounded-lg border border-line bg-surface">
+          <h3 className="m-0 border-b border-line bg-brand-subtle px-3.5 py-2.5 text-[13px] font-extrabold text-brand">{table.title} · 规则表</h3>
+          <p className="m-0 border-b border-brand-subtle px-3.5 py-2 text-xs leading-[1.5] text-ink-secondary">按原表行列填写规则和页码内容；只提交已填写的行，未填写的空白数据行会在回填时删除。页码引用写成 {'{{YBPAGE:目录节点ID}}'} 或 {'{{YBPAGE:目录节点ID|text}}'}。</p>
+          <div className="overflow-x-auto px-3.5 pb-3.5 pt-2.5">
+            <table className="w-full border-collapse text-xs leading-[1.6]">
               {table.columns.length > 0 && (
                 <colgroup>
                   {table.columns.map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
@@ -198,13 +199,17 @@ export default function BusinessTemplateRuleTables({ tables, fields, drafts, dis
                         key={cellIndex}
                         colSpan={cell.colSpan}
                         rowSpan={cell.rowSpan}
-                        className={cell.fieldIds.length ? 'is-rule-cell' : undefined}
+                        className={`align-middle [overflow-wrap:anywhere] ${
+                          cell.fieldIds.length
+                            ? 'border border-brand-subtle bg-brand-subtle p-1'
+                            : `border px-1.5 py-[5px] ${table.borders ? 'border-brand-subtle' : 'border-transparent'}`
+                        }`}
                       >
                         {cell.fieldIds.length ? (
                           cell.fieldIds.map((fieldId) => {
                             const field = fieldsById.get(fieldId);
                             return (
-                              <input
+                              <Input
                                 key={fieldId}
                                 type="text"
                                 value={drafts[fieldId]?.text || ''}
@@ -213,6 +218,7 @@ export default function BusinessTemplateRuleTables({ tables, fields, drafts, dis
                                 title={field?.instruction || field?.name}
                                 disabled={disabled}
                                 onChange={(event) => onDraftChange(fieldId, { text: event.target.value })}
+                                className="h-[30px] min-w-[96px] rounded-lg border-brand-subtle bg-surface px-2 text-xs"
                               />
                             );
                           })

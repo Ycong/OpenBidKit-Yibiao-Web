@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isLibreOfficeRequiredMessage, MarkdownFullscreenViewer, MarkdownRenderer, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { Button, Card } from '../../../shared/ui/primitives';
 import { useConfirmAction } from '../hooks/useConfirmAction';
 import type { FileParserProvider } from '../../../shared/types';
 import type { TechnicalPlanOriginalPlanFile, TechnicalPlanState, TechnicalPlanTenderFile, TechnicalPlanTenderSourceFile, TechnicalPlanWorkflowKind } from '../types';
@@ -19,11 +20,11 @@ const documentLabels = {
 
 function DocumentFilePill({ file }: { file: TechnicalPlanTenderFile | TechnicalPlanOriginalPlanFile }) {
   return (
-    <div className="technical-document-file-pill">
-      <div className="technical-document-file-icon">MD</div>
-      <div className="technical-document-file-info">
-        <strong>{file.fileName}</strong>
-        <span>{[file.parserLabel, `${file.markdownChars} 字`].filter(Boolean).join(' · ')}</span>
+    <div className="flex min-w-0 items-center gap-3 rounded-lg border border-line bg-surface p-3">
+      <div className="grid h-[46px] w-[46px] flex-[0_0_46px] place-items-center rounded-lg bg-surface text-xs font-black text-ink">MD</div>
+      <div className="grid min-w-0 flex-1 gap-1">
+        <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-ink">{file.fileName}</strong>
+        <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] text-ink-secondary">{[file.parserLabel, `${file.markdownChars} 字`].filter(Boolean).join(' · ')}</span>
       </div>
     </div>
   );
@@ -248,80 +249,90 @@ function DocumentAnalysisPage({
   const activeTenderSourceLoading = activeTenderSource && loadingTenderSourceId === activeTenderSource.id;
 
   return (
-    <div className={`plan-step-body document-analysis-page technical-document-page${hasSectionHint ? ' has-section-hint' : ''}${hasDocumentTabs ? ' has-document-tabs' : ''}`}>
-      <section className="technical-document-upload-board">
-        <div className="technical-document-page-title">
+    <div className={`grid h-full min-h-0 flex-1 gap-4 overflow-hidden ${
+      hasSectionHint && hasDocumentTabs
+        ? 'grid-rows-[auto_auto_auto_minmax(0,1fr)]'
+        : hasSectionHint || hasDocumentTabs
+          ? 'grid-rows-[auto_auto_minmax(0,1fr)]'
+          : 'grid-rows-[auto_minmax(0,1fr)]'
+    } max-[860px]:overflow-auto ${
+      hasSectionHint || hasDocumentTabs
+        ? 'max-[860px]:grid-rows-[auto_auto_auto_auto]'
+        : 'max-[860px]:grid-rows-[auto_auto_auto]'
+    }`}>
+      <Card className="grid gap-3.5 px-6 pb-[22px] pt-5">
+        <div className="flex items-center justify-between gap-[18px] max-[860px]:flex-col max-[860px]:items-stretch">
           <div>
-            <span className="section-kicker">STEP 01</span>
-            <h2>选择标书</h2>
-            <p>默认解析方案：{configuredParserLabel}</p>
+            <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">STEP 01</span>
+            <h2 className="mt-2 text-[28px] font-bold tracking-[-0.035em] text-ink">选择标书</h2>
+            <p className="mt-1.5 text-ink-secondary">默认解析方案：{configuredParserLabel}</p>
           </div>
         </div>
 
-        <div className="technical-document-upload-stack">
-          <article className="technical-document-upload-row">
-            <div className="technical-document-upload-label">
-              <span>01</span>
-              <strong>招标文件</strong>
+        <div className="grid gap-3">
+          <article className="grid min-h-[86px] grid-cols-[168px_minmax(180px,1fr)_auto] items-center gap-4 rounded-lg border border-line bg-surface py-3.5 pl-[22px] pr-[18px] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch">
+            <div className="grid gap-[5px]">
+              <span className="w-max rounded-full bg-brand-subtle px-2 py-1 text-xs font-extrabold text-brand">01</span>
+              <strong className="text-[19px] text-ink">招标文件</strong>
             </div>
-            <div className="technical-document-upload-content">
+            <div className="min-w-0">
               {tenderFile ? (
                 <DocumentFilePill file={tenderFile} />
               ) : (
-                <div className="technical-document-empty-upload">
-                  <strong>等待招标文件</strong>
-                  <span>用于解析项目概况、技术要求、评分项和后续正文约束。</span>
+                <div className="grid min-h-[58px] content-center gap-1 rounded-lg border border-brand-subtle bg-surface px-3.5 py-2.5">
+                  <strong className="text-sm text-ink">等待招标文件</strong>
+                  <span className="text-[13px] text-ink-secondary">用于解析项目概况、技术要求、评分项和后续正文约束。</span>
                 </div>
               )}
             </div>
-            <div className="technical-document-upload-actions">
-              <button type="button" className="primary-action" onClick={() => void importTenderDocument()} disabled={isBusy}>
+            <div className="flex min-w-[104px] flex-wrap justify-end gap-2.5 max-[1100px]:min-w-0 max-[1100px]:justify-start">
+              <Button size="lg" className="min-w-24 whitespace-nowrap" onClick={() => void importTenderDocument()} disabled={isBusy}>
                 {busy === 'tender' ? '解析中...' : tenderFile ? '替换' : '上传'}
-              </button>
+              </Button>
             </div>
           </article>
 
           {isExpansionWorkflow && (
-            <article className="technical-document-upload-row original-plan-row">
-              <div className="technical-document-upload-label">
-                <span>02</span>
-                <strong>原方案</strong>
+            <article className="grid min-h-[86px] grid-cols-[168px_minmax(180px,1fr)_auto] items-center gap-4 rounded-lg border border-line bg-surface py-3.5 pl-[22px] pr-[18px] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch">
+              <div className="grid gap-[5px]">
+                <span className="w-max rounded-full bg-brand-subtle px-2 py-1 text-xs font-extrabold text-brand">02</span>
+                <strong className="text-[19px] text-ink">原方案</strong>
               </div>
-              <div className="technical-document-upload-content">
+              <div className="min-w-0">
                 {originalPlanFile ? (
                   <DocumentFilePill file={originalPlanFile} />
                 ) : (
-                  <div className="technical-document-empty-upload">
-                    <strong>等待原方案</strong>
-                    <span>上传已经写好的技术方案，后续用于优化和扩充。</span>
+                  <div className="grid min-h-[58px] content-center gap-1 rounded-lg border border-brand-subtle bg-surface px-3.5 py-2.5">
+                    <strong className="text-sm text-ink">等待原方案</strong>
+                    <span className="text-[13px] text-ink-secondary">上传已经写好的技术方案，后续用于优化和扩充。</span>
                   </div>
                 )}
               </div>
-              <div className="technical-document-upload-actions">
-                <button type="button" className="primary-action" onClick={() => void importOriginalPlanDocument()} disabled={isBusy}>
+              <div className="flex min-w-[104px] flex-wrap justify-end gap-2.5 max-[1100px]:min-w-0 max-[1100px]:justify-start">
+                <Button size="lg" className="min-w-24 whitespace-nowrap" onClick={() => void importOriginalPlanDocument()} disabled={isBusy}>
                   {busy === 'originalPlan' ? '解析中...' : originalPlanFile ? '替换' : '上传'}
-                </button>
+                </Button>
               </div>
             </article>
           )}
         </div>
-      </section>
+      </Card>
 
       {selectedSectionTitle && (
-        <section className="analysis-section-hint">
-          <strong>投标范围：</strong>
+        <section className="flex flex-wrap items-center gap-2 rounded-lg border border-brand-subtle bg-surface px-4 py-3 text-[13px] text-ink-secondary">
+          <strong className="text-ink">投标范围：</strong>
           <span>{selectedSectionTitle}</span>
         </section>
       )}
 
       {hasDocumentTabs && (
-        <div className="document-switch-tabs" role="tablist" aria-label="技术方案文件正文切换">
+        <div className="inline-flex w-max max-w-full items-center gap-1 rounded-full border border-line bg-surface-subtle p-1 shadow-sm max-[860px]:w-full max-[860px]:overflow-x-auto" role="tablist" aria-label="技术方案文件正文切换">
           {documentTabs.map((tab) => {
             const isActive = tab.id === activeDocumentTab;
             return (
               <button
                 type="button"
-                className={`document-switch-tab${isActive ? ' is-active' : ''}`}
+                className={`inline-flex min-h-[38px] min-w-[116px] items-center justify-center rounded-full border-0 px-[18px] py-[9px] text-center transition-colors max-[860px]:flex-[1_0_auto] ${isActive ? 'bg-surface text-ink shadow-sm' : 'bg-transparent text-ink-secondary'}`}
                 role="tab"
                 aria-selected={isActive}
                 aria-controls={`technical-document-panel-${tab.id}`}
@@ -329,42 +340,42 @@ function DocumentAnalysisPage({
                 key={tab.id}
                 onClick={() => setActiveDocumentTab(tab.id)}
               >
-                <strong>{tab.label}</strong>
+                <strong className="text-[15px]">{tab.label}</strong>
               </button>
             );
           })}
         </div>
       )}
 
-      <section
-        className="technical-document-reader-card analysis-markdown-card"
+      <Card
+        className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden max-[860px]:min-h-[560px]"
         role={hasDocumentTabs ? 'tabpanel' : undefined}
         id={hasDocumentTabs ? `technical-document-panel-${activeDocumentTab}` : undefined}
         aria-labelledby={hasDocumentTabs ? `document-switch-tab-${activeDocumentTab}` : undefined}
       >
-        <div className="analysis-result-head technical-document-reader-head">
-          <strong>{documentLabels[visibleDocumentTab]}内容</strong>
-          <span>{activeFile ? `${activeFile.fileName} · ${activeFile.markdownChars} 字` : '等待上传'}</span>
+        <div className="flex min-w-0 items-center justify-between gap-3 border-b border-line px-5 py-[18px] max-[860px]:flex-col max-[860px]:items-stretch">
+          <strong className="text-[18px] text-ink">{documentLabels[visibleDocumentTab]}内容</strong>
+          <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] text-ink-muted">{activeFile ? `${activeFile.fileName} · ${activeFile.markdownChars} 字` : '等待上传'}</span>
         </div>
 
         {activeTenderSourceLoading ? (
-          <div className="markdown-empty-state">
+          <div className="markdown-empty-state min-h-0">
             <strong>正在读取招标文件正文...</strong>
             <p>文件较大时需要稍等片刻。</p>
           </div>
         ) : activeMarkdown ? (
-          <MarkdownFullscreenViewer title={`${documentLabels[visibleDocumentTab]}全屏预览`}>
+          <MarkdownFullscreenViewer className="markdown-viewer min-h-0" title={`${documentLabels[visibleDocumentTab]}全屏预览`}>
             <MarkdownRenderer>
               {activeMarkdown}
             </MarkdownRenderer>
           </MarkdownFullscreenViewer>
         ) : (
-          <div className="markdown-empty-state">
+          <div className="markdown-empty-state min-h-0">
             <strong>尚未导入{documentLabels[visibleDocumentTab]}</strong>
             <p>{readerEmptyText}</p>
           </div>
         )}
-      </section>
+      </Card>
 
       {wipeConfirmDialog}
     </div>

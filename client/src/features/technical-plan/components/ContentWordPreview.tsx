@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { OutlineItem } from '../../../shared/types';
 import type { ExportFormatConfig } from '../../../shared/types/exportFormat';
 import { previewWord } from '../../../shared/api/export';
+import { Button } from '../../../shared/ui/primitives';
 
 interface ContentWordPreviewProps {
   outline: OutlineItem[];
@@ -18,9 +19,14 @@ function WordDocumentStatus({ onRetry }: { onRetry: () => void }) {
   const loading = useEditorState((snapshot) => snapshot.isLoading || Boolean(snapshot.isOpening));
   if (!error && !loading) return null;
   return (
-    <div className="content-word-status" role={error ? 'alert' : 'status'}>
+    <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-ink-secondary" role={error ? 'alert' : 'status'}>
       <strong>{error ? 'Word 加载失败' : '正在打开 Word…'}</strong>
-      {error && <><p>{error}</p><button type="button" className="secondary-action" onClick={onRetry}>重新加载</button></>}
+      {error && (
+        <>
+          <p className="m-0 max-w-[560px] text-[13px] leading-[1.6]">{error}</p>
+          <Button variant="secondary" size="lg" type="button" onClick={onRetry}>重新加载</Button>
+        </>
+      )}
     </div>
   );
 }
@@ -67,10 +73,10 @@ export default function ContentWordPreview({ outline, exportFormat, projectName,
   }, [requestVersion, reloadVersion]);
 
   return (
-    <div className="content-word-preview yb-paper-scope" aria-label="Word 只读预览">
+    <div className="yb-paper-scope relative flex h-full min-h-0 flex-col" aria-label="Word 只读预览">
       {document && (
         <DocxEditor
-          className="content-word-editor"
+          className="min-h-0 flex-1"
           document={document}
           mode="view"
           chrome={false}
@@ -82,10 +88,21 @@ export default function ContentWordPreview({ outline, exportFormat, projectName,
         </DocxEditor>
       )}
       {(!document || error || loading) && (
-        <div className={`content-word-status${document ? ' is-notice' : ''}`} role={error ? 'alert' : 'status'}>
+        <div
+          className={`flex flex-col items-center justify-center gap-2 text-center text-ink-secondary ${
+            document
+              ? 'absolute bottom-3 left-3 right-3 rounded-lg border border-line bg-surface px-3.5 py-2.5'
+              : 'p-6'
+          }`}
+          role={error ? 'alert' : 'status'}
+        >
           <strong>{error ? 'Word 预览失败' : loading ? '正在生成 Word 预览…' : requested ? '该小节尚无可预览正文' : '点击小节查看当前正文'}</strong>
-          {error ? <p>{error}</p> : !loading && <p>每次点击小节或重新加载，都会按当前内容生成预览，后续流程仍可能修改正文。</p>}
-          {!loading && <button type="button" className="secondary-action" onClick={retry}>重新加载</button>}
+          {error ? (
+            <p className="m-0 max-w-[560px] text-[13px] leading-[1.6]">{error}</p>
+          ) : !loading && (
+            <p className="m-0 max-w-[560px] text-[13px] leading-[1.6]">每次点击小节或重新加载，都会按当前内容生成预览，后续流程仍可能修改正文。</p>
+          )}
+          {!loading && <Button variant="secondary" size="lg" type="button" onClick={retry}>重新加载</Button>}
         </div>
       )}
     </div>
