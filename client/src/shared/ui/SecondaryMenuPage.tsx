@@ -21,7 +21,8 @@ function SecondaryMenuPage({ menuItem }: SecondaryMenuPageProps) {
 
   const firstNavigable = children.find((item) => !item.notice);
   useEffect(() => {
-    if (firstNavigable) void navigateToSection(firstNavigable.id);
+    // 用 replace 跳转，避免「直达分组路径 → 自动跳子页 → 后退回分组路径 → 再跳子页」的死循环。
+    if (firstNavigable) void navigateToSection(firstNavigable.id, { replace: true });
   }, [firstNavigable?.id, navigateToSection]);
 
   const handleItemClick = (item: AppSubMenuItem) => {

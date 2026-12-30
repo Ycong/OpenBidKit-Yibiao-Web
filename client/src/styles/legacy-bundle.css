@@ -1,5 +1,4 @@
-/* 仅保留排版基础设施（旧变量桥接与 Markdown 排版），业务样式已全部迁入
- * components 层的 enterprise-p*-compat.css 或 Tailwind 语义原语。
+/* 仅保留 Markdown 排版基础设施；旧变量桥接与基础 reset 已并入
+ * design-tokens.css（components 层），旧业务样式迁入 enterprise-p*-compat.css 或 Tailwind 语义原语。
  */
-@import './tokens.css';
 @import './shared-markdown.css';

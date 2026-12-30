@@ -4,9 +4,9 @@
   min-height: 460px;
   overflow: auto;
   padding: 28px 32px 36px;
-  color: #243048;
+  color: var(--text-primary);
   line-height: 1.78;
-  background: linear-gradient(180deg, rgba(248, 250, 253, 0.68), #ffffff 22%);
+  background: var(--bg-surface);
 }
 
 .markdown-viewer > *:first-child {
@@ -91,18 +91,18 @@
 .markdown-viewer blockquote {
   padding: 12px 16px;
   color: var(--yb-text-soft);
-  background: rgba(33, 116, 253, 0.06);
-  border-left: 4px solid var(--yb-primary);
-  border-radius: 0 14px 14px 0;
+  background: var(--brand-subtle);
+  border-left: 4px solid var(--brand);
+  border-radius: 0 8px 8px 0;
 }
 
 .markdown-viewer .markdown-table-scroll {
   width: 100%;
   max-height: min(72vh, 680px);
   overflow: auto;
-  background: #ffffff;
+  background: var(--bg-surface);
   border: 1px solid var(--yb-border-soft);
-  border-radius: 14px;
+  border-radius: 8px;
   scrollbar-gutter: stable;
 }
 
@@ -123,7 +123,7 @@
   vertical-align: top;
   overflow-wrap: anywhere;
   white-space: normal;
-  background: #ffffff;
+  background: var(--bg-surface);
   border-right: 1px solid var(--yb-border-soft);
   border-bottom: 1px solid var(--yb-border-soft);
 }
@@ -142,7 +142,7 @@
   top: 0;
   z-index: 2;
   color: var(--yb-text);
-  background: #f1f6ff;
+  background: var(--bg-surface-subtle);
 }
 
 .markdown-viewer th:first-child,
@@ -154,26 +154,26 @@
 
 .markdown-viewer th:first-child {
   z-index: 3;
-  background: #eaf2ff;
+  background: var(--bg-surface-subtle);
 }
 
 .markdown-viewer td:first-child {
   z-index: 1;
-  background: #fbfdff;
+  background: var(--bg-surface);
 }
 
 .markdown-viewer code {
   padding: 2px 6px;
-  color: #155bd7;
-  background: rgba(33, 116, 253, 0.08);
-  border-radius: 8px;
+  color: var(--brand);
+  background: var(--brand-subtle);
+  border-radius: 6px;
 }
 
 .markdown-viewer pre {
   overflow: auto;
   padding: 16px;
   background: #101828;
-  border-radius: 16px;
+  border-radius: 8px;
 }
 
 .markdown-viewer pre code {
@@ -184,7 +184,7 @@
 
 .markdown-viewer img {
   max-width: 100%;
-  border-radius: 14px;
+  border-radius: 8px;
 }
 
 .markdown-viewer p:has(> img:only-child),
@@ -192,7 +192,7 @@
   text-align: center;
 }
 
-/* ── 导出格式预览 — 正文样式 ──────────────────────── */
+/* ── 导出格式预览 — 正文样式（纸张预览，始终白纸黑字） ──────────────────────── */
 .markdown-viewer.export-format-preview {
   width: min(100%, var(--ef-page-width, 100%));
   height: 100%;
@@ -202,9 +202,9 @@
   font-size: var(--ef-body-size, inherit);
   text-align: var(--ef-body-align, inherit);
   line-height: var(--ef-body-line-height, inherit);
-  color: inherit;
-  background: #ffffff;
-  box-shadow: var(--yb-shadow), 0 0 1px rgba(0, 0, 0, 0.06);
+  color: var(--paper-text);
+  background: var(--paper-bg);
+  box-shadow: var(--yb-shadow);
 }
 .markdown-viewer.export-format-preview p {
   margin-top: var(--ef-body-spacing-before, 0);
@@ -365,10 +365,10 @@
   margin: 20px 0;
   place-items: center;
   padding: 18px;
-  background: linear-gradient(180deg, rgba(248, 250, 253, 0.92), #ffffff);
+  background: var(--bg-surface);
   border: 1px solid var(--yb-border-soft);
-  border-radius: 18px;
-  box-shadow: 0 14px 34px rgba(33, 116, 253, 0.08);
+  border-radius: 8px;
+  box-shadow: var(--yb-shadow-sm);
 }
 
 .mermaid-preview-card > span {
@@ -391,7 +391,7 @@
   display: grid;
   width: 100%;
   gap: 8px;
-  color: #c83220;
+  color: var(--status-danger);
 }
 
 .mermaid-preview-error strong {
@@ -399,7 +399,7 @@
 }
 
 .mermaid-preview-error small {
-  color: #a84235;
+  color: var(--status-danger);
 }
 
 .mermaid-preview-error pre {
@@ -427,10 +427,10 @@
   transform: translate(-50%, -50%);
   gap: 16px;
   padding: 20px;
-  background: #ffffff;
-  border: 1px solid rgba(228, 233, 240, 0.88);
-  border-radius: 24px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.26);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  box-shadow: var(--yb-shadow-lg);
 }
 
 .image-preview-close {
@@ -444,15 +444,15 @@
   color: var(--yb-text-soft);
   font-size: 22px;
   line-height: 1;
-  background: rgba(248, 250, 253, 0.92);
+  background: var(--bg-surface);
   border: 1px solid var(--yb-border-soft);
   border-radius: 999px;
 }
 
 .image-preview-close:hover {
-  color: var(--yb-primary);
-  background: #ffffff;
-  border-color: rgba(33, 116, 253, 0.22);
+  color: var(--brand);
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-strong);
 }
 
 .image-preview-card h2 {
@@ -468,7 +468,7 @@
   max-height: calc(100vh - 178px);
   justify-self: center;
   object-fit: contain;
-  border-radius: 18px;
+  border-radius: 8px;
 }
 
 .markdown-empty-state {
@@ -478,7 +478,7 @@
   justify-items: center;
   padding: 48px;
   text-align: center;
-  background: linear-gradient(180deg, rgba(248, 250, 253, 0.68), #ffffff 34%);
+  background: var(--bg-surface);
 }
 
 .markdown-empty-state strong {
@@ -515,21 +515,21 @@
   z-index: 5;
   height: 28px;
   padding: 0 10px;
-  color: var(--yb-primary);
+  color: var(--brand);
   font-size: 12px;
   font-weight: 800;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(33, 116, 253, 0.18);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
   border-radius: 999px;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--yb-shadow-sm);
   cursor: pointer;
   transition: background var(--yb-duration-fast) ease, border-color var(--yb-duration-fast) ease, color var(--yb-duration-fast) ease, transform var(--yb-duration-fast) ease;
 }
 
 .markdown-fullscreen-trigger:hover:not(:disabled) {
-  color: #155bd7;
-  background: #ffffff;
-  border-color: rgba(33, 116, 253, 0.34);
+  color: var(--brand-hover);
+  background: var(--bg-surface-elevated);
+  border-color: var(--brand);
 }
 
 .markdown-fullscreen-trigger:disabled {
@@ -555,7 +555,7 @@
   min-height: 0;
   overflow: hidden;
   padding: 0;
-  background: radial-gradient(circle at 18% 0%, rgba(229, 240, 255, 0.9), #f7fbff 42%, #eef5ff 100%);
+  background: var(--bg-canvas);
   border: 0;
   outline: none;
 }
@@ -580,20 +580,20 @@
   z-index: 3;
   height: 38px;
   padding: 0 16px;
-  color: var(--yb-primary);
+  color: var(--brand);
   font-size: 14px;
   font-weight: 800;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(33, 116, 253, 0.22);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
   border-radius: 999px;
-  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.16);
+  box-shadow: var(--yb-shadow-sm);
   cursor: pointer;
   transition: background var(--yb-duration-fast) ease, border-color var(--yb-duration-fast) ease, color var(--yb-duration-fast) ease;
 }
 
 .markdown-fullscreen-close:hover {
-  background: #ffffff;
-  border-color: rgba(33, 116, 253, 0.38);
+  background: var(--bg-surface-elevated);
+  border-color: var(--brand);
 }
 
 .markdown-fullscreen-content {
@@ -611,9 +611,9 @@
   min-height: 0;
   justify-self: center;
   overflow: auto;
-  background: #ffffff;
-  border: 1px solid rgba(228, 233, 240, 0.88);
-  border-radius: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
   box-shadow: var(--yb-shadow);
 }
 
@@ -627,7 +627,7 @@
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
-  background: linear-gradient(180deg, rgba(248, 250, 253, 0.68), #ffffff 22%);
+  background: var(--bg-surface);
 }
 
 .markdown-editor-toolbar {
@@ -636,7 +636,7 @@
   align-items: center;
   gap: 4px;
   padding: 10px 14px;
-  background: #ffffff;
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--yb-border-soft);
 }
 
@@ -660,8 +660,8 @@
 }
 
 .markdown-editor-toolbar button:hover:not(:disabled) {
-  color: var(--yb-primary);
-  background: rgba(33, 116, 253, 0.08);
+  color: var(--brand);
+  background: var(--brand-subtle);
 }
 
 .markdown-editor-toolbar button:disabled {
@@ -672,16 +672,16 @@
 .markdown-editor-toolbar .markdown-editor-fullscreen-trigger {
   width: auto;
   padding: 0 12px;
-  color: var(--yb-primary);
+  color: var(--brand);
   font-weight: 800;
-  background: rgba(33, 116, 253, 0.08);
-  border-color: rgba(33, 116, 253, 0.12);
+  background: var(--brand-subtle);
+  border-color: var(--brand-subtle);
   border-radius: 999px;
 }
 
 .markdown-editor-toolbar .markdown-editor-fullscreen-trigger:hover:not(:disabled) {
-  color: #155bd7;
-  background: rgba(33, 116, 253, 0.13);
+  color: var(--brand-hover);
+  background: var(--brand-subtle);
 }
 
 .markdown-editor-textarea {
@@ -694,7 +694,7 @@
   font-family: Consolas, 'Microsoft YaHei UI', monospace;
   font-size: 14px;
   line-height: 1.72;
-  background: #ffffff;
+  background: var(--bg-surface);
   border: 0;
   outline: none;
   resize: none;
@@ -708,7 +708,7 @@
 .markdown-editor-textarea:disabled {
   color: var(--yb-text-muted);
   cursor: not-allowed;
-  background: rgba(248, 250, 253, 0.78);
+  background: var(--bg-surface-subtle);
 }
 
 .markdown-editor-fullscreen-dialog {
@@ -721,10 +721,10 @@
   align-self: center;
   justify-self: center;
   overflow: hidden;
-  background: #ffffff;
-  border: 1px solid rgba(228, 233, 240, 0.9);
-  border-radius: 24px;
-  box-shadow: 0 28px 72px rgba(23, 32, 51, 0.18);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  box-shadow: var(--yb-shadow-lg);
 }
 
 .content-editor-empty {
@@ -745,7 +745,7 @@
   .markdown-editor-fullscreen-body {
     width: calc(100vw - 28px);
     height: calc(100vh - 28px);
-    border-radius: 18px;
+    border-radius: 10px;
   }
 }
 
@@ -758,9 +758,55 @@
   min-width: 160px;
   min-height: 72px;
   padding: 12px 16px;
-  border: 1px dashed rgba(148, 163, 184, 0.7);
+  border: 1px dashed var(--border-strong);
   border-radius: 10px;
   color: var(--yb-text-muted);
   font-size: 13px;
-  background: rgba(248, 250, 252, 0.7);
+  background: var(--bg-surface-subtle);
+}
+
+/* 纸张隔离区（Word / 模板 / 导出预览）：无论浅色或深色主题始终保持白纸黑字 */
+.yb-paper-scope .markdown-viewer,
+.yb-paper-scope .markdown-editor,
+.yb-paper-scope .markdown-editor-toolbar,
+.yb-paper-scope .markdown-editor-textarea,
+.yb-paper-scope .markdown-viewer .markdown-table-scroll,
+.yb-paper-scope .markdown-viewer th,
+.yb-paper-scope .markdown-viewer td,
+.yb-paper-scope .markdown-viewer td:first-child {
+  color: var(--paper-text);
+  background: var(--paper-bg);
+}
+
+.yb-paper-scope .markdown-viewer th,
+.yb-paper-scope .markdown-viewer th:first-child {
+  background: var(--paper-surface-subtle);
+  border-color: var(--paper-border);
+}
+
+.yb-paper-scope .markdown-viewer td,
+.yb-paper-scope .markdown-viewer .markdown-table-scroll {
+  border-color: var(--paper-border);
+}
+
+.yb-paper-scope .markdown-viewer blockquote {
+  color: var(--paper-text);
+  background: var(--paper-surface-subtle);
+}
+
+.yb-paper-scope .markdown-viewer h1,
+.yb-paper-scope .markdown-viewer h2,
+.yb-paper-scope .markdown-viewer h3,
+.yb-paper-scope .markdown-viewer h4 {
+  color: var(--paper-text);
+}
+
+/* 商务模板版式预览：纸张区域同样保持白纸黑字 */
+.yb-paper-scope .business-template-preview-pages {
+  background: var(--paper-surface-subtle);
+}
+
+.yb-paper-scope .business-template-preview-pages > p {
+  color: var(--paper-text);
+  background: var(--paper-bg);
 }

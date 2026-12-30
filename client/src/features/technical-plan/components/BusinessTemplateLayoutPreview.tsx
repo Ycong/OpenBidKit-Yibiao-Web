@@ -145,7 +145,7 @@ export default function BusinessTemplateLayoutPreview({ layout, fields, drafts }
   }
 
   return (
-    <div className="business-template-preview" role="document" aria-label="商务模板版式预览">
+    <div className="business-template-preview yb-paper-scope" role="document" aria-label="商务模板版式预览">
       <div className="business-template-preview-pages">{renderBlocks(layout.blocks || [])}</div>
       <p className="business-template-preview-hint">
         按最终商务模板的原段落、表格与字段位置只读预览；字段占位以〔〕标出，填写后此处会显示对应值。Word 中最终页码与分页以导出结果为准。

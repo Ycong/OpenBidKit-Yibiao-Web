@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FloatingToolbar, isLibreOfficeRequiredMessage, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
-import type { FloatingToolbarGroup } from '../../../shared/ui';
+import { isLibreOfficeRequiredMessage, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import type { WorkflowActionGroup } from '../../../shared/ui/primitives';
 import type { DuplicateAnalysisStatus, DuplicateAnalysisTabId, DuplicateCheckStep, DuplicateCheckTaskState, DuplicateCheckWorkspaceState, DuplicateContentAnalysisState, DuplicateImageAnalysisState, DuplicateMetadataAnalysisState, DuplicateOutlineAnalysisState, LocalFileSelection } from '../../../shared/types';
 import { hasExportableDuplicateResults } from '../exportState';
-import { Badge, PageHeader } from '../../../shared/ui/primitives';
+import { Badge, PageHeader, WorkflowActionBar } from '../../../shared/ui/primitives';
 import { pageShell, panelCard } from '../../../shared/ui/patterns';
 
 const guideItems = [
@@ -908,7 +908,7 @@ function DuplicateCheckPage() {
     switchStep(nextStep);
   };
 
-  const toolbarGroups: FloatingToolbarGroup[] = [
+  const toolbarGroups: WorkflowActionGroup[] = [
     ...(step === 'analysis' ? [{
       id: 'duplicate-check-export',
       actions: [{
@@ -1075,7 +1075,7 @@ function DuplicateCheckPage() {
         <DuplicateAnalysisPane activeTab={activeAnalysisTab} onTabChange={setActiveAnalysisTab} metadataAnalysis={metadataAnalysis} outlineAnalysis={outlineAnalysis} contentAnalysis={contentAnalysis} imageAnalysis={imageAnalysis} bidFiles={bidFiles} startingAnalysis={startingAnalysis || analysisTask?.status === 'running'} onRerun={() => startDuplicateAnalysis(true)} />
       )}
 
-      <FloatingToolbar groups={toolbarGroups} label="标书查重工具条" />
+      <WorkflowActionBar groups={toolbarGroups} label="标书查重工具条" />
     </div>
   );
 }

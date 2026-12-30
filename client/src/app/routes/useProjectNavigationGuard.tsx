@@ -12,6 +12,11 @@ import type { SectionId } from '../../shared/types/navigation';
  * 从 SecondaryMenuPage 抽离的全局项目导航守卫（P1）。
  * 侧栏树形菜单一步直达业务页时触发；深链/刷新由 ProjectScopedGuard 兜底。
  */
+export interface NavigateToSectionOptions {
+  /** 自动跳转场景（如分组路由重定向）用 replace，避免浏览器后退回到分组路径又再次跳转的死循环。 */
+  replace?: boolean;
+}
+
 export function useProjectNavigationGuard() {
   const { projects, activeProjectId, switchTo, createAndSwitch } = useProject();
   const { showToast } = useToast();
@@ -21,8 +26,8 @@ export function useProjectNavigationGuard() {
   const [showCreate, setShowCreate] = useState(false);
   const [pendingSection, setPendingSection] = useState<SectionId>('technical-plan');
 
-  const navigateToSection = useCallback(async (section: SectionId) => {
-    const go = (target: SectionId) => navigate(sectionIdToPath(target));
+  const navigateToSection = useCallback(async (section: SectionId, options?: NavigateToSectionOptions) => {
+    const go = (target: SectionId) => navigate(sectionIdToPath(target), { replace: options?.replace });
 
     if (section === 'technical-plan') {
       const incomplete = [...projects]

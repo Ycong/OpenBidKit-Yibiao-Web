@@ -1,9 +1,26 @@
+import type { ReactNode } from 'react';
 import { Button } from './Button';
 import { StickyActionBar } from './StickyActionBar';
 import type { ButtonProps } from './Button';
-import type { FloatingToolbarActionVariant, FloatingToolbarGroup } from '../FloatingToolbar';
 
-const variantMap: Record<FloatingToolbarActionVariant, ButtonProps['variant']> = {
+export type WorkflowActionVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warning' | 'success';
+
+export interface WorkflowAction {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  tooltip?: string;
+  disabled?: boolean;
+  variant?: WorkflowActionVariant;
+  onClick: () => void;
+}
+
+export interface WorkflowActionGroup {
+  id: string;
+  actions: WorkflowAction[];
+}
+
+const variantMap: Record<WorkflowActionVariant, ButtonProps['variant']> = {
   primary: 'primary',
   secondary: 'secondary',
   ghost: 'ghost',
@@ -13,8 +30,8 @@ const variantMap: Record<FloatingToolbarActionVariant, ButtonProps['variant']> =
 };
 
 interface WorkflowActionBarProps {
-  groups: FloatingToolbarGroup[];
-  status?: React.ReactNode;
+  groups: WorkflowActionGroup[];
+  status?: ReactNode;
   label?: string;
 }
 

@@ -1,7 +1,7 @@
 /* P3 迁移期语义兼容样式：仅覆盖尚未逐项重构的内部子视图/弹窗类名。
  * 全部使用语义 token，不写死品牌色/画布色；随对应组件迁移逐批删除。
  */
-@layer components {
+@layer legacy {
   /* 知识库文档查看器、分析调试与全局检索 */
   .knowledge-viewer-page,
   .knowledge-workspace-bar,

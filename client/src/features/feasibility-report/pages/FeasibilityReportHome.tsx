@@ -1,7 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type FloatingToolbarGroup } from '../../../shared/ui/FloatingToolbar';
-import { Stepper, WorkflowActionBar, type StepperProps } from '../../../shared/ui/primitives';
+import { Stepper, WorkflowActionBar, type WorkflowActionGroup, type StepperProps } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui';
 import { feasibilityReportApi, feasibilityErrorMessage } from '../../../shared/api/feasibility-report';
 import { sseManager } from '../../../shared/api/sse';
@@ -454,7 +453,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
     onClick: () => { void goToOffset(-1); },
   };
 
-  const toolbarGroups: FloatingToolbarGroup[] = [
+  const toolbarGroups: WorkflowActionGroup[] = [
     {
       id: 'feasibility-reset',
       actions: [{ id: 'reset', label: '重置', variant: 'danger', onClick: () => setResetOpen(true) }],

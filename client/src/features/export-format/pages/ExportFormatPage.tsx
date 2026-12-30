@@ -1,10 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { FloatingToolbar, useToast } from '../../../shared/ui';
-import { PageHeader, Tabs } from '../../../shared/ui/primitives';
+import { useToast } from '../../../shared/ui';
+import { PageHeader, Tabs, WorkflowActionBar } from '../../../shared/ui/primitives';
 import { pageShell } from '../../../shared/ui/patterns';
 import { useAuth } from '../../../shared/api/auth';
-import type { FloatingToolbarGroup } from '../../../shared/ui';
+import type { WorkflowActionGroup } from '../../../shared/ui/primitives';
 import type {
   BodyTextStyleConfig,
   ExportFormatConfig,
@@ -633,25 +633,25 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
     });
   }, []);
 
-  const resetToolbarGroup: FloatingToolbarGroup = {
+  const resetToolbarGroup: WorkflowActionGroup = {
     id: 'template-reset',
     actions: [
       { id: 'reset-default', label: '重置默认', variant: 'danger', tooltip: selectedLayoutPresetId || selectedThemePresetId ? '恢复当前预设样式，保存后生效' : '恢复默认模版设置，保存后生效', onClick: handleResetDefault },
     ],
   };
-  const exportTestToolbarGroup: FloatingToolbarGroup = {
+  const exportTestToolbarGroup: WorkflowActionGroup = {
     id: 'template-export-test',
     actions: [
       { id: 'export-test', label: '导出测试', variant: 'warning', disabled: exportProgress.running, onClick: () => { void handleExportTest(); } },
     ],
   };
-  const previewToolbarGroup: FloatingToolbarGroup = {
+  const previewToolbarGroup: WorkflowActionGroup = {
     id: 'template-preview',
     actions: [
       { id: 'fullscreen-preview', label: '全屏预览', variant: 'success', tooltip: '放大右侧模板预览', onClick: () => setPreviewFullscreenOpen(true) },
     ],
   };
-  const saveToolbarGroups: FloatingToolbarGroup[] = isDirty
+  const saveToolbarGroups: WorkflowActionGroup[] = isDirty
     ? [
         {
           id: 'template-save-state',
@@ -674,7 +674,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
           ],
         },
       ];
-  const navigationToolbarGroup: FloatingToolbarGroup | null = onBack
+  const navigationToolbarGroup: WorkflowActionGroup | null = onBack
     ? {
         id: 'template-navigation',
         actions: [
@@ -682,7 +682,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
         ],
       }
     : null;
-  const toolbarGroups: FloatingToolbarGroup[] = [
+  const toolbarGroups: WorkflowActionGroup[] = [
     ...(navigationToolbarGroup ? [navigationToolbarGroup] : []),
     previewToolbarGroup,
     resetToolbarGroup,
@@ -1498,7 +1498,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      <FloatingToolbar groups={toolbarGroups} label="模版设置保存工具条" />
+      <WorkflowActionBar groups={toolbarGroups} label="模版设置保存工具条" />
     </div>
   );
 }

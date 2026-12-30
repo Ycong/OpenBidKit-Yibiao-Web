@@ -19,5 +19,6 @@ export type { StepItem, StepStatus, StepperProps } from './Stepper';
 export { StickyActionBar } from './StickyActionBar';
 export type { StickyActionBarProps } from './StickyActionBar';
 export { WorkflowActionBar } from './WorkflowActionBar';
+export type { WorkflowAction, WorkflowActionGroup, WorkflowActionVariant } from './WorkflowActionBar';
 export { AlertBanner, EmptyState, Skeleton } from './Feedback';
 export type { AlertBannerProps, AlertTone, EmptyStateProps } from './Feedback';

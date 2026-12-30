@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
-import { useLocation, useMatches } from 'react-router-dom';
+import { useLocation, useMatches, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../shared/api/auth';
 import { useSystemSettings } from '../shared/api/system-settings';
@@ -27,6 +27,18 @@ const STEP_LABELS: Record<string, string> = {
   content: '正文生成',
 };
 
+const SETTINGS_TAB_LABELS: Record<string, string> = {
+  basic: '基本设置',
+  general: '通用',
+  'text-model': '文本模型',
+  'image-model': '生图模型',
+  'file-parser': '文件解析',
+  agent: '智能体配置',
+  'ai-diagnostics': 'AI 任务诊断',
+};
+
+const WORKFLOW_SECTIONS = new Set<SectionId>(['technical-plan', 'existing-plan-expansion', 'feasibility-report']);
+
 interface AppTopbarProps {
   showThemeToggle?: boolean;
   developerMode?: boolean;
@@ -38,6 +50,7 @@ function AppTopbar({ showThemeToggle = false, developerMode = false }: AppTopbar
   const { data: systemSettings } = useSystemSettings();
   const location = useLocation();
   const matches = useMatches();
+  const params = useParams<{ step?: string; tab?: string }>();
   const safeBack = useSafeBack('/dashboard');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -55,8 +68,12 @@ function AppTopbar({ showThemeToggle = false, developerMode = false }: AppTopbar
   const sectionId = (matches[matches.length - 1]?.handle as { sectionId?: SectionId } | undefined)?.sectionId
     ?? pathToSectionId(location.pathname);
   const breadcrumb = getSectionBreadcrumb(sectionId, developerMode);
-  const stepMatch = location.pathname.match(/\/([a-z-]+)\/?$/);
-  const stepLabel = stepMatch ? STEP_LABELS[stepMatch[1]] : undefined;
+  // 仅在对应路由下读取 :step / :tab 参数，避免末段正则把无关路径误当成步骤名。
+  const stepLabel = WORKFLOW_SECTIONS.has(sectionId) && params.step
+    ? STEP_LABELS[params.step]
+    : sectionId === 'settings' && params.tab
+      ? SETTINGS_TAB_LABELS[params.tab]
+      : undefined;
   const canGoBack = ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0;
 
   return (

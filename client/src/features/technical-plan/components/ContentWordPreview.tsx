@@ -67,7 +67,7 @@ export default function ContentWordPreview({ outline, exportFormat, projectName,
   }, [requestVersion, reloadVersion]);
 
   return (
-    <div className="content-word-preview" aria-label="Word 只读预览">
+    <div className="content-word-preview yb-paper-scope" aria-label="Word 只读预览">
       {document && (
         <DocxEditor
           className="content-word-editor"

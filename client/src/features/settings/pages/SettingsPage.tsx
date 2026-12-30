@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { FloatingToolbar, InputWithAction, useToast } from '../../../shared/ui';
-import type { FloatingToolbarGroup } from '../../../shared/ui';
+import { InputWithAction, useToast } from '../../../shared/ui';
+import { WorkflowActionBar, type WorkflowActionGroup } from '../../../shared/ui/primitives';
 import { useSystemSettings, useSaveSystemSettings } from '../../../shared/api/system-settings';
 import { useAuth } from '../../../shared/api/auth';
 import { useAgentStatus, useRunAgentSelfCheck, useRestartAgent, agentPhaseMeta, agentStepStatusMeta, type AgentSelfCheckReport } from '../../../shared/api/agent';
@@ -1285,7 +1285,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
           : 'error';
   const currentAgentSelfCheckStatus = agentSelfCheckStatusMeta[agentSelfCheckStatus];
   const imageTestTime = formatImageTestTime(state.imageModel.tested_at);
-  const settingsToolbarGroups: FloatingToolbarGroup[] = canSaveActiveTab
+  const settingsToolbarGroups: WorkflowActionGroup[] = canSaveActiveTab
     ? [
         {
           id: 'settings-save-state',
@@ -1349,7 +1349,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <img
                   src={draftLogoDataUrl || logoUrl}
                   alt=""
-                  style={{ width: 48, height: 48, objectFit: 'contain', borderRadius: 12, border: '1px solid var(--yb-border-soft)', background: '#fafafa' }}
+                  style={{ width: 48, height: 48, objectFit: 'contain', borderRadius: 12, border: '1px solid var(--yb-border-soft)', background: 'var(--bg-surface-subtle)' }}
                 />
                 <input
                   ref={logoInputRef}
@@ -2092,7 +2092,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       {activeTab === 'ai-diagnostics' && user?.role === 'admin' && <AiDiagnosticsPanel />}
 
       </div>
-      <FloatingToolbar groups={settingsToolbarGroups} label="设置保存工具条" />
+      <WorkflowActionBar groups={settingsToolbarGroups} label="设置保存工具条" />
     </div>
   );
 }

@@ -33,10 +33,10 @@ const ROLE_LABEL: Record<string, string> = { admin: '管理员', user: '普通�
 const MODULE_LABEL: Record<string, string> = Object.fromEntries(
   ASSIGNABLE_MODULES.map((m) => [m.id, m.label]),
 );
-const STATUS_META: Record<string, { label: string; color: string }> = {
-  pending: { label: '待审批', color: '#f28a00' },
-  active: { label: '正常', color: '#168a4a' },
-  disabled: { label: '已停用', color: '#98a2b3' },
+const STATUS_META: Record<string, { label: string }> = {
+  pending: { label: '待审批' },
+  active: { label: '正常' },
+  disabled: { label: '已停用' },
 };
 
 function formatDate(iso: string): string {

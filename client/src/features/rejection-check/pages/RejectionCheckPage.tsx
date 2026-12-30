@@ -1,10 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { Settings as SettingsIcon } from 'lucide-react';
 import * as Switch from '@radix-ui/react-switch';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FloatingToolbar, isLibreOfficeRequiredMessage, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
-import type { FloatingToolbarGroup } from '../../../shared/ui';
+import { isLibreOfficeRequiredMessage, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import type { WorkflowActionGroup } from '../../../shared/ui/primitives';
 import { hasExportableRejectionResults } from '../exportState';
-import { Badge, PageHeader } from '../../../shared/ui/primitives';
+import { Badge, PageHeader, WorkflowActionBar } from '../../../shared/ui/primitives';
 import { pageShell } from '../../../shared/ui/patterns';
 import type {
   LogicCheckFinding,
@@ -1590,7 +1591,7 @@ function RejectionCheckPage() {
     );
   }
 
-  const toolbarGroups: FloatingToolbarGroup[] = [
+  const toolbarGroups: WorkflowActionGroup[] = [
     ...(step === 'results' ? [{
       id: 'rejection-check-export',
       actions: [{
@@ -1876,10 +1877,7 @@ function RejectionCheckPage() {
                   aria-label="打开检查配置"
                   title="检查配置"
                 >
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z" />
-                    <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.05.05a2 2 0 0 1-2.83 2.83l-.05-.05a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21a2 2 0 0 1-4 0v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.87.34l-.05.05a2 2 0 0 1-2.83-2.83l.05-.05A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.04H3a2 2 0 0 1 0-4h.08A1.7 1.7 0 0 0 4.6 8.93a1.7 1.7 0 0 0-.34-1.87l-.05-.05a2 2 0 0 1 2.83-2.83l.05.05a1.7 1.7 0 0 0 1.87.34A1.7 1.7 0 0 0 10 3.01V3a2 2 0 0 1 4 0v.08a1.7 1.7 0 0 0 1.04 1.56 1.7 1.7 0 0 0 1.87-.34l.05-.05a2 2 0 0 1 2.83 2.83l-.05.05a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.56 1.04H21a2 2 0 0 1 0 4h-.08A1.7 1.7 0 0 0 19.4 15Z" />
-                  </svg>
+                  <SettingsIcon aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -2043,7 +2041,7 @@ function RejectionCheckPage() {
         </>
       )}
 
-      <FloatingToolbar groups={toolbarGroups} label="废标项检查工具条" />
+      <WorkflowActionBar groups={toolbarGroups} label="废标项检查工具条" />
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import * as Toast from '@radix-ui/react-toast';
+import { X } from 'lucide-react';
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { Button } from './primitives/Button';
 
 export type ToastType = 'success' | 'error' | 'info';
 
@@ -97,7 +99,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {children}
         {toasts.map((item) => (
           <Toast.Root
-            className={`app-toast is-${item.type}${item.actions?.length ? ' has-actions' : ''}`}
+            className={[
+              'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1.5 rounded-lg border border-line bg-surface py-3 pl-[18px] pr-3.5 text-ink shadow-[var(--yb-shadow-sm)] backdrop-blur-md',
+              'data-[state=open]:animate-[toast-slide-in_180ms_cubic-bezier(0.16,1,0.3,1)] data-[state=closed]:animate-[toast-hide_120ms_ease-in_forwards]',
+              'data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=cancel]:translate-x-0 data-[swipe=cancel]:transition-transform data-[swipe=end]:animate-[toast-swipe-out_120ms_ease-out_forwards]',
+              item.type === 'success' ? 'border-[var(--status-success)]' : '',
+              item.type === 'error' ? 'border-[var(--status-danger)]' : '',
+            ].filter(Boolean).join(' ')}
             duration={item.duration}
             key={item.id}
             onOpenChange={(open) => {
@@ -106,26 +114,43 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               }
             }}
           >
-            <Toast.Title className="app-toast-title">{item.title || toastTitleMap[item.type]}</Toast.Title>
-            <Toast.Description className="app-toast-description">{item.message}</Toast.Description>
+            <Toast.Title
+              className={[
+                'col-start-1 row-start-1 min-w-0 text-[15px] font-bold',
+                item.type === 'success' ? 'text-[var(--status-success)]' : '',
+                item.type === 'error' ? 'text-[var(--status-danger)]' : '',
+                item.type === 'info' ? 'text-ink' : '',
+              ].filter(Boolean).join(' ')}
+            >
+              {item.title || toastTitleMap[item.type]}
+            </Toast.Title>
+            <Toast.Description className="col-start-1 row-start-2 min-w-0 whitespace-normal break-words text-[13px] leading-[1.55] text-ink-secondary [overflow-wrap:anywhere]">
+              {item.message}
+            </Toast.Description>
             {item.actions?.length ? (
-              <div className="app-toast-actions">
+              <div className="col-span-2 mt-1.5 flex flex-wrap justify-end gap-2">
                 {item.actions.map((action) => (
-                  <button
-                    type="button"
-                    className={`app-toast-action is-${action.variant || 'secondary'}`}
+                  <Button
                     key={action.label}
+                    type="button"
+                    size="sm"
+                    variant={action.variant === 'primary' ? 'primary' : 'secondary'}
                     onClick={() => handleActionClick(item, action)}
                   >
                     {action.label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             ) : null}
-            <Toast.Close className="app-toast-close" aria-label="关闭提示">×</Toast.Close>
+            <Toast.Close
+              className="col-start-2 row-start-1 row-span-2 flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink"
+              aria-label="关闭提示"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </Toast.Close>
           </Toast.Root>
         ))}
-        <Toast.Viewport className="app-toast-viewport" />
+        <Toast.Viewport className="fixed right-7 top-7 z-[80] m-0 grid w-[min(560px,calc(100vw_-_40px))] max-w-[calc(100vw_-_40px)] list-none gap-3 p-0 outline-none" />
       </Toast.Provider>
     </ToastContext.Provider>
   );
