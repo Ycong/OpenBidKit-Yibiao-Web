@@ -16,3 +16,4 @@
 
 /* 语义设计令牌与旧 --yb-* 桥接（位于 components 层，优先级高于 legacy 变量定义） */
 @import './styles/design-tokens.css' layer(components);
+@import './styles/enterprise-p3-compat.css' layer(components);

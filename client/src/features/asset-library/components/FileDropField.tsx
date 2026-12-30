@@ -6,6 +6,7 @@
 // 单一激活路径：input 为 sr-only 且 pointer-events:none，不会与 label 原生行为二次叠加。
 // 被 AssetItemEditor 与 PersonnelCertificateEditor 复用。
 import { useRef, useState } from 'react';
+import { cn } from '../../../shared/lib/cn';
 
 interface FileDropFieldProps {
   accept?: string;
@@ -25,7 +26,13 @@ function FileDropField({
 
   return (
     <label
-      className={`asset-file-drop${dragOver ? ' is-dragover' : ''}${className ? ` ${className}` : ''}`}
+      className={cn(
+        'flex min-h-[76px] cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed px-4 py-3 text-center text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+        dragOver
+          ? 'border-brand bg-brand-subtle text-brand'
+          : 'border-line-strong bg-surface-subtle/60 text-ink-secondary hover:border-brand hover:bg-brand-subtle/60',
+        className,
+      )}
       tabIndex={0}
       onDragOver={(e) => {
         e.preventDefault();
@@ -45,7 +52,7 @@ function FileDropField({
         }
       }}
     >
-      <span className="asset-file-drop-hint">{hint}</span>
+      <span>{hint}</span>
       <input
         ref={inputRef}
         type="file"
@@ -55,7 +62,7 @@ function FileDropField({
           onPick(e.target.files);
           e.target.value = '';
         }}
-        className="asset-file-input"
+        className="sr-only pointer-events-none"
         aria-hidden="true"
         tabIndex={-1}
       />

@@ -1,6 +1,6 @@
-// 人员资质库页：人物档案卡片网格（一人多证）。搜索 + 到期筛选 tab + 新增/详情/编辑/删除。
-// 与 AssetLibraryPage 同 KB 风格；点击人物卡片打开详情弹窗管理其证书。
+// 人员资质库页：人员档案表格（一人多证）。搜索 + 到期筛选 + 右侧详情/编辑 Drawer。
 import { useMemo, useState } from 'react';
+import { Plus } from 'lucide-react';
 import {
   usePersonnelProfiles,
   useDeleteProfile,
@@ -8,15 +8,20 @@ import {
   type PersonnelProfile,
 } from '../api/personnel';
 import { useToast } from '../../../shared/ui';
-import ConfirmDialog from '../../../components/ConfirmDialog';
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Input,
+  PageHeader,
+  Tabs,
+  type DataTableColumn,
+} from '../../../shared/ui/primitives';
+import { pageShell, textAction, textActionDanger, toolbarBar } from '../../../shared/ui/patterns';
 import PersonnelProfileEditor from '../components/PersonnelProfileEditor';
 import PersonnelProfileDetail from '../components/PersonnelProfileDetail';
-
-const TABS: { key: ExpiryFilter | undefined; label: string; count?: number }[] = [
-  { key: undefined, label: '全部' },
-  { key: 'expiring', label: '临期≤30天' },
-  { key: 'expired', label: '已到期' },
-];
 
 function initial(name: string): string {
   const t = name.trim();
@@ -38,11 +43,11 @@ function PersonnelLibraryPage() {
   const counts = data?.counts ?? { expiring: 0, expired: 0 };
   const profiles = data?.profiles ?? [];
 
-  const tabs = useMemo<{ key: ExpiryFilter | undefined; label: string; count?: number }[]>(
+  const tabs = useMemo(
     () => [
-      { ...TABS[0] },
-      { ...TABS[1], count: counts.expiring },
-      { ...TABS[2], count: counts.expired },
+      { id: 'all', label: '全部' },
+      { id: 'expiring', label: '临期 ≤30 天', count: counts.expiring },
+      { id: 'expired', label: '已到期', count: counts.expired },
     ],
     [counts],
   );
@@ -66,107 +71,96 @@ function PersonnelLibraryPage() {
     }
   };
 
-  return (
-    <div className="asset-library-page">
-      <div className="asset-library-shell">
-        <header className="asset-library-head">
-          <div className="asset-library-head-text">
-            <span className="section-kicker">人员资质</span>
-            <h2>人员资质库</h2>
-            <p>按人管理其资质证书，每本证书独立到期提醒。</p>
-          </div>
-          <button type="button" className="primary-action" onClick={handleNew}>+ 新增人员</button>
-        </header>
-
-        <div className="asset-library-toolbar">
-          <input
-            type="text"
-            className="asset-library-input"
-            placeholder="搜索姓名、部门、岗位或证书"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <div className="asset-library-tabs">
-            {tabs.map((t) => (
-              <button
-                key={String(t.key)}
-                type="button"
-                className={`asset-library-tab${expiry === t.key ? ' is-active' : ''}`}
-                onClick={() => setExpiry(t.key)}
-              >
-                {t.label}
-                {t.count !== undefined && t.count > 0 && (
-                  <span className={`asset-library-tab-count${t.key === 'expired' ? ' is-danger' : ''}`}>{t.count}</span>
-                )}
-              </button>
-            ))}
+  const columns: DataTableColumn<PersonnelProfile>[] = [
+    {
+      key: 'name',
+      header: '姓名',
+      render: (p) => (
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-subtle text-xs font-semibold text-brand">
+            {initial(p.name)}
+          </span>
+          <div className="min-w-0">
+            <div className="truncate font-medium text-ink" title={p.name}>{p.name}</div>
+            {p.tags.length > 0 && (
+              <div className="mt-0.5 flex flex-wrap gap-1">
+                {p.tags.map((t) => <Badge key={t} tone="neutral">{t}</Badge>)}
+              </div>
+            )}
           </div>
         </div>
+      ),
+    },
+    { key: 'department', header: '部门', render: (p) => p.department || '—' },
+    { key: 'position', header: '岗位', render: (p) => p.position || '—' },
+    { key: 'phone', header: '电话', render: (p) => p.phone || '—' },
+    { key: 'certCount', header: '证书', render: (p) => <span className="tabular-nums">{p.certCount} 本</span> },
+    {
+      key: 'expiry',
+      header: '到期提醒',
+      render: (p) => p.expiringCount === 0 && p.expiredCount === 0 ? (
+        <span className="text-ink-muted">—</span>
+      ) : (
+        <span className="flex flex-wrap gap-1">
+          {p.expiringCount > 0 && <Badge tone="warning">临期 {p.expiringCount}</Badge>}
+          {p.expiredCount > 0 && <Badge tone="danger">过期 {p.expiredCount}</Badge>}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      align: 'right',
+      render: (p) => (
+        <div className="flex items-center justify-end gap-3" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className={textAction} onClick={() => handleEdit(p)}>编辑</button>
+          <button type="button" className={textActionDanger} onClick={() => setDeleting(p)}>删除</button>
+        </div>
+      ),
+    },
+  ];
 
-        {isLoading ? (
-          <div className="asset-library-empty">加载中…</div>
-        ) : profiles.length === 0 ? (
-          <div className="asset-library-empty">
-            {q || expiry ? '无匹配人员' : '暂无人员，点击右上角「新增人员」建档'}
-          </div>
-        ) : (
-          <div className="personnel-table-wrap">
-            <table className="personnel-table">
-              <thead>
-                <tr>
-                  <th>姓名</th>
-                  <th>部门</th>
-                  <th>岗位</th>
-                  <th>电话</th>
-                  <th>证书</th>
-                  <th>到期</th>
-                  <th className="col-actions-head">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {profiles.map((p) => (
-                  <tr
-                    key={p.id}
-                    className="personnel-row"
-                    title="点击查看详情"
-                    onClick={() => setDetailId(p.id)}
-                  >
-                    <td className="col-name">
-                      <span className="personnel-row-initial">{initial(p.name)}</span>
-                      <span className="personnel-row-namecol">
-                        <strong title={p.name}>{p.name}</strong>
-                        {p.tags.length > 0 && (
-                          <span className="personnel-row-tags">
-                            {p.tags.map((t) => <span key={t} className="asset-tag-chip">{t}</span>)}
-                          </span>
-                        )}
-                      </span>
-                    </td>
-                    <td>{p.department || '—'}</td>
-                    <td>{p.position || '—'}</td>
-                    <td className="col-phone">{p.phone || '—'}</td>
-                    <td className="col-cert">{p.certCount} 本</td>
-                    <td className="col-expiry">
-                      {p.expiringCount === 0 && p.expiredCount === 0 ? (
-                        <span className="personnel-row-muted">—</span>
-                      ) : (
-                        <span className="personnel-row-badges">
-                          {p.expiringCount > 0 && <span className="asset-expiry-badge is-expiring">临期 {p.expiringCount}</span>}
-                          {p.expiredCount > 0 && <span className="asset-expiry-badge is-expired">过期 {p.expiredCount}</span>}
-                        </span>
-                      )}
-                    </td>
-                    <td className="col-actions" onClick={(e) => e.stopPropagation()}>
-                      <button type="button" className="text-button" onClick={() => handleEdit(p)}>编辑</button>
-                      <button type="button" className="text-button is-danger" onClick={() => setDeleting(p)}>删除</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+  return (
+    <div className={pageShell}>
+      <PageHeader
+        title="人员资质库"
+        subtitle="按人管理其资质证书，每本证书独立到期提醒。"
+        actions={(
+          <Button onClick={handleNew}>
+            <Plus className="h-4 w-4" />
+            新增人员
+          </Button>
         )}
+      />
+
+      <div className={toolbarBar}>
+        <Input
+          type="search"
+          className="max-w-xs"
+          placeholder="搜索姓名、部门、岗位或证书"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="搜索人员"
+        />
+        <Tabs
+          variant="segmented"
+          items={tabs}
+          value={expiry ?? 'all'}
+          onChange={(value) => setExpiry(value === 'all' ? undefined : value as ExpiryFilter)}
+          ariaLabel="到期筛选"
+        />
+        <span className="ml-auto text-xs tabular-nums text-ink-muted">共 {profiles.length} 人</span>
       </div>
+
+      <DataTable
+        columns={columns}
+        rows={profiles}
+        rowKey={(p) => p.id}
+        loading={isLoading}
+        onRowClick={(p) => setDetailId(p.id)}
+        empty={<EmptyState title={q || expiry ? '无匹配人员' : '暂无人员'} description={q || expiry ? '请调整搜索关键词或到期筛选条件。' : '点击右上角「新增人员」建档。'} />}
+        ariaLabel="人员资质列表"
+      />
 
       <PersonnelProfileEditor
         open={editorOpen}
@@ -184,6 +178,7 @@ function PersonnelLibraryPage() {
         title="删除人员"
         description={`确认删除「${deleting?.name ?? ''}」？其全部证书及文件将被清除，此操作不可撤销。`}
         confirmText="删除"
+        danger
         busy={deleteMut.isPending}
         onConfirm={() => void handleDelete()}
         onCancel={() => { if (!deleteMut.isPending) setDeleting(null); }}

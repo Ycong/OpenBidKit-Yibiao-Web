@@ -1,7 +1,5 @@
-// 资产/资质条目编辑器（新增/编辑）：名称/备注/到期日/标签/多文件。
-// 弹窗遵循项目规范：fixed + overflow-y-auto + 10vh padding，禁用 items-center 居中（防长内容被裁切）。
+// 资产/资质条目编辑器（新增/编辑）：名称/备注/到期日/标签/多文件。右侧 Drawer 编辑。
 import { useEffect, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   useCreateAssetItem,
   useUpdateAssetItem,
@@ -10,6 +8,8 @@ import {
   type AssetFileMeta,
 } from '../api/assetLibrary';
 import { useToast } from '../../../shared/ui';
+import { Button, Drawer, Field, Input, Textarea } from '../../../shared/ui/primitives';
+import { drawerBody, drawerFooter, fieldGroup, fieldLabel, textAction, textActionDanger } from '../../../shared/ui/patterns';
 import FileDropField from './FileDropField';
 
 interface AssetItemEditorProps {
@@ -106,99 +106,83 @@ function AssetItemEditor({ open, library, item, onClose }: AssetItemEditorProps)
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Content className="asset-editor-modal">
-          <div className="asset-editor-card">
-            <Dialog.Title className="asset-editor-title">
-              {isEdit ? '编辑条目' : '新增条目'}
-            </Dialog.Title>
+    <Drawer
+      open={open}
+      onOpenChange={(next) => { if (!next && !saving) onClose(); }}
+      title={isEdit ? '编辑条目' : '新增条目'}
+      description="维护条目名称、有效期、标签及证明材料文件。"
+      footer={(
+        <div className={drawerFooter}>
+          <Button variant="outline" disabled={saving} onClick={onClose}>取消</Button>
+          <Button loading={saving} onClick={() => void handleSave()}>保存</Button>
+        </div>
+      )}
+    >
+      <div className={drawerBody}>
+        <Field label="名称" required htmlFor="asset-item-name">
+          <Input
+            id="asset-item-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="如：xxx 软件著作权登记书"
+            autoFocus
+          />
+        </Field>
 
-            <label className="asset-field">
-              <span className="asset-field-label">名称</span>
-              <input
-                type="text"
-                className="asset-field-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="如：xxx 软件著作权登记书"
-                autoFocus
-              />
-            </label>
+        <Field label="备注" htmlFor="asset-item-notes">
+          <Textarea
+            id="asset-item-notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={3}
+            placeholder="可选：用途、适用范围、说明等"
+          />
+        </Field>
 
-            <label className="asset-field">
-              <span className="asset-field-label">备注</span>
-              <textarea
-                className="asset-field-input asset-field-textarea"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                rows={3}
-                placeholder="可选：用途、适用范围、说明等"
-              />
-            </label>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="到期日期" htmlFor="asset-item-expiry">
+            <Input
+              id="asset-item-expiry"
+              type="date"
+              value={expiryDate}
+              onChange={(e) => setExpiryDate(e.target.value)}
+            />
+          </Field>
+          <Field label="标签" hint="逗号分隔" htmlFor="asset-item-tags">
+            <Input
+              id="asset-item-tags"
+              value={tags}
+              onChange={(e) => setTags(e.target.value)}
+              placeholder="如：软著, 平台"
+            />
+          </Field>
+        </div>
 
-            <div className="asset-field-row">
-              <label className="asset-field">
-                <span className="asset-field-label">到期日期</span>
-                <input
-                  type="date"
-                  className="asset-field-input"
-                  value={expiryDate}
-                  onChange={(e) => setExpiryDate(e.target.value)}
-                />
-              </label>
-              <label className="asset-field">
-                <span className="asset-field-label">标签</span>
-                <input
-                  type="text"
-                  className="asset-field-input"
-                  value={tags}
-                  onChange={(e) => setTags(e.target.value)}
-                  placeholder="逗号分隔，如：软著, 平台"
-                />
-              </label>
-            </div>
+        <div className={fieldGroup}>
+          <span className={fieldLabel}>文件</span>
+          <FileDropField accept={ACCEPT} onPick={(files) => handlePick(files)} />
 
-            <div className="asset-field">
-              <span className="asset-field-label">文件</span>
-              <FileDropField accept={ACCEPT} onPick={(files) => handlePick(files)} />
-
-              {(existingFiles.some((f) => !f.removed) || newFiles.length > 0) && (
-                <ul className="asset-file-list">
-                  {existingFiles.map((f) => (
-                    <li key={f.fileId} className={f.removed ? 'is-removed' : ''}>
-                      <span className="asset-file-name" title={f.originalName}>{f.originalName}</span>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => removeExisting(f.fileId)}
-                      >
-                        {f.removed ? '撤销' : '移除'}
-                      </button>
-                    </li>
-                  ))}
-                  {newFiles.map((f, idx) => (
-                    <li key={`${f.name}-${idx}`}>
-                      <span className="asset-file-name" title={f.name}>{f.name}</span>
-                      <button type="button" className="text-button" onClick={() => removeNew(idx)}>移除</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="asset-editor-actions">
-              <Dialog.Close asChild>
-                <button type="button" className="secondary-action" disabled={saving}>取消</button>
-              </Dialog.Close>
-              <button type="button" className="primary-action" onClick={() => void handleSave()} disabled={saving}>
-                {saving ? '保存中…' : '保存'}
-              </button>
-            </div>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          {(existingFiles.some((f) => !f.removed) || newFiles.length > 0) && (
+            <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+              {existingFiles.map((f) => (
+                <li key={f.fileId} className={`flex items-center justify-between gap-2 px-3 py-2 text-[13px] ${f.removed ? 'opacity-50' : ''}`}>
+                  <span className="min-w-0 truncate text-ink" title={f.originalName}>{f.originalName}</span>
+                  <button type="button" className={textAction} onClick={() => removeExisting(f.fileId)}>
+                    {f.removed ? '撤销' : '移除'}
+                  </button>
+                </li>
+              ))}
+              {newFiles.map((f, idx) => (
+                <li key={`${f.name}-${idx}`} className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
+                  <span className="min-w-0 truncate text-ink" title={f.name}>{f.name}</span>
+                  <button type="button" className={textActionDanger} onClick={() => removeNew(idx)}>移除</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Drawer>
   );
 }
 

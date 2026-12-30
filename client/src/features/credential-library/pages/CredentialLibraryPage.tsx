@@ -1,11 +1,25 @@
 // 资信库页面（对标桌面 credential-library）：企业基本信息/介绍/资质/员工/业绩/财务/其他/水印。
 // 证书复用公司资质库（AssetItem company）、员工复用人员资质库（PersonnelProfile/PersonnelCertificate），
 // 因此既有「公司资质库」「人员资质库」页面与数据保持不变；本页面补充桌面版的企业档案、业绩、其他资料和分类图片。
-import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import ConfirmDialog from '../../../components/ConfirmDialog';
+import {
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  ConfirmDialog,
+  DataTable,
+  DialogContent,
+  Field,
+  Input,
+  PageHeader,
+  Tabs,
+  Textarea,
+  type DataTableColumn,
+} from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui';
+import { pageShell, panelCard, textAction, textActionDanger } from '../../../shared/ui/patterns';
 import {
   addCredentialImages,
   deleteCredentialCertificate,
@@ -188,10 +202,9 @@ function CredentialLibraryPage() {
     field: keyof CredentialProfile,
     options: { type?: string; placeholder?: string; wide?: boolean; rows?: number; hint?: string; min?: number } = {},
   ) => (
-    <label className={`credential-form-field${options.wide ? ' is-wide' : ''}`}>
-      <span>{label}</span>
+    <Field label={label} hint={options.hint} className={options.wide ? 'col-span-full' : undefined}>
       {options.rows ? (
-        <textarea
+        <Textarea
           rows={options.rows}
           value={String(profile[field] ?? '')}
           placeholder={options.placeholder}
@@ -199,7 +212,7 @@ function CredentialLibraryPage() {
           onBlur={() => saveProfileIfChanged(field)}
         />
       ) : (
-        <input
+        <Input
           type={options.type || 'text'}
           min={options.min}
           value={String(profile[field] ?? '')}
@@ -208,8 +221,7 @@ function CredentialLibraryPage() {
           onBlur={() => saveProfileIfChanged(field)}
         />
       )}
-      {options.hint ? <small>{options.hint}</small> : null}
-    </label>
+    </Field>
   );
 
   const certificateImages = (certificateId: string) => images
@@ -307,306 +319,269 @@ function CredentialLibraryPage() {
   };
 
   if (isLoading) {
-    return (
-      <div className="asset-library-page">
-        <div className="asset-library-empty">正在读取资信库…</div>
-      </div>
-    );
+    return <div className={pageShell}><div className={`${panelCard} py-12 text-center text-[13px] text-ink-muted`}>正在读取资信库…</div></div>;
   }
 
-  return (
-    <div className="asset-library-page credential-library-page">
-      <div className="asset-library-shell credential-library-shell">
-        <header className="asset-library-head credential-library-head">
-          <div className="asset-library-head-text">
-            <span className="section-kicker">知识库</span>
-            <h2>资信库</h2>
-            <p>集中维护一家企业的企业档案、资质、员工、业绩、财务和其他原始资料；公司资质与人员证书和既有资质库同源。</p>
-          </div>
-          <div className="credential-library-summary">
-            <span className="credential-library-company">{profile.companyName || '未填写公司名称'}</span>
-            <small>{employees.length} 名员工 · {projects.length} 项业绩 · {images.length} 张图片</small>
-            <button type="button" className="secondary-action" onClick={() => setImportOpen(true)}>导入测试数据</button>
-          </div>
-        </header>
-
-        <div className="credential-tabbar" role="tablist" aria-label="资信库分类">
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              className={`credential-tab${activeTab === tab.id ? ' is-active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
+  const certificateColumns: DataTableColumn<CredentialCertificate>[] = [
+    { key: 'name', header: '名称', render: (item) => <strong className="font-medium text-ink">{item.name || '未命名证书'}</strong> },
+    { key: 'number', header: '编号', render: (item) => item.number || '—' },
+    {
+      key: 'validity',
+      header: '有效期',
+      render: (item) => item.validityMode === 'long-term' ? '长期' : item.validityMode === 'range' ? [item.validFrom, item.validTo].filter(Boolean).join(' 至 ') || '—' : '—',
+    },
+    { key: 'images', header: '图片', render: (item) => <span className="tabular-nums">{certificateImages(item.certificateId).length} 张</span> },
+    {
+      key: 'actions',
+      header: '操作',
+      align: 'right',
+      render: (item) => (
+        <div className="flex items-center justify-end gap-3">
+          <button type="button" className={textAction} onClick={() => setRecordDialog({ type: 'certificate', record: item })}>编辑</button>
+          <button type="button" className={textAction} onClick={() => setAssetImageTarget({ library: 'company', itemId: item.certificateId, title: item.name || '未命名证书', fields: CERTIFICATE_IMAGE_FIELDS })}>图片</button>
+          <button type="button" className={textActionDanger} onClick={() => askDeleteCertificate(item)}>删除</button>
         </div>
+      ),
+    },
+  ];
 
-        <div className="credential-library-panel" role="tabpanel">
-          {activeTab === 'basic' ? (
-            <section className="credential-section-card">
-              <div className="credential-section-head">
-                <div><strong>企业基本信息</strong><small>当前资信库固定维护一家企业，所有字段均可留空；离开输入框即自动保存。</small></div>
-                <span className="credential-save-status" aria-live="polite">{profileStatus}</span>
-              </div>
-              <div className="credential-form-grid">
-                {textField('公司名称', 'companyName')}
-                {textField('统一社会信用代码', 'unifiedSocialCreditCode')}
-                {textField('电话', 'phone', { type: 'tel' })}
-                {textField('邮箱', 'email', { type: 'email' })}
-                {textField('邮政编码', 'postalCode')}
-                {textField('传真', 'fax', { type: 'tel' })}
-                {textField('法定代表人', 'legalRepresentative')}
-                {textField('法定代表人身份证号', 'legalRepresentativeIdNumber')}
-                {textField('注册资本', 'registeredCapital', { placeholder: '如：1000万元' })}
-                {textField('经营期限开始', 'operatingPeriodStart', { type: 'date' })}
-                {textField('经营期限结束', 'operatingPeriodEnd', { type: 'date' })}
-                {textField('所在行业', 'industry')}
-                {textField('公司性质', 'companyType')}
-                {textField('参保人数', 'insuredEmployeeCount', { type: 'number', min: 0 })}
-                {textField('上年度从业人员（人）', 'lastYearEmployeeCount', { type: 'number', min: 0 })}
-                {textField('上年度营业收入（万元）', 'lastYearRevenue', { placeholder: '按万元填写，如：1200' })}
-                {textField('上年度资产总额（万元）', 'lastYearTotalAssets', { placeholder: '按万元填写，如：800' })}
-                {textField('地址', 'address', { wide: true })}
-                {textField('经营范围', 'businessScope', { wide: true, rows: 5 })}
-              </div>
-            </section>
-          ) : null}
+  const employeeColumns: DataTableColumn<(typeof employees)[number]>[] = [
+    {
+      key: 'name',
+      header: '姓名',
+      render: (item) => <div><strong className="block font-medium text-ink">{item.name || '未命名人员'}</strong><small className="text-xs text-ink-muted">{item.idNumber || '未填写身份证号'}</small></div>,
+    },
+    { key: 'position', header: '职务 / 职称', render: (item) => [item.position, item.professionalTitle].filter(Boolean).join(' / ') || '—' },
+    { key: 'phone', header: '联系电话', render: (item) => item.phone || '—' },
+    { key: 'education', header: '学历 / 专业', render: (item) => [item.education, item.major].filter(Boolean).join(' / ') || '—' },
+    { key: 'certs', header: '证书 / 图片', render: (item) => <span className="tabular-nums">{item.certificates?.length || 0} 本 / {employeeImages(item.employeeId).length} 张</span> },
+    {
+      key: 'actions',
+      header: '操作',
+      align: 'right',
+      render: (item) => (
+        <div className="flex items-center justify-end gap-3">
+          <button type="button" className={textAction} onClick={() => setEmployeeDialog({ employeeId: item.employeeId })}>编辑</button>
+          <button type="button" className={textActionDanger} onClick={() => askDeleteEmployee(item.employeeId, item.name)}>删除</button>
+        </div>
+      ),
+    },
+  ];
 
-          {activeTab === 'intro' ? (
-            <div className="credential-panel-stack">
-              <section className="credential-section-card">
-                <div className="credential-section-head">
-                  <div><strong>公司介绍</strong><small>用于统一维护企业简介、优势和服务能力。</small></div>
-                  <span className="credential-save-status">{profileStatus}</span>
-                </div>
-                {textField('公司介绍', 'companyIntro', { rows: 10 })}
-              </section>
-              {renderProfileImageField('officeEnvironment', '办公环境', '支持上传多张办公室、生产场地或服务环境原图。')}
+  const projectColumns: DataTableColumn<CredentialProject>[] = [
+    {
+      key: 'name',
+      header: '项目名称',
+      render: (item) => <div><strong className="block font-medium text-ink">{item.projectName || '未命名项目'}</strong><small className="text-xs text-ink-muted">{item.projectNumber || '未填写项目编号'}</small></div>,
+    },
+    { key: 'customer', header: '客户 / 类型', render: (item) => [item.customerName, PROJECT_TYPE_LABELS[item.projectType]].filter(Boolean).join(' / ') || '—' },
+    { key: 'manager', header: '负责人', render: (item) => item.projectManager || '—' },
+    { key: 'amount', header: '合同金额', render: (item) => item.contractAmount || '—' },
+    { key: 'status', header: '状态', render: (item) => item.projectStatus || '—' },
+    { key: 'images', header: '图片', render: (item) => <span className="tabular-nums">{projectImages(item.projectId).length} 张</span> },
+    {
+      key: 'actions',
+      header: '操作',
+      align: 'right',
+      render: (item) => (
+        <div className="flex items-center justify-end gap-3">
+          <button type="button" className={textAction} onClick={() => setRecordDialog({ type: 'project', record: item })}>编辑</button>
+          <button type="button" className={textAction} onClick={() => setAssetImageTarget({ library: 'project', itemId: item.projectId, title: item.projectName || '未命名项目', fields: PROJECT_IMAGE_FIELDS })}>图片</button>
+          <button type="button" className={textActionDanger} onClick={() => askDeleteProject(item)}>删除</button>
+        </div>
+      ),
+    },
+  ];
+
+  const otherColumns: DataTableColumn<CredentialOtherMaterial>[] = [
+    { key: 'name', header: '资料名称', render: (item) => <strong className="font-medium text-ink">{item.name || '未命名资料'}</strong> },
+    { key: 'note', header: '备注', render: (item) => item.note || '—' },
+    { key: 'images', header: '图片', render: (item) => <span className="tabular-nums">{otherImages(item.materialId).length} 张</span> },
+    {
+      key: 'actions',
+      header: '操作',
+      align: 'right',
+      render: (item) => (
+        <div className="flex items-center justify-end gap-3">
+          <button type="button" className={textAction} onClick={() => setRecordDialog({ type: 'other', record: item })}>编辑</button>
+          <button type="button" className={textAction} onClick={() => setAssetImageTarget({ library: 'other', itemId: item.materialId, title: item.name || '未命名资料', fields: OTHER_IMAGE_FIELDS })}>图片</button>
+          <button type="button" className={textActionDanger} onClick={() => askDeleteOther(item)}>删除</button>
+        </div>
+      ),
+    },
+  ];
+
+  const sectionCard = (title: string, subtitle: string, children: React.ReactNode, actions?: React.ReactNode) => (
+    <Card>
+      <CardHeader title={title} subtitle={subtitle} actions={actions} />
+      <CardBody>{children}</CardBody>
+    </Card>
+  );
+
+  return (
+    <div className={pageShell}>
+      <PageHeader
+        title="资信库"
+        subtitle={profile.companyName || '未填写公司名称'}
+        actions={(
+          <div className="flex items-center gap-3">
+            <div className="text-right text-xs tabular-nums text-ink-secondary">
+              <div>{employees.length} 名员工 · {projects.length} 项业绩 · {images.length} 张图片</div>
+              <div className="text-ink-muted" aria-live="polite">{profileStatus}</div>
             </div>
-          ) : null}
+            <Button variant="outline" onClick={() => setImportOpen(true)}>导入测试数据</Button>
+          </div>
+        )}
+      />
 
-          {activeTab === 'qualification' ? (
-            <div className="credential-panel-stack">
-              <div className="credential-qualification-grid">
-                {PROFILE_QUALIFICATION_IMAGE_FIELDS.map((item) => (
-                  <div key={item.fieldKey}>{renderProfileImageField(item.fieldKey, item.title)}</div>
-                ))}
-              </div>
-              <section className="credential-section-card">
-                <div className="credential-list-toolbar">
-                  <div><strong>其他证书</strong><small>自定义证书名称、编号和有效期，证书图片支持多张；与「公司资质库」为同一份数据。</small></div>
-                  <button type="button" className="primary-action" onClick={() => setRecordDialog({ type: 'certificate', record: null })}>新增证书</button>
-                </div>
-                {certificates.length ? (
-                  <div className="credential-table-wrap">
-                    <table className="credential-table">
-                      <thead>
-                        <tr><th>名称</th><th>编号</th><th>有效期</th><th>图片</th><th>操作</th></tr>
-                      </thead>
-                      <tbody>
-                        {certificates.map((item) => (
-                          <tr key={item.certificateId}>
-                            <td><strong>{item.name || '未命名证书'}</strong></td>
-                            <td>{item.number || '—'}</td>
-                            <td>{item.validityMode === 'long-term' ? '长期' : item.validityMode === 'range' ? [item.validFrom, item.validTo].filter(Boolean).join(' 至 ') || '—' : '—'}</td>
-                            <td>{certificateImages(item.certificateId).length} 张</td>
-                            <td className="credential-table-actions">
-                              <button type="button" className="text-button" onClick={() => setRecordDialog({ type: 'certificate', record: item })}>编辑</button>
-                              <button type="button" className="text-button" onClick={() => setAssetImageTarget({ library: 'company', itemId: item.certificateId, title: item.name || '未命名证书', fields: CERTIFICATE_IMAGE_FIELDS })}>图片</button>
-                              <button type="button" className="text-button is-danger" onClick={() => askDeleteCertificate(item)}>删除</button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="credential-inline-empty">暂无其他证书。营业执照等固定资料可在上方上传；自定义证书从这里新增。</p>
-                )}
-              </section>
-            </div>
-          ) : null}
+      <Tabs items={TABS} value={activeTab} onChange={(value) => setActiveTab(value as CredentialTab)} ariaLabel="资信库分类" />
 
-          {activeTab === 'employee' ? (
-            <section className="credential-section-card credential-list-card">
-              <div className="credential-list-toolbar">
-                <div><strong>员工档案</strong><small>集中维护人员信息、身份证明、劳动关系和技能证书；与「人员资质库」为同一份数据。</small></div>
-                <div className="credential-list-actions">
-                  <input type="search" value={employeeSearch} placeholder="搜索姓名、职务、身份证号" onChange={(event) => setEmployeeSearch(event.target.value)} />
-                  <button type="button" className="primary-action" onClick={() => setEmployeeDialog({ employeeId: null })}>新增员工</button>
-                </div>
-              </div>
-              {visibleEmployees.length ? (
-                <div className="credential-table-wrap">
-                  <table className="credential-table">
-                    <thead>
-                      <tr><th>姓名</th><th>职务 / 职称</th><th>联系电话</th><th>学历 / 专业</th><th>证书 / 图片</th><th>操作</th></tr>
-                    </thead>
-                    <tbody>
-                      {visibleEmployees.map((item) => (
-                        <tr key={item.employeeId}>
-                          <td><strong>{item.name || '未命名人员'}</strong><small>{item.idNumber || '未填写身份证号'}</small></td>
-                          <td>{[item.position, item.professionalTitle].filter(Boolean).join(' / ') || '—'}</td>
-                          <td>{item.phone || '—'}</td>
-                          <td>{[item.education, item.major].filter(Boolean).join(' / ') || '—'}</td>
-                          <td>{item.certificates?.length || 0} 本 / {employeeImages(item.employeeId).length} 张</td>
-                          <td className="credential-table-actions">
-                            <button type="button" className="text-button" onClick={() => setEmployeeDialog({ employeeId: item.employeeId })}>编辑</button>
-                            <button type="button" className="text-button is-danger" onClick={() => askDeleteEmployee(item.employeeId, item.name)}>删除</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="credential-inline-empty">{employeeSearch ? '没有匹配的员工，请调整搜索关键词。' : '暂无员工档案，点击“新增员工”录入人员信息和证明材料。'}</p>
-              )}
-            </section>
-          ) : null}
+      <div className="flex flex-col gap-4">
+        {activeTab === 'basic' ? sectionCard(
+          '企业基本信息',
+          '当前资信库固定维护一家企业，所有字段均可留空；离开输入框即自动保存。',
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {textField('公司名称', 'companyName')}
+            {textField('统一社会信用代码', 'unifiedSocialCreditCode')}
+            {textField('电话', 'phone', { type: 'tel' })}
+            {textField('邮箱', 'email', { type: 'email' })}
+            {textField('邮政编码', 'postalCode')}
+            {textField('传真', 'fax', { type: 'tel' })}
+            {textField('法定代表人', 'legalRepresentative')}
+            {textField('法定代表人身份证号', 'legalRepresentativeIdNumber')}
+            {textField('注册资本', 'registeredCapital', { placeholder: '如：1000万元' })}
+            {textField('经营期限开始', 'operatingPeriodStart', { type: 'date' })}
+            {textField('经营期限结束', 'operatingPeriodEnd', { type: 'date' })}
+            {textField('所在行业', 'industry')}
+            {textField('公司性质', 'companyType')}
+            {textField('参保人数', 'insuredEmployeeCount', { type: 'number', min: 0 })}
+            {textField('上年度从业人员（人）', 'lastYearEmployeeCount', { type: 'number', min: 0 })}
+            {textField('上年度营业收入（万元）', 'lastYearRevenue', { placeholder: '按万元填写，如：1200' })}
+            {textField('上年度资产总额（万元）', 'lastYearTotalAssets', { placeholder: '按万元填写，如：800' })}
+            {textField('地址', 'address', { wide: true })}
+            {textField('经营范围', 'businessScope', { wide: true, rows: 5 })}
+          </div>,
+        ) : null}
 
-          {activeTab === 'project' ? (
-            <section className="credential-section-card credential-list-card">
-              <div className="credential-list-toolbar">
-                <div><strong>项目业绩</strong><small>维护合同、中标、验收和回款材料。</small></div>
-                <div className="credential-list-actions">
-                  <input type="search" value={projectSearch} placeholder="搜索项目、客户或负责人" onChange={(event) => setProjectSearch(event.target.value)} />
-                  <button type="button" className="primary-action" onClick={() => setRecordDialog({ type: 'project', record: null })}>新增业绩</button>
-                </div>
-              </div>
-              {visibleProjects.length ? (
-                <div className="credential-table-wrap">
-                  <table className="credential-table">
-                    <thead>
-                      <tr><th>项目名称</th><th>客户 / 类型</th><th>负责人</th><th>合同金额</th><th>状态</th><th>图片</th><th>操作</th></tr>
-                    </thead>
-                    <tbody>
-                      {visibleProjects.map((item) => (
-                        <tr key={item.projectId}>
-                          <td><strong>{item.projectName || '未命名项目'}</strong><small>{item.projectNumber || '未填写项目编号'}</small></td>
-                          <td>{[item.customerName, PROJECT_TYPE_LABELS[item.projectType]].filter(Boolean).join(' / ') || '—'}</td>
-                          <td>{item.projectManager || '—'}</td>
-                          <td>{item.contractAmount || '—'}</td>
-                          <td>{item.projectStatus || '—'}</td>
-                          <td>{projectImages(item.projectId).length} 张</td>
-                          <td className="credential-table-actions">
-                            <button type="button" className="text-button" onClick={() => setRecordDialog({ type: 'project', record: item })}>编辑</button>
-                            <button type="button" className="text-button" onClick={() => setAssetImageTarget({ library: 'project', itemId: item.projectId, title: item.projectName || '未命名项目', fields: PROJECT_IMAGE_FIELDS })}>图片</button>
-                            <button type="button" className="text-button is-danger" onClick={() => askDeleteProject(item)}>删除</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="credential-inline-empty">{projectSearch ? '没有匹配的业绩，请调整搜索关键词。' : '暂无项目业绩，点击“新增业绩”录入项目和证明材料。'}</p>
-              )}
-            </section>
-          ) : null}
+        {activeTab === 'intro' ? (
+          <>
+            {sectionCard('公司介绍', '用于统一维护企业简介、优势和服务能力。', textField('公司介绍', 'companyIntro', { rows: 10 }))}
+            {renderProfileImageField('officeEnvironment', '办公环境', '支持上传多张办公室、生产场地或服务环境原图。')}
+          </>
+        ) : null}
 
-          {activeTab === 'finance' ? (
-            <div className="credential-panel-stack">
-              {([
-                { title: '纳税证明', dateKey: 'taxCertificateDate', noteKey: 'taxCertificateNote', imageKey: 'taxCertificate' },
-                { title: '财务审计报告', dateKey: 'auditReportDate', noteKey: 'auditReportNote', imageKey: 'auditReport' },
-                { title: '社保缴纳证明', dateKey: 'socialSecurityCertificateDate', noteKey: 'socialSecurityCertificateNote', imageKey: 'socialSecurityCertificate' },
-              ] as const).map((proof) => (
-                <section className="credential-section-card" key={proof.imageKey}>
-                  <div className="credential-section-head">
-                    <div><strong>{proof.title}</strong><small>当前类别保存一条信息，图片可上传多张。</small></div>
-                    <span className="credential-save-status">{profileStatus}</span>
-                  </div>
-                  <div className="credential-form-grid">
-                    {textField('信息时间', proof.dateKey, { type: 'date' })}
-                    {textField('备注', proof.noteKey, { wide: true, rows: 3 })}
-                  </div>
-                  {renderProfileImageField(proof.imageKey, `${proof.title}图片`)}
-                </section>
+        {activeTab === 'qualification' ? (
+          <>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {PROFILE_QUALIFICATION_IMAGE_FIELDS.map((item) => (
+                <div key={item.fieldKey}>{renderProfileImageField(item.fieldKey, item.title)}</div>
               ))}
-              <section className="credential-section-card">
-                <div className="credential-section-head">
-                  <div><strong>开户行信息</strong><small>维护企业基本账户及开户许可证原图。</small></div>
-                  <span className="credential-save-status">{profileStatus}</span>
+            </div>
+            {sectionCard(
+              '其他证书',
+              '自定义证书名称、编号和有效期，证书图片支持多张；与「公司资质库」为同一份数据。',
+              certificates.length ? <DataTable columns={certificateColumns} rows={certificates} rowKey={(item) => item.certificateId} ariaLabel="其他证书" /> : (
+                <p className="text-[13px] text-ink-secondary">暂无其他证书。营业执照等固定资料可在上方上传；自定义证书从这里新增。</p>
+              ),
+              <Button size="sm" onClick={() => setRecordDialog({ type: 'certificate', record: null })}>新增证书</Button>,
+            )}
+          </>
+        ) : null}
+
+        {activeTab === 'employee' ? sectionCard(
+          '员工档案',
+          '集中维护人员信息、身份证明、劳动关系和技能证书；与「人员资质库」为同一份数据。',
+          visibleEmployees.length ? <DataTable columns={employeeColumns} rows={visibleEmployees} rowKey={(item) => item.employeeId} ariaLabel="员工档案" /> : (
+            <p className="text-[13px] text-ink-secondary">{employeeSearch ? '没有匹配的员工，请调整搜索关键词。' : '暂无员工档案，点击「新增员工」录入人员信息和证明材料。'}</p>
+          ),
+          <div className="flex items-center gap-2">
+            <Input type="search" className="h-8 w-56" placeholder="搜索姓名、职务、身份证号" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} aria-label="搜索员工" />
+            <Button size="sm" onClick={() => setEmployeeDialog({ employeeId: null })}>新增员工</Button>
+          </div>,
+        ) : null}
+
+        {activeTab === 'project' ? sectionCard(
+          '项目业绩',
+          '维护合同、中标、验收和回款材料。',
+          visibleProjects.length ? <DataTable columns={projectColumns} rows={visibleProjects} rowKey={(item) => item.projectId} ariaLabel="项目业绩" /> : (
+            <p className="text-[13px] text-ink-secondary">{projectSearch ? '没有匹配的业绩，请调整搜索关键词。' : '暂无项目业绩，点击「新增业绩」录入项目和证明材料。'}</p>
+          ),
+          <div className="flex items-center gap-2">
+            <Input type="search" className="h-8 w-56" placeholder="搜索项目、客户或负责人" value={projectSearch} onChange={(event) => setProjectSearch(event.target.value)} aria-label="搜索业绩" />
+            <Button size="sm" onClick={() => setRecordDialog({ type: 'project', record: null })}>新增业绩</Button>
+          </div>,
+        ) : null}
+
+        {activeTab === 'finance' ? (
+          <>
+            {([
+              { title: '纳税证明', dateKey: 'taxCertificateDate', noteKey: 'taxCertificateNote', imageKey: 'taxCertificate' },
+              { title: '财务审计报告', dateKey: 'auditReportDate', noteKey: 'auditReportNote', imageKey: 'auditReport' },
+              { title: '社保缴纳证明', dateKey: 'socialSecurityCertificateDate', noteKey: 'socialSecurityCertificateNote', imageKey: 'socialSecurityCertificate' },
+            ] as const).map((proof) => sectionCard(
+              proof.title,
+              '当前类别保存一条信息，图片可上传多张。',
+              <>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {textField('信息时间', proof.dateKey, { type: 'date' })}
+                  {textField('备注', proof.noteKey, { wide: true, rows: 3 })}
                 </div>
-                <div className="credential-form-grid">
+                <div className="mt-4">{renderProfileImageField(proof.imageKey, `${proof.title}图片`)}</div>
+              </>,
+              <span className="text-xs text-ink-muted">{profileStatus}</span>,
+            ))}
+            {sectionCard(
+              '开户行信息',
+              '维护企业基本账户及开户许可证原图。',
+              <>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {textField('开户名称', 'bankAccountName')}
                   {textField('银行账号', 'bankAccountNumber')}
                   {textField('开户银行', 'bankName')}
                   {textField('银行行号', 'bankRoutingNumber')}
                 </div>
-                {renderProfileImageField('bankAccountLicense', '开户许可证')}
-              </section>
+                <div className="mt-4">{renderProfileImageField('bankAccountLicense', '开户许可证')}</div>
+              </>,
+            )}
+          </>
+        ) : null}
+
+        {activeTab === 'other' ? sectionCard(
+          '其他资料',
+          '保存未归入固定分类的图片资料和备注。',
+          otherMaterials.length ? <DataTable columns={otherColumns} rows={otherMaterials} rowKey={(item) => item.materialId} ariaLabel="其他资料" /> : (
+            <p className="text-[13px] text-ink-secondary">暂无其他资料，点击「新增资料」保存自定义名称、图片和备注。</p>
+          ),
+          <Button size="sm" onClick={() => setRecordDialog({ type: 'other', record: null })}>新增资料</Button>,
+        ) : null}
+
+        {activeTab === 'watermark' ? sectionCard(
+          '图片水印',
+          '工作区始终保存用户上传的原图；后续使用图片时再按此配置添加水印。',
+          <>
+            <div className="flex items-center justify-between rounded-md border border-line bg-surface-subtle px-4 py-3">
+              <div>
+                <strong className="block text-sm font-medium text-ink">自动添加水印</strong>
+                <small className="text-xs text-ink-secondary">{profile.watermarkEnabled ? '使用资信图片时自动添加水印' : '使用资信图片时保持原图'}</small>
+              </div>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={profile.watermarkEnabled}
+                checked={profile.watermarkEnabled}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  updateProfile('watermarkEnabled', checked);
+                  void runProfileSave('watermarkEnabled', checked);
+                }}
+              />
             </div>
-          ) : null}
-
-          {activeTab === 'other' ? (
-            <section className="credential-section-card credential-list-card">
-              <div className="credential-list-toolbar">
-                <div><strong>其他资料</strong><small>保存未归入固定分类的图片资料和备注。</small></div>
-                <button type="button" className="primary-action" onClick={() => setRecordDialog({ type: 'other', record: null })}>新增资料</button>
-              </div>
-              {otherMaterials.length ? (
-                <div className="credential-table-wrap">
-                  <table className="credential-table">
-                    <thead>
-                      <tr><th>资料名称</th><th>备注</th><th>图片</th><th>操作</th></tr>
-                    </thead>
-                    <tbody>
-                      {otherMaterials.map((item) => (
-                        <tr key={item.materialId}>
-                          <td><strong>{item.name || '未命名资料'}</strong></td>
-                          <td>{item.note || '—'}</td>
-                          <td>{otherImages(item.materialId).length} 张</td>
-                          <td className="credential-table-actions">
-                            <button type="button" className="text-button" onClick={() => setRecordDialog({ type: 'other', record: item })}>编辑</button>
-                            <button type="button" className="text-button" onClick={() => setAssetImageTarget({ library: 'other', itemId: item.materialId, title: item.name || '未命名资料', fields: OTHER_IMAGE_FIELDS })}>图片</button>
-                            <button type="button" className="text-button is-danger" onClick={() => askDeleteOther(item)}>删除</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="credential-inline-empty">暂无其他资料，点击“新增资料”保存自定义名称、图片和备注。</p>
-              )}
-            </section>
-          ) : null}
-
-          {activeTab === 'watermark' ? (
-            <section className="credential-section-card">
-              <div className="credential-section-head">
-                <div><strong>图片水印</strong><small>工作区始终保存用户上传的原图；后续使用图片时再按此配置添加水印。</small></div>
-                <span className="credential-save-status">{profileStatus}</span>
-              </div>
-              <div className="credential-switch-row">
-                <div>
-                  <strong>自动添加水印</strong>
-                  <small>{profile.watermarkEnabled ? '使用资信图片时自动添加水印' : '使用资信图片时保持原图'}</small>
-                </div>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-checked={profile.watermarkEnabled}
-                  checked={profile.watermarkEnabled}
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    updateProfile('watermarkEnabled', checked);
-                    void runProfileSave('watermarkEnabled', checked);
-                  }}
-                />
-              </div>
-              <div className="credential-form-grid">
-                {textField('水印内容', 'watermarkContent', { rows: 5, hint: '例如：仅限某某项目投标使用' })}
-              </div>
-            </section>
-          ) : null}
-        </div>
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+              {textField('水印内容', 'watermarkContent', { rows: 5, wide: true, hint: '例如：仅限某某项目投标使用' })}
+            </div>
+          </>,
+          <span className="text-xs text-ink-muted">{profileStatus}</span>,
+        ) : null}
       </div>
 
       <CredentialRecordDialog
@@ -640,56 +615,33 @@ function CredentialLibraryPage() {
         title={pendingDelete?.title || '确认删除'}
         description={pendingDelete?.description}
         confirmText="删除"
+        danger
         busy={deleting}
         onConfirm={() => void confirmDelete()}
         onCancel={() => { if (!deleting) setPendingDelete(null); }}
       />
 
-      <Dialog.Root open={importOpen} onOpenChange={(next) => { if (!next && !importing) setImportOpen(false); }}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="credential-dialog" aria-describedby={undefined}>
-            <header className="credential-dialog-head">
-              <div>
-                <Dialog.Title>导入测试数据</Dialog.Title>
-                <Dialog.Description>
-                  选择 credential-library.json 与其中引用的图片文件。导入会完整替换当前资信库文本、记录和原图（公司资质库与人员资质库也会被替换），需先在设置中开启开发者模式。
-                </Dialog.Description>
-              </div>
-              <Dialog.Close className="detail-help-close" type="button" aria-label="关闭" disabled={importing}>×</Dialog.Close>
-            </header>
-            <div className="credential-dialog-body credential-form-grid">
-              <label className="credential-form-field is-wide">
-                <span>credential-library.json</span>
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  disabled={importing}
-                  onChange={(event) => setImportJson(event.target.files?.[0] || null)}
-                />
-                {importJson ? <small>已选择：{importJson.name}</small> : null}
-              </label>
-              <label className="credential-form-field is-wide">
-                <span>图片文件</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/bmp"
-                  multiple
-                  disabled={importing}
-                  onChange={(event) => setImportImages(Array.from(event.target.files || []))}
-                />
-                <small>可一次选择多张；文件名需与 JSON 中图片路径的文件名一致（如 images/license.png 对应 license.png）。{importImages.length ? ` 已选择 ${importImages.length} 张。` : ''}</small>
-              </label>
-            </div>
-            <footer className="credential-dialog-actions">
-              <button type="button" className="secondary-action" onClick={() => setImportOpen(false)} disabled={importing}>取消</button>
-              <button type="button" className="danger-action" onClick={() => void handleImport()} disabled={importing || !importJson}>
-                {importing ? '导入中…' : '完整替换并导入'}
-              </button>
-            </footer>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <DialogContent
+        open={importOpen}
+        onOpenChange={(next) => { if (!next && !importing) setImportOpen(false); }}
+        title="导入测试数据"
+        description="选择 credential-library.json 与其中引用的图片文件。导入会完整替换当前资信库文本、记录和原图（公司资质库与人员资质库也会被替换），需先在设置中开启开发者模式。"
+        footer={(
+          <>
+            <Button variant="outline" onClick={() => setImportOpen(false)} disabled={importing}>取消</Button>
+            <Button variant="danger" loading={importing} disabled={!importJson} onClick={() => void handleImport()}>完整替换并导入</Button>
+          </>
+        )}
+      >
+        <div className="flex flex-col gap-4">
+          <Field label="credential-library.json" hint={importJson ? `已选择：${importJson.name}` : undefined}>
+            <Input type="file" accept="application/json,.json" disabled={importing} onChange={(event) => setImportJson(event.target.files?.[0] || null)} />
+          </Field>
+          <Field label="图片文件" hint={`可一次选择多张；文件名需与 JSON 中图片路径的文件名一致（如 images/license.png 对应 license.png）。${importImages.length ? ` 已选择 ${importImages.length} 张。` : ''}`}>
+            <Input type="file" accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/bmp" multiple disabled={importing} onChange={(event) => setImportImages(Array.from(event.target.files || []))} />
+          </Field>
+        </div>
+      </DialogContent>
     </div>
   );
 }

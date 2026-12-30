@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { ArrowLeft, Folder, Plus, Search, Upload } from 'lucide-react';
 import { useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
+import { Button, Input, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell, panelCard, textAction, textActionDanger, toolbarBar } from '../../../shared/ui/patterns';
 import type { KnowledgeFolder, KnowledgeImage } from '../types';
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -19,6 +23,7 @@ interface ImageKnowledgeBasePageProps {
 
 function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
   const { showToast } = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [folders, setFolders] = useState<KnowledgeFolder[]>([]);
   const [activeFolderId, setActiveFolderId] = useState('');
   const [images, setImages] = useState<KnowledgeImage[]>([]);
@@ -210,7 +215,12 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
   const deleteFolder = async () => {
     if (!activeFolder) return;
     const folder = activeFolder;
-    if (!window.confirm(`确定删除文件夹“${folder.name}”吗？其中 ${images.length} 张图片也会一起删除，删除后不可恢复。`)) return;
+    if (!(await confirm({
+      title: '删除图片文件夹',
+      description: `确定删除文件夹“${folder.name}”吗？其中 ${images.length} 张图片也会一起删除，删除后不可恢复。`,
+      confirmText: '删除',
+      danger: true,
+    }))) return;
     try {
       const result = await window.yibiao?.knowledgeImage.deleteFolder(folder.id);
       const nextFolders = folders.filter((item) => item.id !== folder.id);
@@ -315,7 +325,12 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
   };
 
   const deleteImage = async (image: KnowledgeImage) => {
-    if (!window.confirm(`确定删除图片“${image.name}”吗？删除后不可恢复。`)) return;
+    if (!(await confirm({
+      title: '删除图片',
+      description: `确定删除图片“${image.name}”吗？删除后不可恢复。`,
+      confirmText: '删除',
+      danger: true,
+    }))) return;
     try {
       const result = await window.yibiao?.knowledgeImage.remove(image.id);
       setImages((prev) => prev.filter((item) => item.id !== image.id));
@@ -345,32 +360,30 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
   };
 
   const renderImageGrid = (items: KnowledgeImage[], showFolderBadge: boolean) => (
-    <div className="knowledge-image-grid">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {items.map((image) => (
-        <article key={image.id} className="knowledge-image-card">
+        <article key={image.id} className={`${panelCard} flex flex-col overflow-hidden`}>
           <button
             type="button"
-            className="knowledge-image-thumb knowledge-image-thumb-button"
+            className="flex h-36 w-full items-center justify-center overflow-hidden border-b border-line bg-surface-subtle transition-colors hover:bg-brand-subtle"
             onClick={() => openPreview(image)}
             title="点击预览大图"
           >
             {thumbnails[image.id]
-              ? <img src={thumbnails[image.id]} alt={image.name} loading="lazy" />
-              : <span className="knowledge-image-placeholder" aria-hidden="true">加载中</span>}
+              ? <img className="h-full w-full object-contain" src={thumbnails[image.id]} alt={image.name} loading="lazy" />
+              : <span className="text-xs text-ink-muted" aria-hidden="true">加载中</span>}
           </button>
-          <div className="knowledge-image-meta">
-            <strong title={image.name}>{image.name}</strong>
-            <small>{image.mime_type} · {formatSize(image.size)}</small>
-            {image.tags?.length ? <small title={image.tags.join('、')}>{image.tags.join(' · ')}</small> : null}
-            {showFolderBadge && (
-              <small className="knowledge-image-folder-badge">{folderNameById.get(image.folder_id) || '未知文件夹'}</small>
-            )}
+          <div className="flex flex-1 flex-col gap-1 p-3.5">
+            <strong className="truncate text-sm font-semibold text-ink" title={image.name}>{image.name}</strong>
+            <small className="text-xs tabular-nums text-ink-muted">{image.mime_type} · {formatSize(image.size)}</small>
+            {image.tags?.length ? <small className="truncate text-xs text-ink-secondary" title={image.tags.join('、')}>{image.tags.join(' · ')}</small> : null}
+            {showFolderBadge && <small className="text-xs text-brand">{folderNameById.get(image.folder_id) || '未知文件夹'}</small>}
           </div>
-          <div className="knowledge-image-actions">
-            <button type="button" onClick={() => openPreview(image)}>预览</button>
-            <button type="button" onClick={() => void renameImage(image)}>重命名</button>
-            <button type="button" onClick={() => openEdit(image)}>编辑</button>
-            <button type="button" className="is-danger" onClick={() => void deleteImage(image)}>删除</button>
+          <div className="flex items-center gap-3 border-t border-line px-3.5 py-2">
+            <button type="button" className={textAction} onClick={() => openPreview(image)}>预览</button>
+            <button type="button" className={textAction} onClick={() => void renameImage(image)}>重命名</button>
+            <button type="button" className={textAction} onClick={() => openEdit(image)}>编辑</button>
+            <button type="button" className={textActionDanger} onClick={() => void deleteImage(image)}>删除</button>
           </div>
         </article>
       ))}
@@ -378,204 +391,134 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
   );
 
   return (
-    <div className="page-stack knowledge-page">
-      <section className="knowledge-workspace-bar">
-        <div className="knowledge-breadcrumb">
-          <span>图片知识库</span>
-          <strong>{activeFolder?.name || '未选择文件夹'}</strong>
-          <small>{folders.length} 个文件夹 / {images.length} 张图片</small>
-        </div>
-        <div className="knowledge-toolbar-actions">
-          {onBack && <button type="button" className="secondary-action" onClick={onBack}>返回知识库</button>}
-          <button
-            type="button"
-            className="secondary-action"
-            onClick={() => setShowCreateFolder((value) => !value)}
-            disabled={listLoading}
-          >
-            新建文件夹
-          </button>
-          <button
-            type="button"
-            className="secondary-action"
-            onClick={() => void deleteFolder()}
-            disabled={listLoading || !activeFolder}
-          >
-            删除文件夹
-          </button>
-          <button
-            type="button"
-            className="primary-action"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading || !activeFolder}
-          >
-            {uploading ? '上传中...' : '上传图片'}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={IMAGE_ACCEPT}
-            multiple
-            hidden
-            onChange={(event) => { void handleFileSelect(event); }}
-          />
-        </div>
-      </section>
+    <div className={pageShell}>
+      <PageHeader
+        title="图片知识库"
+        subtitle={`${folders.length} 个文件夹 / ${images.length} 张图片 · 当前：${activeFolder?.name || '未选择文件夹'}`}
+        actions={(
+          <>
+            {onBack && <Button variant="ghost" onClick={onBack}><ArrowLeft className="h-4 w-4" />返回知识库</Button>}
+            <Button variant="outline" onClick={() => setShowCreateFolder((value) => !value)} disabled={listLoading}>
+              <Plus className="h-4 w-4" />
+              新建文件夹
+            </Button>
+            <Button variant="outline" onClick={() => void deleteFolder()} disabled={listLoading || !activeFolder}>删除文件夹</Button>
+            <Button loading={uploading} disabled={!activeFolder} onClick={() => fileInputRef.current?.click()}>
+              <Upload className="h-4 w-4" />
+              上传图片
+            </Button>
+            <input ref={fileInputRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={(event) => { void handleFileSelect(event); }} />
+          </>
+        )}
+      />
 
       {showCreateFolder && (
-        <form
-          className="knowledge-create-folder-bar"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void createFolder();
-          }}
-        >
-          <input
-            autoFocus
-            value={newFolderName}
-            onChange={(event) => setNewFolderName(event.target.value)}
-            placeholder="输入文件夹名称"
-          />
-          <button type="submit" className="primary-action" disabled={creatingFolder}>
-            {creatingFolder ? '创建中...' : '创建'}
-          </button>
-          <button
-            type="button"
-            className="secondary-action"
-            onClick={() => {
-              setNewFolderName('');
-              setShowCreateFolder(false);
-            }}
-          >
-            取消
-          </button>
+        <form className={`${toolbarBar} gap-2`} onSubmit={(event) => { event.preventDefault(); void createFolder(); }}>
+          <Input autoFocus className="max-w-xs" value={newFolderName} onChange={(event) => setNewFolderName(event.target.value)} placeholder="输入文件夹名称" />
+          <Button type="submit" loading={creatingFolder}>创建</Button>
+          <Button variant="outline" onClick={() => { setNewFolderName(''); setShowCreateFolder(false); }}>取消</Button>
         </form>
       )}
 
-      <section className="knowledge-layout">
-        <aside className="knowledge-folder-panel">
-          <div className="knowledge-panel-head">
-            <strong>文件夹</strong>
-            <span>{folders.length} 个</span>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className={`${panelCard} flex flex-col`}>
+          <div className="flex items-center justify-between border-b border-line px-4 py-3">
+            <strong className="text-sm font-semibold text-ink">文件夹</strong>
+            <span className="text-xs tabular-nums text-ink-muted">{folders.length} 个</span>
           </div>
           {listLoading ? (
-            <div className="knowledge-empty-box">
-              <strong>正在读取图片库...</strong>
-              <p>请稍候，正在加载文件夹列表。</p>
-            </div>
+            <div className="px-4 py-8 text-center text-[13px] text-ink-muted">正在读取图片库...</div>
           ) : folders.length ? (
-            <div className="knowledge-folder-list">
-              {folders.map((folder) => (
-                <article
-                  key={folder.id}
-                  className={`knowledge-folder-card ${folder.id === activeFolder?.id ? 'is-active' : ''}`}
-                >
-                  <div className="knowledge-folder-row">
-                    <button
-                      type="button"
-                      className="knowledge-folder-main"
-                      onClick={() => setActiveFolderId(folder.id)}
-                    >
-                      <span aria-hidden="true">I</span>
-                      <strong>{folder.name}</strong>
-                      <small>图片文件夹</small>
+            <div className="flex flex-col gap-1 p-2">
+              {folders.map((folder) => {
+                const active = folder.id === activeFolder?.id;
+                return (
+                  <article key={folder.id} className={`rounded-md border px-2 py-2 ${active ? 'border-brand/30 bg-brand-subtle' : 'border-transparent hover:bg-surface-subtle'}`}>
+                    <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => setActiveFolderId(folder.id)}>
+                      <Folder className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                      <span className="min-w-0 flex-1">
+                        <strong className={`block truncate text-[13px] ${active ? 'text-brand' : 'text-ink'}`}>{folder.name}</strong>
+                        <small className="block text-xs text-ink-muted">图片文件夹</small>
+                      </span>
                     </button>
-                  </div>
-                  <div className="knowledge-folder-actions">
-                    <button type="button" onClick={() => void renameFolder(folder.id, folder.name)}>重命名</button>
-                  </div>
-                </article>
-              ))}
+                    <div className="mt-1 pl-6">
+                      <button type="button" className={textAction} onClick={() => void renameFolder(folder.id, folder.name)}>重命名</button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           ) : (
-            <div className="knowledge-empty-box">
-              <strong>还没有文件夹</strong>
-              <p>点击右上角“新建文件夹”，再上传图片素材。</p>
+            <div className="px-4 py-8 text-center text-[13px] text-ink-secondary">
+              <strong className="block text-sm text-ink">还没有文件夹</strong>
+              <span className="mt-1 block">点击「新建文件夹」，再上传图片素材。</span>
             </div>
           )}
         </aside>
 
-        <main className="knowledge-document-panel">
-          <div className="knowledge-panel-head">
-            <strong>{normalizedKeyword ? '搜索结果' : activeFolder?.name || '未选择文件夹'}</strong>
-            <input
+        <main className={panelCard}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
+            <strong className="text-sm font-semibold text-ink">{normalizedKeyword ? '搜索结果' : activeFolder?.name || '未选择文件夹'}</strong>
+            <Input
               type="search"
-              className="knowledge-search-input"
+              className="max-w-xs"
               value={searchKeyword}
               onChange={(event) => setSearchKeyword(event.target.value)}
               placeholder="搜索图片名称 / 描述 / 标签"
               aria-label="搜索图片"
             />
-            <span>{normalizedKeyword ? `${displayImages.length} 个匹配` : `${images.length} 张图片`}</span>
+            <span className="text-xs tabular-nums text-ink-muted">{normalizedKeyword ? `${displayImages.length} 个匹配` : `${images.length} 张图片`}</span>
           </div>
-
-          {normalizedKeyword ? (
-            searching && !searchResults ? (
-              <div className="knowledge-empty-box large">
-                <strong>正在检索图片...</strong>
-                <p>正在全部文件夹中查找“{normalizedKeyword}”。</p>
-              </div>
-            ) : displayImages.length ? (
-              renderImageGrid(displayImages, true)
+          <div className="p-4">
+            {normalizedKeyword ? (
+              searching && !searchResults ? (
+                <div className="py-12 text-center text-[13px] text-ink-muted">正在检索图片...</div>
+              ) : displayImages.length ? (
+                renderImageGrid(displayImages, true)
+              ) : (
+                <div className="py-12 text-center text-[13px] text-ink-secondary">
+                  <strong className="block text-sm text-ink">未找到匹配的图片</strong>
+                  <span className="mt-1 block">换个关键词试试，支持按名称、描述、文件名和标签检索全部文件夹。</span>
+                </div>
+              )
+            ) : imagesLoading ? (
+              <div className="py-12 text-center text-[13px] text-ink-muted">正在读取图片...</div>
+            ) : images.length ? (
+              renderImageGrid(images, false)
             ) : (
-              <div className="knowledge-empty-box large">
-                <strong>未找到匹配的图片</strong>
-                <p>换个关键词试试，支持按名称、描述、文件名和标签检索全部文件夹。</p>
+              <div className="py-12 text-center text-[13px] text-ink-secondary">
+                <strong className="block text-sm text-ink">{activeFolder ? '还没有图片' : '未选择文件夹'}</strong>
+                <span className="mt-1 block">
+                  {activeFolder ? '点击「上传图片」，支持 PNG/JPEG/GIF/WebP/BMP/SVG，单张最大 20MB。' : '请在左侧选择或新建一个文件夹。'}
+                </span>
+                {activeFolder && (
+                  <Button className="mt-3" loading={uploading} onClick={() => fileInputRef.current?.click()}>上传图片</Button>
+                )}
               </div>
-            )
-          ) : imagesLoading ? (
-            <div className="knowledge-empty-box large">
-              <strong>正在读取图片...</strong>
-              <p>图片列表加载完成后会自动显示。</p>
-            </div>
-          ) : images.length ? (
-            renderImageGrid(images, false)
-          ) : (
-            <div className="knowledge-empty-box large">
-              <strong>{activeFolder ? '还没有图片' : '未选择文件夹'}</strong>
-              <p>
-                {activeFolder
-                  ? '点击右上角“上传图片”，支持 PNG/JPEG/GIF/WebP/BMP/SVG，单张最大 20MB。'
-                  : '请在左侧选择或新建一个文件夹。'}
-              </p>
-              {activeFolder && (
-                <button
-                  type="button"
-                  className="primary-action"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
-                >
-                  上传图片
-                </button>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </main>
-      </section>
+      </div>
 
       <Dialog.Root open={Boolean(previewImage)} onOpenChange={(open) => !open && closePreview()}>
         <Dialog.Portal>
-          <Dialog.Overlay className="knowledge-source-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           {previewImage && (
-            <Dialog.Content className="knowledge-image-preview-card">
-              <div className="knowledge-source-head">
-                <div>
-                  <span>图片预览</span>
-                  <Dialog.Title>{previewImage.name}</Dialog.Title>
-                  <Dialog.Description>
+            <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[calc(100vw-32px)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-surface-elevated shadow-lg focus:outline-none">
+              <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+                <div className="min-w-0">
+                  <Dialog.Title className="text-sm font-semibold text-ink">{previewImage.name}</Dialog.Title>
+                  <Dialog.Description className="mt-1 text-xs tabular-nums text-ink-secondary">
                     {previewImage.mime_type} · {formatSize(previewImage.size)} · {folderNameById.get(previewImage.folder_id) || '未知文件夹'}
                   </Dialog.Description>
                 </div>
-                <button type="button" className="secondary-action" onClick={closePreview}>关闭</button>
+                <Button variant="outline" size="sm" onClick={closePreview}>关闭</Button>
               </div>
-              <div className="knowledge-image-preview-body">
+              <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
                 {previewUrl ? (
-                  <img src={previewUrl} alt={previewImage.name} />
+                  <img className="max-h-[70vh] max-w-full object-contain" src={previewUrl} alt={previewImage.name} />
                 ) : (
-                  <div className="knowledge-empty-box large">
-                    <strong>{previewLoading ? '正在加载图片...' : '图片加载失败'}</strong>
-                    <p>{previewLoading ? '图片较大时需要稍等片刻。' : '请关闭后重试。'}</p>
-                  </div>
+                  <span className="text-[13px] text-ink-muted">{previewLoading ? '正在加载图片...' : '图片加载失败'}</span>
                 )}
               </div>
             </Dialog.Content>
@@ -585,53 +528,39 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
 
       <Dialog.Root open={Boolean(editImage)} onOpenChange={(open) => !open && closeEdit()}>
         <Dialog.Portal>
-          <Dialog.Overlay className="knowledge-source-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           {editImage && (
-            <Dialog.Content className="knowledge-image-edit-card">
-              <div className="knowledge-source-head">
-                <div>
-                  <span>编辑图片信息</span>
-                  <Dialog.Title>{editImage.name}</Dialog.Title>
-                  <Dialog.Description>修改名称、描述与标签，便于跨文件夹检索。</Dialog.Description>
+            <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[calc(100vw-32px)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-surface-elevated shadow-lg focus:outline-none">
+              <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+                <div className="min-w-0">
+                  <Dialog.Title className="text-sm font-semibold text-ink">编辑图片信息</Dialog.Title>
+                  <Dialog.Description className="mt-1 text-xs text-ink-secondary">修改名称、描述与标签，便于跨文件夹检索。</Dialog.Description>
                 </div>
-                <button type="button" className="secondary-action" onClick={closeEdit} disabled={savingEdit}>关闭</button>
+                <Button variant="outline" size="sm" onClick={closeEdit} disabled={savingEdit}>关闭</Button>
               </div>
-              <div className="knowledge-image-edit-body">
-                <label>
-                  名称
-                  <input
-                    value={editName}
-                    onChange={(event) => setEditName(event.target.value)}
-                    placeholder="图片名称"
-                  />
+              <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-ink-secondary">名称</span>
+                  <Input value={editName} onChange={(event) => setEditName(event.target.value)} placeholder="图片名称" />
                 </label>
-                <label>
-                  描述
-                  <textarea
-                    value={editDescription}
-                    onChange={(event) => setEditDescription(event.target.value)}
-                    placeholder="图片来源、用途或画面说明"
-                  />
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-ink-secondary">描述</span>
+                  <textarea className="min-h-[84px] rounded-md border border-line-strong bg-control px-3 py-2 text-[13px] text-ink focus-visible:outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]" value={editDescription} onChange={(event) => setEditDescription(event.target.value)} placeholder="图片来源、用途或画面说明" />
                 </label>
-                <label>
-                  标签（逗号分隔）
-                  <input
-                    value={editTags}
-                    onChange={(event) => setEditTags(event.target.value)}
-                    placeholder="例如：现场照片，建筑，夜景"
-                  />
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-ink-secondary">标签（逗号分隔）</span>
+                  <Input value={editTags} onChange={(event) => setEditTags(event.target.value)} placeholder="例如：现场照片，建筑，夜景" />
                 </label>
               </div>
-              <div className="knowledge-image-edit-actions">
-                <button type="button" className="secondary-action" onClick={closeEdit} disabled={savingEdit}>取消</button>
-                <button type="button" className="primary-action" onClick={() => void saveEdit()} disabled={savingEdit}>
-                  {savingEdit ? '保存中...' : '保存'}
-                </button>
+              <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
+                <Button variant="outline" onClick={closeEdit} disabled={savingEdit}>取消</Button>
+                <Button loading={savingEdit} onClick={() => void saveEdit()}>保存</Button>
               </div>
             </Dialog.Content>
           )}
         </Dialog.Portal>
       </Dialog.Root>
+      {confirmDialog}
     </div>
   );
 }

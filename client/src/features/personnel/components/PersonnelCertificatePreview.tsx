@@ -1,10 +1,11 @@
 // 证书文件预览：大图画廊（图片/PDF）+ 备注 + 文件下载。
 // 对标 AssetItemPreview；文件经 usePersonnelFileUrl 取 objectURL（Bearer 由 axios 注入）。
 import { useEffect, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
 import { usePersonnelFileUrl, type PersonnelCertificate } from '../api/personnel';
 import type { AssetFileMeta } from '../../asset-library/api/assetLibrary';
 import { http } from '../../../shared/api/http';
+import { Badge, Button, DialogContent } from '../../../shared/ui/primitives';
+import { daysUntil, expiryLabel, expiryTone, metaText } from '../../../shared/ui/patterns';
 
 interface PersonnelCertificatePreviewProps {
   open: boolean;
@@ -38,24 +39,15 @@ async function downloadFile(profileId: string, certId: string, meta: AssetFileMe
 
 function CertFileViewer({ profileId, certId, meta }: { profileId: string; certId: string; meta: AssetFileMeta }) {
   const url = usePersonnelFileUrl(profileId, certId, meta.fileId);
-  if (!url) return <div className="asset-preview-loading">加载中…</div>;
-  if (isImage(meta)) return <img className="asset-preview-image" src={url} alt={meta.originalName} />;
-  if (isPdf(meta)) return <iframe className="asset-preview-pdf" title={meta.originalName} src={url} />;
+  if (!url) return <div className="flex h-64 items-center justify-center text-[13px] text-ink-muted">加载中…</div>;
+  if (isImage(meta)) return <img className="max-h-[60vh] w-full object-contain" src={url} alt={meta.originalName} />;
+  if (isPdf(meta)) return <iframe className="h-[60vh] w-full rounded-md border border-line" title={meta.originalName} src={url} />;
   return (
-    <div className="asset-preview-unsupported">
+    <div className="flex h-64 flex-col items-center justify-center gap-3 text-[13px] text-ink-secondary">
       <span>该文件类型不支持在线预览</span>
-      <button type="button" className="secondary-action" onClick={() => void downloadFile(profileId, certId, meta)}>下载查看</button>
+      <Button variant="outline" onClick={() => void downloadFile(profileId, certId, meta)}>下载查看</Button>
     </div>
   );
-}
-
-function formatExpiry(iso: string | null): { text: string; tone: 'expired' | 'expiring' | 'ok' } | null {
-  if (!iso) return null;
-  const days = Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000);
-  const date = iso.slice(0, 10);
-  if (days < 0) return { text: `已过期 · ${date}`, tone: 'expired' };
-  if (days <= 30) return { text: `临期 ${days} 天 · ${date}`, tone: 'expiring' };
-  return { text: `到期 ${date}`, tone: 'ok' };
 }
 
 function PersonnelCertificatePreview({ open, profileId, cert, onClose }: PersonnelCertificatePreviewProps) {
@@ -67,68 +59,60 @@ function PersonnelCertificatePreview({ open, profileId, cert, onClose }: Personn
   if (!open || !cert || !profileId) return null;
   const safeIdx = activeIdx < cert.files.length ? activeIdx : 0;
   const active = cert.files[safeIdx];
-  const expiry = formatExpiry(cert.expiryDate);
+  const d = daysUntil(cert.expiryDate);
 
   return (
-    <Dialog.Root open onOpenChange={(next) => { if (next === false) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Content className="asset-preview-modal">
-          <div className="asset-preview-card">
-            <div className="asset-preview-head">
-              <div>
-                <Dialog.Title className="asset-preview-title">{cert.certName}</Dialog.Title>
-                <div className="asset-preview-meta">
-                  {cert.certType && <span className="asset-tag-chip">{cert.certType}</span>}
-                  {expiry && <span className={`asset-expiry-badge is-${expiry.tone}`}>{expiry.text}</span>}
-                </div>
-              </div>
-              <Dialog.Close asChild>
-                <button type="button" className="asset-preview-close" aria-label="关闭">×</button>
-              </Dialog.Close>
+    <DialogContent
+      open={open}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      size="lg"
+      title={cert.certName}
+      description={(
+        <span className="flex flex-wrap items-center gap-1.5">
+          {cert.certType && <Badge tone="neutral">{cert.certType}</Badge>}
+          {cert.expiryDate && <Badge tone={expiryTone(d)}>{expiryLabel(d)}</Badge>}
+        </span>
+      )}
+      footer={<Button variant="outline" onClick={onClose}>关闭</Button>}
+    >
+      <div className="flex flex-col gap-4">
+        {cert.files.length === 0 ? (
+          <div className="rounded-md border border-line bg-surface-subtle py-12 text-center text-[13px] text-ink-secondary">该证书暂无文件</div>
+        ) : (
+          <>
+            <div className="flex min-h-[180px] items-center justify-center overflow-hidden rounded-md border border-line bg-surface-subtle">
+              <CertFileViewer profileId={profileId} certId={cert.id} meta={active} />
             </div>
-
-            {cert.files.length === 0 ? (
-              <div className="asset-preview-empty">该证书暂无文件</div>
-            ) : (
-              <>
-                <div className="asset-preview-stage">
-                  <CertFileViewer profileId={profileId} certId={cert.id} meta={active} />
+            <div className="flex flex-wrap gap-2">
+              {cert.files.map((f, idx) => (
+                <div
+                  key={f.fileId}
+                  className={`flex max-w-[220px] items-center gap-1 rounded-md border px-2 py-1.5 text-xs ${idx === safeIdx ? 'border-brand bg-brand-subtle text-brand' : 'border-line bg-surface text-ink-secondary'}`}
+                >
+                  <button type="button" className="min-w-0 truncate" onClick={() => setActiveIdx(idx)} title={f.originalName}>
+                    {f.originalName}
+                  </button>
+                  <button
+                    type="button"
+                    className="shrink-0 text-brand hover:underline"
+                    onClick={() => void downloadFile(profileId, cert.id, f)}
+                    aria-label={`下载 ${f.originalName}`}
+                  >
+                    下载
+                  </button>
                 </div>
-                <div className="asset-preview-files">
-                  {cert.files.map((f, idx) => (
-                    <button
-                      key={f.fileId}
-                      type="button"
-                      className={`asset-preview-thumb${idx === activeIdx ? ' is-active' : ''}`}
-                      onClick={() => setActiveIdx(idx)}
-                      title={f.originalName}
-                    >
-                      <span className="asset-preview-thumb-name">{f.originalName}</span>
-                      <span
-                        className="asset-preview-thumb-dl"
-                        onClick={(e) => { e.stopPropagation(); void downloadFile(profileId, cert.id, f); }}
-                        role="button"
-                        tabIndex={-1}
-                        aria-label="下载"
-                      >
-                        下载
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {cert.notes && (
-              <div className="asset-preview-notes">
-                <span className="asset-preview-notes-label">备注</span>
-                <p>{cert.notes}</p>
-              </div>
-            )}
+              ))}
+            </div>
+          </>
+        )}
+        {cert.notes && (
+          <div className="rounded-md border border-line bg-surface-subtle p-3">
+            <div className={metaText}>备注</div>
+            <p className="mt-1 text-[13px] leading-[1.6] text-ink">{cert.notes}</p>
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        )}
+      </div>
+    </DialogContent>
   );
 }
 

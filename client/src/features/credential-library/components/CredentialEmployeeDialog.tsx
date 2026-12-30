@@ -2,6 +2,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
 import {
   useAddCertificate,
   useCreateProfile,
@@ -96,6 +97,7 @@ function dateInput(value: string | null | undefined): string {
 
 function CredentialEmployeeDialog({ open, employee, images, onClose, onSnapshot, onRefresh }: CredentialEmployeeDialogProps) {
   const { showToast } = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [draft, setDraft] = useState<EmployeeDraft>(emptyDraft);
   const [certDraft, setCertDraft] = useState<CertDraft | null>(null);
   const [busy, setBusy] = useState('');
@@ -212,7 +214,12 @@ function CredentialEmployeeDialog({ open, employee, images, onClose, onSnapshot,
 
   const removeCert = async (certId: string, certName: string) => {
     if (!employee || busy) return;
-    if (typeof window !== 'undefined' && !window.confirm(`确认删除证书「${certName}」及其文件？`)) return;
+    if (!(await confirm({
+      title: '删除证书',
+      description: `确认删除证书「${certName}」及其文件？`,
+      confirmText: '删除',
+      danger: true,
+    }))) return;
     setBusy('cert-delete');
     try {
       await deleteCertificate.mutateAsync(certId);
@@ -226,6 +233,7 @@ function CredentialEmployeeDialog({ open, employee, images, onClose, onSnapshot,
   };
 
   return (
+    <>
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="content-regenerate-modal" />
@@ -421,6 +429,8 @@ function CredentialEmployeeDialog({ open, employee, images, onClose, onSnapshot,
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    {confirmDialog}
+    </>
   );
 }
 

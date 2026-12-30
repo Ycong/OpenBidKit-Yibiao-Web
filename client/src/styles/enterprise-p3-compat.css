@@ -1,0 +1,329 @@
+/* P3 迁移期语义兼容样式：仅覆盖尚未逐项重构的内部子视图/弹窗类名。
+ * 全部使用语义 token，不写死品牌色/画布色；随对应组件迁移逐批删除。
+ */
+@layer components {
+  /* 知识库文档查看器、分析调试与全局检索 */
+  .knowledge-viewer-page,
+  .knowledge-workspace-bar,
+  .knowledge-viewer-bar,
+  .knowledge-breadcrumb,
+  .knowledge-toolbar-actions,
+  .knowledge-panel-head,
+  .knowledge-empty-box,
+  .knowledge-viewer-panel,
+  .knowledge-viewer-item-list,
+  .knowledge-viewer-markdown,
+  .knowledge-item-list,
+  .knowledge-entity-id,
+  .knowledge-item-link-text,
+  .knowledge-item-source-action,
+  .knowledge-search-panel,
+  .knowledge-search-result-list,
+  .knowledge-search-result-card,
+  .knowledge-search-result-path,
+  .knowledge-search-pagination,
+  .knowledge-analysis-view,
+  .knowledge-analysis-command,
+  .knowledge-analysis-stats,
+  .knowledge-analysis-report,
+  .knowledge-analysis-debug-log,
+  .knowledge-analysis-grid,
+  .knowledge-analysis-section,
+  .knowledge-candidate-list,
+  .knowledge-candidate-card,
+  .knowledge-stat-card,
+  .knowledge-source-modal,
+  .knowledge-source-dialog-card,
+  .knowledge-source-viewer,
+  .knowledge-source-head,
+  .knowledge-source-content,
+  .knowledge-source-loading {
+    color: var(--text-primary);
+  }
+
+  .knowledge-viewer-page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
+  }
+
+  .knowledge-workspace-bar,
+  .knowledge-panel-head,
+  .knowledge-analysis-command,
+  .knowledge-source-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .knowledge-workspace-bar,
+  .knowledge-panel-head {
+    padding: 12px 16px;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    background: var(--bg-surface);
+  }
+
+  .knowledge-breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .knowledge-breadcrumb strong { color: var(--text-primary); font-weight: 600; }
+  .knowledge-breadcrumb small { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  .knowledge-toolbar-actions,
+  .knowledge-analysis-command {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .knowledge-analysis-command {
+    padding: 14px 16px;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    background: var(--bg-surface);
+  }
+  .knowledge-analysis-command p { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
+  .knowledge-analysis-command label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+  .knowledge-analysis-command input {
+    width: 80px; height: 32px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--bg-control); color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .knowledge-viewer-panel,
+  .knowledge-search-panel,
+  .knowledge-analysis-view {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+  }
+
+  .knowledge-empty-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 28px 20px;
+    border-radius: 8px;
+    border: 1px dashed var(--border-default);
+    background: var(--bg-surface-subtle);
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 13px;
+  }
+  .knowledge-empty-box strong { color: var(--text-primary); font-size: 14px; }
+  .knowledge-empty-box p { margin: 0; font-size: 12px; }
+  .knowledge-empty-box.large { padding: 48px 24px; }
+
+  .knowledge-entity-id {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .knowledge-item-card,
+  .knowledge-candidate-card,
+  .knowledge-search-result-card,
+  .knowledge-stat-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    background: var(--bg-surface);
+  }
+  .knowledge-item-card strong,
+  .knowledge-candidate-card strong,
+  .knowledge-search-result-card h3 { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+  .knowledge-item-card p,
+  .knowledge-candidate-card p,
+  .knowledge-search-result-card p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+  .knowledge-item-card small,
+  .knowledge-candidate-card small { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .knowledge-item-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .knowledge-item-source-action {
+    align-self: flex-start;
+    padding: 0; border: 0; background: transparent;
+    color: var(--brand); font-size: 13px; font-weight: 500; cursor: pointer;
+  }
+  .knowledge-item-source-action:hover { text-decoration: underline; }
+  .knowledge-item-link-text { color: var(--brand); }
+
+  .knowledge-search-result-list { display: flex; flex-direction: column; gap: 10px; max-height: 68vh; overflow-y: auto; }
+  .knowledge-search-result-path { display: flex; gap: 6px; font-size: 12px; color: var(--text-muted); }
+  .knowledge-search-result-path strong { color: var(--text-secondary); }
+  .knowledge-search-pagination {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    border-top: 1px solid var(--border-default); padding-top: 10px;
+    font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary);
+  }
+  .knowledge-search-pagination > div { display: flex; gap: 8px; }
+
+  .knowledge-analysis-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .knowledge-stat-card span { font-size: 12px; color: var(--text-secondary); }
+  .knowledge-stat-card strong { font-size: 20px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .knowledge-analysis-report,
+  .knowledge-analysis-debug-log {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+    padding: 10px 14px; border: 1px solid var(--border-default); border-radius: 8px;
+    background: var(--bg-surface-subtle); font-size: 12px; color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .knowledge-analysis-debug-log code { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+  .knowledge-analysis-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .knowledge-analysis-section { display: flex; flex-direction: column; gap: 10px; }
+  .knowledge-candidate-list { display: flex; flex-direction: column; gap: 8px; }
+
+  /* 知识库迁移弹窗与原文查看弹窗 */
+  .knowledge-source-modal {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(2, 6, 23, 0.45);
+  }
+  .knowledge-migration-card,
+  .knowledge-source-dialog-card {
+    position: fixed; left: 50%; top: 50%; z-index: 51;
+    display: flex; flex-direction: column; gap: 16px;
+    width: min(720px, calc(100vw - 32px)); max-height: 90vh;
+    padding: 20px; overflow-y: auto;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--border-default); border-radius: 10px;
+    background: var(--bg-surface-elevated);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  }
+  .knowledge-migration-head { display: flex; flex-direction: column; gap: 6px; }
+  .knowledge-migration-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  .knowledge-migration-head p,
+  .knowledge-migration-lead p,
+  .knowledge-migration-warning p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+  .knowledge-migration-body { display: flex; flex-direction: column; gap: 12px; }
+  .knowledge-migration-lead,
+  .knowledge-migration-warning {
+    padding: 12px 14px; border-radius: 6px;
+    border: 1px solid var(--border-default); background: var(--bg-surface-subtle);
+  }
+  .knowledge-migration-warning.is-warning {
+    border-color: var(--status-warning); background: var(--status-warning-bg);
+  }
+  .knowledge-migration-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .knowledge-migration-stats > div {
+    display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
+    border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-surface);
+  }
+  .knowledge-migration-stats span { font-size: 12px; color: var(--text-secondary); }
+  .knowledge-migration-stats strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .knowledge-migration-stats .is-warning strong { color: var(--status-warning); }
+  .knowledge-migration-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .knowledge-source-viewer { width: min(860px, calc(100vw - 32px)); }
+  .knowledge-source-loading { border: 0; background: transparent; }
+  .knowledge-source-content { min-height: 240px; max-height: 60vh; overflow-y: auto; }
+
+  /* 资信库内部弹窗与图片字段 */
+  .credential-dialog,
+  .credential-dialog.is-wide {
+    position: fixed; left: 50%; top: 50%; z-index: 51;
+    display: flex; flex-direction: column; gap: 0;
+    width: min(720px, calc(100vw - 32px)); max-height: 90vh;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--border-default); border-radius: 10px;
+    background: var(--bg-surface-elevated); box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  }
+  .credential-dialog.is-wide { width: min(960px, calc(100vw - 32px)); }
+  .credential-dialog-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    padding: 16px 20px; border-bottom: 1px solid var(--border-default);
+  }
+  .credential-dialog-head h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text-primary); }
+  .credential-dialog-head p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-secondary); }
+  .credential-dialog-body { padding: 16px 20px; overflow-y: auto; }
+  .credential-dialog-scroll { max-height: 62vh; }
+  .credential-dialog-actions {
+    display: flex; justify-content: flex-end; gap: 8px;
+    padding: 12px 20px; border-top: 1px solid var(--border-default);
+  }
+  .credential-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .credential-form-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+  .credential-form-field.is-wide { grid-column: 1 / -1; }
+  .credential-form-field input,
+  .credential-form-field select,
+  .credential-form-field textarea {
+    width: 100%; min-height: 34px; padding: 6px 10px; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--bg-control);
+    color: var(--text-primary); font-size: 13px;
+  }
+  .credential-form-field textarea { min-height: 72px; resize: vertical; }
+  .credential-form-field small { font-size: 11px; color: var(--text-muted); }
+  .credential-editor-section { display: flex; flex-direction: column; gap: 12px; }
+  .credential-editor-section h3,
+  .credential-subhead { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+  .credential-cert-form,
+  .credential-cert-form-actions,
+  .credential-panel-stack,
+  .credential-inline-empty {
+    display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--text-secondary);
+  }
+  .credential-cert-form-actions { flex-direction: row; justify-content: flex-end; }
+  .credential-table-wrap { overflow-x: auto; border: 1px solid var(--border-default); border-radius: 8px; }
+  .credential-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .credential-table th {
+    padding: 8px 12px; text-align: left; font-size: 12px; font-weight: 500;
+    color: var(--text-secondary); background: var(--bg-surface-subtle);
+    border-bottom: 1px solid var(--border-default);
+  }
+  .credential-table td { padding: 8px 12px; border-bottom: 1px solid var(--border-default); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .credential-table-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .credential-image-field {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 14px 16px; border: 1px solid var(--border-default);
+    border-radius: 8px; background: var(--bg-surface);
+  }
+  .credential-image-field-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .credential-image-field-actions { display: flex; gap: 8px; }
+  .credential-image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+  .credential-image-tile {
+    display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 6px;
+    border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-surface-subtle);
+    font-size: 12px; color: var(--text-secondary);
+  }
+  .credential-image-thumb { width: 100%; height: 84px; object-fit: cover; border-radius: 4px; background: var(--bg-surface); }
+  .credential-image-empty,
+  .credential-image-error,
+  .credential-image-loading,
+  .credential-image-count { font-size: 12px; color: var(--text-muted); }
+
+  /* 技术方案全局事实中的资信选择卡片 */
+  .global-facts-credential-card,
+  .global-facts-credential-empty,
+  .global-facts-credential-head,
+  .global-facts-credential-hint,
+  .global-facts-credential-option,
+  .global-facts-credential-options {
+    color: var(--text-primary);
+  }
+  .global-facts-credential-card {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 14px 16px; border: 1px solid var(--border-default);
+    border-radius: 8px; background: var(--bg-surface);
+  }
+  .global-facts-credential-head { font-size: 14px; font-weight: 600; }
+  .global-facts-credential-hint,
+  .global-facts-credential-empty { font-size: 12px; color: var(--text-secondary); }
+  .global-facts-credential-options { display: flex; flex-wrap: wrap; gap: 8px; }
+  .global-facts-credential-option {
+    padding: 6px 10px; border: 1px solid var(--border-default); border-radius: 6px;
+    background: var(--bg-surface-subtle); font-size: 13px;
+  }
+  .global-facts-credential-option.is-active { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand); }
+}

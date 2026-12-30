@@ -1,9 +1,9 @@
-// 人员档案编辑器（新增/编辑）：姓名/部门/岗位/电话/备注/标签。
-// 弹窗复用 .asset-editor-modal/.asset-editor-card（fixed + overflow-y-auto + 10vh，禁 items-center）。
+// 人员档案编辑器（新增/编辑）：姓名/部门/岗位/电话/备注/标签。右侧 Drawer 编辑。
 import { useEffect, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
 import { useCreateProfile, useUpdateProfile, type PersonnelProfile } from '../api/personnel';
 import { useToast } from '../../../shared/ui';
+import { Button, Drawer, Field, Input, Textarea } from '../../../shared/ui/primitives';
+import { drawerBody, drawerFooter } from '../../../shared/ui/patterns';
 
 interface PersonnelProfileEditorProps {
   open: boolean;
@@ -61,93 +61,43 @@ function PersonnelProfileEditor({ open, profile, onClose }: PersonnelProfileEdit
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Content className="asset-editor-modal">
-          <div className="asset-editor-card">
-            <Dialog.Title className="asset-editor-title">{isEdit ? '编辑人员' : '新增人员'}</Dialog.Title>
-
-            <label className="asset-field">
-              <span className="asset-field-label">姓名</span>
-              <input
-                type="text"
-                className="asset-field-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="如：张三"
-                autoFocus
-              />
-            </label>
-
-            <div className="asset-field-row">
-              <label className="asset-field">
-                <span className="asset-field-label">部门</span>
-                <input
-                  type="text"
-                  className="asset-field-input"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  placeholder="如：技术部"
-                />
-              </label>
-              <label className="asset-field">
-                <span className="asset-field-label">岗位</span>
-                <input
-                  type="text"
-                  className="asset-field-input"
-                  value={position}
-                  onChange={(e) => setPosition(e.target.value)}
-                  placeholder="如：项目经理"
-                />
-              </label>
-            </div>
-
-            <div className="asset-field-row">
-              <label className="asset-field">
-                <span className="asset-field-label">联系电话</span>
-                <input
-                  type="text"
-                  className="asset-field-input"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="可选"
-                />
-              </label>
-              <label className="asset-field">
-                <span className="asset-field-label">标签</span>
-                <input
-                  type="text"
-                  className="asset-field-input"
-                  value={tags}
-                  onChange={(e) => setTags(e.target.value)}
-                  placeholder="逗号分隔"
-                />
-              </label>
-            </div>
-
-            <label className="asset-field">
-              <span className="asset-field-label">备注</span>
-              <textarea
-                className="asset-field-input asset-field-textarea"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                rows={2}
-                placeholder="可选"
-              />
-            </label>
-
-            <div className="asset-editor-actions">
-              <Dialog.Close asChild>
-                <button type="button" className="secondary-action" disabled={saving}>取消</button>
-              </Dialog.Close>
-              <button type="button" className="primary-action" onClick={() => void handleSave()} disabled={saving}>
-                {saving ? '保存中…' : '保存'}
-              </button>
-            </div>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Drawer
+      open={open}
+      onOpenChange={(next) => { if (!next && !saving) onClose(); }}
+      title={isEdit ? '编辑人员' : '新增人员'}
+      description="维护人员基本信息与标签。"
+      footer={(
+        <div className={drawerFooter}>
+          <Button variant="outline" disabled={saving} onClick={onClose}>取消</Button>
+          <Button loading={saving} onClick={() => void handleSave()}>保存</Button>
+        </div>
+      )}
+    >
+      <div className={drawerBody}>
+        <Field label="姓名" required htmlFor="personnel-name">
+          <Input id="personnel-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="如：张三" autoFocus />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="部门" htmlFor="personnel-department">
+            <Input id="personnel-department" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="如：技术部" />
+          </Field>
+          <Field label="岗位" htmlFor="personnel-position">
+            <Input id="personnel-position" value={position} onChange={(e) => setPosition(e.target.value)} placeholder="如：项目经理" />
+          </Field>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="联系电话" htmlFor="personnel-phone">
+            <Input id="personnel-phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="可选" />
+          </Field>
+          <Field label="标签" hint="逗号分隔" htmlFor="personnel-tags">
+            <Input id="personnel-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="逗号分隔" />
+          </Field>
+        </div>
+        <Field label="备注" htmlFor="personnel-notes">
+          <Textarea id="personnel-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="可选" />
+        </Field>
+      </div>
+    </Drawer>
   );
 }
 

@@ -1,6 +1,10 @@
 import { Profiler, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { ArrowLeft, Folder, GripVertical, Search, Upload } from 'lucide-react';
 import { isLibreOfficeRequiredMessage, MarkdownFullscreenViewer, MarkdownRenderer, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
+import { Badge, Button, Input, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell, panelCard, textAction, textActionDanger, toolbarBar } from '../../../shared/ui/patterns';
 import type { KnowledgeAnalysisSnapshot, KnowledgeBaseIndex, KnowledgeBaseMigrationStatus, KnowledgeBaseSearchPage, KnowledgeBaseSearchResult, KnowledgeDocument, KnowledgeItem } from '../types';
 
 declare global {
@@ -296,6 +300,7 @@ type KnowledgeViewer = {
 };
 
 function KnowledgeBasePage() {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [index, setIndex] = useState<KnowledgeBaseIndex>(emptyIndex);
   const [activeFolderId, setActiveFolderId] = useState('');
   const [listLoading, setListLoading] = useState(true);
@@ -700,7 +705,12 @@ function KnowledgeBasePage() {
       return;
     }
     const count = documentsByFolder.get(folderId)?.length || 0;
-    if (!window.confirm(`确定删除文件夹“${folderName}”吗？其中 ${count} 个文档也会一起删除。`)) return;
+    if (!(await confirm({
+      title: '删除文件夹',
+      description: `确定删除文件夹“${folderName}”吗？其中 ${count} 个文档也会一起删除。`,
+      confirmText: '删除',
+      danger: true,
+    }))) return;
 
     try {
       const result = await window.yibiao?.knowledgeBase.deleteFolder(folderId);
@@ -722,7 +732,12 @@ function KnowledgeBasePage() {
       showToast('知识库迁移中，请稍候', 'info');
       return;
     }
-    if (!window.confirm(`确定删除文档“${document.file_name}”吗？`)) return;
+    if (!(await confirm({
+      title: '删除文档',
+      description: `确定删除文档“${document.file_name}”吗？`,
+      confirmText: '删除',
+      danger: true,
+    }))) return;
 
     try {
       const result = await window.yibiao?.knowledgeBase.deleteDocument(document.id);
@@ -1015,220 +1030,208 @@ function KnowledgeBasePage() {
 
   return (
     <>
-      <div className="page-stack knowledge-page">
-        <section className="knowledge-workspace-bar">
-        <div className="knowledge-breadcrumb">
-          <span>知识库</span>
-          <strong>{activeFolder?.name || '未选择文件夹'}</strong>
-          <small>{index.folders.length} 个文件夹 / {index.documents.length} 个文档</small>
-        </div>
-        <form
-          className="knowledge-search-inline"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void runGlobalSearch();
-          }}
-        >
-          <input
-            value={searchKeyword}
-            onChange={(event) => setSearchKeyword(event.target.value)}
-            placeholder="检索全部知识"
-            aria-label="全库检索"
-          />
-          <button type="submit" className="secondary-action" disabled={searchLoading || !searchKeyword.trim()}>
-            {searchLoading ? '检索中...' : '检索'}
-          </button>
-          {submittedSearchKeyword && (
-            <button type="button" className="secondary-action" onClick={clearGlobalSearch}>返回文件夹</button>
+      <div className={pageShell}>
+        <PageHeader
+          title="知识库"
+          subtitle={`${index.folders.length} 个文件夹 / ${index.documents.length} 个文档 · 当前：${activeFolder?.name || '未选择文件夹'}`}
+          actions={(
+            <>
+              <Button variant="outline" onClick={() => setShowCreateFolder((value) => !value)} disabled={migrationRunning || listLoading}>新建文件夹</Button>
+              <Button onClick={uploadDocuments} loading={loading || migrationRunning} disabled={!activeFolder}>
+                <Upload className="h-4 w-4" />
+                上传文档
+              </Button>
+            </>
           )}
-        </form>
-        <div className="knowledge-toolbar-actions">
-          <button type="button" className="secondary-action" onClick={() => setShowCreateFolder((value) => !value)} disabled={migrationRunning || listLoading}>新建文件夹</button>
-          <button type="button" className="primary-action" onClick={uploadDocuments} disabled={loading || migrationRunning || !activeFolder}>
-            {migrationRunning ? '迁移中...' : loading ? '处理中...' : '上传文档'}
-          </button>
-        </div>
-      </section>
-
-      {submittedSearchKeyword ? (
-        <KnowledgeSearchResults
-          keyword={submittedSearchKeyword}
-          resultPage={searchPage}
-          error={searchError}
-          onPageChange={(page) => { void fetchGlobalSearch(submittedSearchKeyword, page); }}
-          loading={searchLoading}
-          onOpenResult={(result) => { void openSearchResult(result); }}
         />
-      ) : (
-        <>
-      {showCreateFolder && (
-        <form
-          className="knowledge-create-folder-bar"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void createFolder();
-          }}
-        >
-          <input
-            autoFocus
-            value={newFolderName}
-            onChange={(event) => setNewFolderName(event.target.value)}
-            placeholder="输入文件夹名称"
-            disabled={migrationRunning}
+
+        <div className={toolbarBar}>
+          <form className="flex min-w-[260px] flex-1 items-center gap-2" onSubmit={(event) => { event.preventDefault(); void runGlobalSearch(); }}>
+            <Input
+              className="max-w-md"
+              value={searchKeyword}
+              onChange={(event) => setSearchKeyword(event.target.value)}
+              placeholder="检索全部知识"
+              aria-label="全库检索"
+            />
+            <Button type="submit" variant="secondary" disabled={searchLoading || !searchKeyword.trim()}>
+              <Search className="h-3.5 w-3.5" />
+              {searchLoading ? '检索中...' : '检索'}
+            </Button>
+            {submittedSearchKeyword && (
+              <Button variant="ghost" onClick={clearGlobalSearch}>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                返回文件夹
+              </Button>
+            )}
+          </form>
+          <span className="text-xs tabular-nums text-ink-muted">共 {index.documents.length} 个文档</span>
+        </div>
+
+        {submittedSearchKeyword ? (
+          <KnowledgeSearchResults
+            keyword={submittedSearchKeyword}
+            resultPage={searchPage}
+            error={searchError}
+            onPageChange={(page) => { void fetchGlobalSearch(submittedSearchKeyword, page); }}
+            loading={searchLoading}
+            onOpenResult={(result) => { void openSearchResult(result); }}
           />
-          <button type="submit" className="primary-action" disabled={creatingFolder || migrationRunning}>{creatingFolder ? '创建中...' : '创建'}</button>
-          <button
-            type="button"
-            className="secondary-action"
-            onClick={() => {
-              setNewFolderName('');
-              setShowCreateFolder(false);
-            }}
-          >
-            取消
-          </button>
-        </form>
-      )}
+        ) : (
+          <>
+            {showCreateFolder && (
+              <form
+                className={`${toolbarBar} gap-2`}
+                onSubmit={(event) => { event.preventDefault(); void createFolder(); }}
+              >
+                <Input autoFocus className="max-w-xs" value={newFolderName} onChange={(event) => setNewFolderName(event.target.value)} placeholder="输入文件夹名称" disabled={migrationRunning} />
+                <Button type="submit" loading={creatingFolder} disabled={migrationRunning}>创建</Button>
+                <Button variant="outline" onClick={() => { setNewFolderName(''); setShowCreateFolder(false); }}>取消</Button>
+              </form>
+            )}
 
-      <section className="knowledge-layout">
-        <aside className="knowledge-folder-panel">
-          <div className="knowledge-panel-head">
-            <strong>文件夹</strong>
-            <span>{index.folders.length} 个</span>
-          </div>
-          {listLoading ? (
-            <div className="knowledge-empty-box">
-              <strong>正在读取知识库...</strong>
-              <p>请稍候，正在加载文件夹和文档列表。</p>
-            </div>
-          ) : index.folders.length ? (
-            <div className="knowledge-folder-list">
-              {index.folders.map((folder) => {
-                const count = documentsByFolder.get(folder.id)?.length || 0;
-                const dragging = dragPayload?.kind === 'folder' && dragPayload.folderId === folder.id;
-                const dropTarget = folderDropTargetId === folder.id;
-                return (
-                  <article
-                    key={folder.id}
-                    className={`knowledge-folder-card ${folder.id === activeFolder?.id ? 'is-active' : ''}${dragging ? ' is-dragging' : ''}${dropTarget ? ' is-drop-target' : ''}`}
-                    onDragOver={(event) => handleFolderDragOver(event, folder.id)}
-                    onDrop={(event) => { void handleFolderDrop(event, folder.id); }}
-                  >
-                    <div className="knowledge-folder-row">
-                      <span
-                        className="knowledge-drag-handle"
-                        draggable={!migrationRunning && !dragSaving}
-                        onDragStart={(event) => startFolderDrag(event, folder.id)}
-                        onDragEnd={clearDragState}
-                        title="拖拽排序"
-                        aria-hidden="true"
-                      >⋮⋮</span>
-                      <button type="button" className="knowledge-folder-main" onClick={() => startTransition(() => setActiveFolderId(folder.id))} disabled={migrationRunning}>
-                        <span aria-hidden="true">F</span>
-                        <strong>{folder.name}</strong>
-                        <small>{dropTarget && dragPayload?.kind === 'document' ? '松开移动到此文件夹' : `${count} 个文档`}</small>
-                      </button>
-                    </div>
-                    <div className="knowledge-folder-actions">
-                      <button type="button" onClick={() => void renameFolder(folder.id, folder.name)} disabled={migrationRunning}>重命名</button>
-                      <button type="button" className="is-danger" onClick={() => void deleteFolder(folder.id, folder.name)} disabled={migrationRunning}>删除</button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="knowledge-empty-box">
-              <strong>还没有文件夹</strong>
-              <p>先创建一个文件夹，再上传历史资料。</p>
-            </div>
-          )}
-        </aside>
-
-        <main className="knowledge-document-panel">
-          <div className="knowledge-panel-head">
-            <strong>{activeFolder?.name || '未选择文件夹'}</strong>
-            <span>{documents.length} 个文档</span>
-          </div>
-
-          {listLoading ? (
-            <div className="knowledge-empty-box large">
-              <strong>正在读取知识库...</strong>
-              <p>文档列表加载完成后会自动显示。</p>
-            </div>
-          ) : documents.length ? (
-            <div className="knowledge-document-list">
-              {visibleDocuments.map((document) => {
-                const retrying = retryingDocumentIds.has(document.id);
-                const canDragDocument = canMoveKnowledgeDocument(document) && !migrationRunning && !dragSaving;
-                const dragging = dragPayload?.kind === 'document' && dragPayload.documentId === document.id;
-                const dropTarget = documentDropTarget?.documentId === document.id ? ` is-drop-${documentDropTarget.position}` : '';
-                return (
-                  <article
-                    className={`knowledge-document-card${dragging ? ' is-dragging' : ''}${dropTarget}`}
-                    key={document.id}
-                    onDragOver={(event) => handleDocumentDragOver(event, document)}
-                    onDrop={(event) => { void handleDocumentDrop(event, document); }}
-                  >
-                    <div className="knowledge-document-title">
-                      <div className="knowledge-document-title-main">
-                        <span
-                          className="knowledge-drag-handle"
-                          draggable={canDragDocument}
-                          onDragStart={(event) => startDocumentDrag(event, document)}
-                          onDragEnd={clearDragState}
-                          title={canDragDocument ? '拖拽排序或移动到文件夹' : '处理中，暂不可拖动'}
-                          aria-hidden="true"
-                        >⋮⋮</span>
-                        <div className="knowledge-document-name">
-                          <strong>{document.file_name}</strong>
-                          {developerMode && <code className="knowledge-entity-id">文档ID：{document.id}</code>}
-                        </div>
-                      </div>
-                      <span className={`knowledge-status is-${document.status}`}>{statusLabels[document.status]}</span>
-                    </div>
-                    <div className="knowledge-progress-track" aria-label={`处理进度 ${document.progress}%`}>
-                      <span style={{ width: `${Math.max(0, Math.min(100, document.progress || 0))}%` }} />
-                    </div>
-                    <div className="knowledge-document-meta">
-                      <span>{document.message}</span>
-                      <span>{document.item_count || 0} 条知识</span>
-                      <span>{document.candidate_item_count || 0} 个候选</span>
-                      <span>{document.block_count || 0} 个 block</span>
-                    </div>
-                    <div className="knowledge-document-actions">
-                      {developerMode && <button type="button" onClick={() => void openDocument(document, 'analysis')} disabled={migrationRunning || !canOpenAnalysis(document)}>分析调试</button>}
-                      <button type="button" onClick={() => void openDocument(document, 'items')} disabled={migrationRunning || document.status !== 'success'}>查看条目</button>
-                      <button type="button" onClick={() => void openDocument(document, 'markdown')} disabled={migrationRunning || !canOpenMarkdown(document)}>查看 Markdown</button>
-                      {document.status === 'error' && (
-                        <button type="button" className="is-retry" onClick={() => void retryDocument(document)} disabled={migrationRunning || retrying}>
-                          {retrying ? '重试中...' : '重试'}
-                        </button>
-                      )}
-                      <button type="button" className="is-danger" onClick={() => void deleteDocument(document)} disabled={migrationRunning}>删除</button>
-                    </div>
-                  </article>
-                );
-              })}
-              {visibleDocuments.length < documents.length && (
-                <div className="knowledge-empty-box">
-                  <strong>正在加载更多文档...</strong>
-                  <p>已显示 {visibleDocuments.length} / {documents.length} 个文档。</p>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+              <aside className={`${panelCard} flex flex-col`}>
+                <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                  <strong className="text-sm font-semibold text-ink">文件夹</strong>
+                  <span className="text-xs tabular-nums text-ink-muted">{index.folders.length} 个</span>
                 </div>
-              )}
+                {listLoading ? (
+                  <div className="px-4 py-8 text-center text-[13px] text-ink-muted">正在读取知识库...</div>
+                ) : index.folders.length ? (
+                  <div className="flex flex-col gap-1 p-2">
+                    {index.folders.map((folder) => {
+                      const count = documentsByFolder.get(folder.id)?.length || 0;
+                      const dragging = dragPayload?.kind === 'folder' && dragPayload.folderId === folder.id;
+                      const dropTarget = folderDropTargetId === folder.id;
+                      const active = folder.id === activeFolder?.id;
+                      return (
+                        <article
+                          key={folder.id}
+                          className={`rounded-md border px-2 py-2 transition-colors ${active ? 'border-brand/30 bg-brand-subtle' : 'border-transparent hover:bg-surface-subtle'} ${dragging ? 'opacity-50' : ''} ${dropTarget ? 'border-brand border-dashed' : ''}`}
+                          onDragOver={(event) => handleFolderDragOver(event, folder.id)}
+                          onDrop={(event) => { void handleFolderDrop(event, folder.id); }}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="cursor-grab text-ink-muted"
+                              draggable={!migrationRunning && !dragSaving}
+                              onDragStart={(event) => startFolderDrag(event, folder.id)}
+                              onDragEnd={clearDragState}
+                              title="拖拽排序"
+                              aria-hidden="true"
+                            ><GripVertical className="h-3.5 w-3.5" /></span>
+                            <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => startTransition(() => setActiveFolderId(folder.id))} disabled={migrationRunning}>
+                              <Folder className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                              <span className="min-w-0 flex-1">
+                                <strong className={`block truncate text-[13px] ${active ? 'text-brand' : 'text-ink'}`}>{folder.name}</strong>
+                                <small className="block text-xs tabular-nums text-ink-muted">
+                                  {dropTarget && dragPayload?.kind === 'document' ? '松开移动到此文件夹' : `${count} 个文档`}
+                                </small>
+                              </span>
+                            </button>
+                          </div>
+                          <div className="mt-1 flex items-center gap-3 pl-6">
+                            <button type="button" className={textAction} onClick={() => void renameFolder(folder.id, folder.name)} disabled={migrationRunning}>重命名</button>
+                            <button type="button" className={textActionDanger} onClick={() => void deleteFolder(folder.id, folder.name)} disabled={migrationRunning}>删除</button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="px-4 py-8 text-center text-[13px] text-ink-secondary">
+                    <strong className="block text-sm text-ink">还没有文件夹</strong>
+                    <span className="mt-1 block">先创建一个文件夹，再上传历史资料。</span>
+                  </div>
+                )}
+              </aside>
+
+              <main className={panelCard}>
+                <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                  <strong className="text-sm font-semibold text-ink">{activeFolder?.name || '未选择文件夹'}</strong>
+                  <span className="text-xs tabular-nums text-ink-muted">{documents.length} 个文档</span>
+                </div>
+
+                {listLoading ? (
+                  <div className="px-4 py-12 text-center text-[13px] text-ink-muted">正在读取知识库...</div>
+                ) : documents.length ? (
+                  <div className="divide-y divide-line">
+                    {visibleDocuments.map((document) => {
+                      const retrying = retryingDocumentIds.has(document.id);
+                      const canDragDocument = canMoveKnowledgeDocument(document) && !migrationRunning && !dragSaving;
+                      const dragging = dragPayload?.kind === 'document' && dragPayload.documentId === document.id;
+                      const dropAt = documentDropTarget?.documentId === document.id ? documentDropTarget.position : null;
+                      return (
+                        <article
+                          key={document.id}
+                          className={`flex flex-col gap-2.5 px-4 py-3.5 transition-colors hover:bg-surface-subtle/60 ${dragging ? 'opacity-50' : ''} ${dropAt ? 'border-t-2 border-t-brand' : ''}`}
+                          onDragOver={(event) => handleDocumentDragOver(event, document)}
+                          onDrop={(event) => { void handleDocumentDrop(event, document); }}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 items-start gap-2">
+                              <span
+                                className="mt-0.5 cursor-grab text-ink-muted"
+                                draggable={canDragDocument}
+                                onDragStart={(event) => startDocumentDrag(event, document)}
+                                onDragEnd={clearDragState}
+                                title={canDragDocument ? '拖拽排序或移动到文件夹' : '处理中，暂不可拖动'}
+                                aria-hidden="true"
+                              ><GripVertical className="h-3.5 w-3.5" /></span>
+                              <div className="min-w-0">
+                                <strong className="block truncate text-sm font-semibold text-ink" title={document.file_name}>{document.file_name}</strong>
+                                {developerMode && <code className="text-[11px] text-ink-muted">文档ID：{document.id}</code>}
+                              </div>
+                            </div>
+                            <Badge
+                              tone={document.status === 'success' ? 'success' : document.status === 'error' ? 'danger' : ['pending', 'copying', 'converting', 'extracting'].includes(document.status) ? 'neutral' : 'info'}
+                            >
+                              {statusLabels[document.status]}
+                            </Badge>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle" aria-label={`处理进度 ${document.progress}%`}>
+                            <div className="h-full rounded-full bg-brand transition-[width]" style={{ width: `${Math.max(0, Math.min(100, document.progress || 0))}%` }} />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-ink-secondary">
+                            <span className="min-w-0 flex-1 truncate" title={document.message}>{document.message}</span>
+                            <span>{document.item_count || 0} 条知识</span>
+                            <span>{document.candidate_item_count || 0} 个候选</span>
+                            <span>{document.block_count || 0} 个 block</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-4 border-t border-line pt-2">
+                            {developerMode && <button type="button" className={textAction} onClick={() => void openDocument(document, 'analysis')} disabled={migrationRunning || !canOpenAnalysis(document)}>分析调试</button>}
+                            <button type="button" className={textAction} onClick={() => void openDocument(document, 'items')} disabled={migrationRunning || document.status !== 'success'}>查看条目</button>
+                            <button type="button" className={textAction} onClick={() => void openDocument(document, 'markdown')} disabled={migrationRunning || !canOpenMarkdown(document)}>查看 Markdown</button>
+                            {document.status === 'error' && (
+                              <button type="button" className={textAction} onClick={() => void retryDocument(document)} disabled={migrationRunning || retrying}>
+                                {retrying ? '重试中...' : '重试'}
+                              </button>
+                            )}
+                            <button type="button" className={textActionDanger} onClick={() => void deleteDocument(document)} disabled={migrationRunning}>删除</button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                    {visibleDocuments.length < documents.length && (
+                      <div className="px-4 py-4 text-center text-xs tabular-nums text-ink-muted">
+                        正在加载更多文档... 已显示 {visibleDocuments.length} / {documents.length} 个文档。
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="px-4 py-12 text-center text-[13px] text-ink-secondary">
+                    <strong className="block text-sm text-ink">当前文件夹暂无文档</strong>
+                    <span className="mt-1 block">支持上传 .doc、.docx、.wps、.pdf、.md、.xls、.xlsx 文档。</span>
+                  </div>
+                )}
+              </main>
             </div>
-          ) : (
-            <div className="knowledge-empty-box large">
-              <strong>当前文件夹暂无文档</strong>
-              <p>支持上传 .doc、.docx、.wps、.pdf、.md、.xls、.xlsx 文档。</p>
-            </div>
-          )}
-        </main>
-        </section>
-        </>
-      )}
+          </>
+        )}
       </div>
       {migrationDialog}
+      {confirmDialog}
     </>
   );
 }

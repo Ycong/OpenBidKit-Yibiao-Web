@@ -1,7 +1,6 @@
 // 证书编辑器（新增/编辑）：证书名/类别/到期/取得日期/备注 + 多文件。
-// 复用 FileDropField（可靠上传）与 .asset-editor-modal 卡片样式；弹窗内嵌于人物详情之上（Radix 嵌套 Dialog）。
+// 复用 FileDropField（可靠上传），以右侧 Drawer 编辑。
 import { useEffect, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   useAddCertificate,
   useUpdateCertificate,
@@ -10,6 +9,8 @@ import {
 } from '../api/personnel';
 import type { AssetFileMeta } from '../../asset-library/api/assetLibrary';
 import { useToast } from '../../../shared/ui';
+import { Button, Drawer, Field, Input, Textarea } from '../../../shared/ui/primitives';
+import { drawerBody, drawerFooter, fieldGroup, fieldLabel, textAction, textActionDanger } from '../../../shared/ui/patterns';
 import FileDropField from '../../asset-library/components/FileDropField';
 
 interface PersonnelCertificateEditorProps {
@@ -93,103 +94,59 @@ function PersonnelCertificateEditor({ profileId, cert, onClose }: PersonnelCerti
   };
 
   return (
-    <Dialog.Root open onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Content className="asset-editor-modal">
-          <div className="asset-editor-card">
-            <Dialog.Title className="asset-editor-title">{isEdit ? '编辑证书' : '添加证书'}</Dialog.Title>
-
-            <label className="asset-field">
-              <span className="asset-field-label">证书名称</span>
-              <input
-                type="text"
-                className="asset-field-input"
-                value={certName}
-                onChange={(e) => setCertName(e.target.value)}
-                placeholder="如：一级建造师执业资格证书"
-                autoFocus
-              />
-            </label>
-
-            <label className="asset-field">
-              <span className="asset-field-label">类别 / 专业</span>
-              <input
-                type="text"
-                className="asset-field-input"
-                value={certType}
-                onChange={(e) => setCertType(e.target.value)}
-                placeholder="如：建筑工程"
-              />
-            </label>
-
-            <div className="asset-field-row">
-              <label className="asset-field">
-                <span className="asset-field-label">到期日期</span>
-                <input
-                  type="date"
-                  className="asset-field-input"
-                  value={expiryDate}
-                  onChange={(e) => setExpiryDate(e.target.value)}
-                />
-              </label>
-              <label className="asset-field">
-                <span className="asset-field-label">取得日期</span>
-                <input
-                  type="date"
-                  className="asset-field-input"
-                  value={obtainedAt}
-                  onChange={(e) => setObtainedAt(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <label className="asset-field">
-              <span className="asset-field-label">备注</span>
-              <textarea
-                className="asset-field-input asset-field-textarea"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                rows={2}
-                placeholder="可选"
-              />
-            </label>
-
-            <div className="asset-field">
-              <span className="asset-field-label">证书文件</span>
-              <FileDropField accept={ACCEPT} onPick={(files) => handlePick(files)} />
-
-              {(existingFiles.some((f) => !f.removed) || newFiles.length > 0) && (
-                <ul className="asset-file-list">
-                  {existingFiles.map((f) => (
-                    <li key={f.fileId} className={f.removed ? 'is-removed' : ''}>
-                      <span className="asset-file-name" title={f.originalName}>{f.originalName}</span>
-                      <button type="button" className="text-button" onClick={() => removeExisting(f.fileId)}>
-                        {f.removed ? '撤销' : '移除'}
-                      </button>
-                    </li>
-                  ))}
-                  {newFiles.map((f, idx) => (
-                    <li key={`${f.name}-${idx}`}>
-                      <span className="asset-file-name" title={f.name}>{f.name}</span>
-                      <button type="button" className="text-button" onClick={() => removeNew(idx)}>移除</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="asset-editor-actions">
-              <Dialog.Close asChild>
-                <button type="button" className="secondary-action" disabled={saving}>取消</button>
-              </Dialog.Close>
-              <button type="button" className="primary-action" onClick={() => void handleSave()} disabled={saving}>
-                {saving ? '保存中…' : '保存'}
-              </button>
-            </div>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Drawer
+      open
+      onOpenChange={(next) => { if (!next && !saving) onClose(); }}
+      title={isEdit ? '编辑证书' : '添加证书'}
+      footer={(
+        <div className={drawerFooter}>
+          <Button variant="outline" disabled={saving} onClick={onClose}>取消</Button>
+          <Button loading={saving} onClick={() => void handleSave()}>保存</Button>
+        </div>
+      )}
+    >
+      <div className={drawerBody}>
+        <Field label="证书名称" required htmlFor="cert-name">
+          <Input id="cert-name" value={certName} onChange={(e) => setCertName(e.target.value)} placeholder="如：一级建造师执业资格证书" autoFocus />
+        </Field>
+        <Field label="类别 / 专业" htmlFor="cert-type">
+          <Input id="cert-type" value={certType} onChange={(e) => setCertType(e.target.value)} placeholder="如：建筑工程" />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="到期日期" htmlFor="cert-expiry">
+            <Input id="cert-expiry" type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} />
+          </Field>
+          <Field label="取得日期" htmlFor="cert-obtained">
+            <Input id="cert-obtained" type="date" value={obtainedAt} onChange={(e) => setObtainedAt(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="备注" htmlFor="cert-notes">
+          <Textarea id="cert-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="可选" />
+        </Field>
+        <div className={fieldGroup}>
+          <span className={fieldLabel}>证书文件</span>
+          <FileDropField accept={ACCEPT} onPick={(files) => handlePick(files)} />
+          {(existingFiles.some((f) => !f.removed) || newFiles.length > 0) && (
+            <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+              {existingFiles.map((f) => (
+                <li key={f.fileId} className={`flex items-center justify-between gap-2 px-3 py-2 text-[13px] ${f.removed ? 'opacity-50' : ''}`}>
+                  <span className="min-w-0 truncate text-ink" title={f.originalName}>{f.originalName}</span>
+                  <button type="button" className={textAction} onClick={() => removeExisting(f.fileId)}>
+                    {f.removed ? '撤销' : '移除'}
+                  </button>
+                </li>
+              ))}
+              {newFiles.map((f, idx) => (
+                <li key={`${f.name}-${idx}`} className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
+                  <span className="min-w-0 truncate text-ink" title={f.name}>{f.name}</span>
+                  <button type="button" className={textActionDanger} onClick={() => removeNew(idx)}>移除</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Drawer>
   );
 }
 
