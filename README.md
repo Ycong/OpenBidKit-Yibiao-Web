@@ -26,10 +26,6 @@
   
 - 标书检查：标书查重、废标项检查和响应完整性检查。
   
-- 使用文档：内置使用教程与配置说明，初次部署后可通过 seed 写入数据库，管理员可继续在线编辑。
-  
-- 问题 FAQ：用户提交问题、图片附件，管理员回复并维护状态。
-  
 - 用户管理：用户审批、启停账号、角色和模块权限。
   
 - 提示词管理：维护平台提示词，支持恢复默认。
@@ -112,7 +108,6 @@ pnpm install --frozen-lockfile
 pnpm exec prisma generate
 pnpm exec prisma db push
 pnpm run db:seed
-pnpm exec tsx prisma/seed-docs.ts
 pnpm run dev
 ```
 
@@ -146,7 +141,7 @@ npm run dev
 5. 确认系统进入应用，并确认 `admin/admin` 已无法再次登录；
 6. 在将服务暴露到不受信任的网络前完成以上步骤。
 
-重复运行 `pnpm run db:seed` 不会重置已存在管理员的密码。重复运行 `pnpm exec tsx prisma/seed-docs.ts` 会刷新内置使用文档标题与正文，但不会覆盖管理员手动调整过的排序。
+重复运行 `pnpm run db:seed` 不会重置已存在管理员的密码。
 
 ## 生产部署
 
