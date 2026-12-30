@@ -15,6 +15,7 @@ import {
 } from '../../../shared/api/users';
 import { useAuth } from '../../../shared/api/auth';
 import { useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
 import { ASSIGNABLE_MODULES, GRANTABLE_MODULE_IDS } from '../../../shared/permissions';
 
 type TabKey = 'all' | 'pending' | 'active' | 'disabled';
@@ -45,6 +46,7 @@ function formatDate(iso: string): string {
 function UserManagementPage() {
   const { user: me } = useAuth();
   const { showToast } = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const qc = useQueryClient();
   const [tab, setTab] = useState<TabKey>('all');
   const [editing, setEditing] = useState<SystemUser | null>(null);
@@ -72,7 +74,12 @@ function UserManagementPage() {
   };
 
   const handleDelete = async (u: SystemUser) => {
-    if (!window.confirm(`确认删除账号「${u.displayName || u.phone || u.username}」？此操作不可撤销。`)) return;
+    if (!(await confirm({
+      title: '删除账号',
+      description: `确认删除账号「${u.displayName || u.phone || u.username}」？此操作不可撤销。`,
+      confirmText: '删除',
+      danger: true,
+    }))) return;
     await wrap('删除', () => deleteUser(u.id));
   };
 
@@ -187,6 +194,7 @@ function UserManagementPage() {
         }}
         onError={(msg) => showToast(msg, 'error')}
       />
+      {confirmDialog}
     </div>
   );
 }

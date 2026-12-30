@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react';
 import { usePromptCatalog, useUpdatePrompt, useResetAllPrompts, type PromptCatalogItem, type PromptRunnerKey } from '../api/prompts';
 import { useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
 import PromptEditDialog from '../components/PromptEditDialog';
 import CreatePromptDialog from '../components/CreatePromptDialog';
 
@@ -57,6 +58,7 @@ function ItemRow({ item, onEdit, onToggleEnabled }: ItemRowProps) {
 
 function PromptManagementPage() {
   const { showToast } = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { data: items, isLoading } = usePromptCatalog();
   const updateMut = useUpdatePrompt();
   const resetAllMut = useResetAllPrompts();
@@ -91,7 +93,12 @@ function PromptManagementPage() {
   const handleToggleEnabled = async (item: PromptCatalogItem, next: boolean) => {
     // 关闭内置必填项会让该项不进目录/必填校验，需二次确认。
     if (!next && item.builtin && item.required) {
-      if (!window.confirm(`关闭必填项「${item.label}」后，该项将不再参与招标解析与必填校验。确定？`)) return;
+      if (!(await confirm({
+        title: '关闭必填项',
+        description: `关闭必填项「${item.label}」后，该项将不再参与招标解析与必填校验。确定？`,
+        confirmText: '确定关闭',
+        danger: true,
+      }))) return;
     }
     try {
       await updateMut.mutateAsync({ id: item.id, patch: { enabled: next } });
@@ -103,7 +110,11 @@ function PromptManagementPage() {
   };
 
   const handleResetAll = async () => {
-    if (!window.confirm('恢复全部内置提示词为默认正文？所有内置项的正文编辑将被覆盖（自定义项与元数据保留）。')) return;
+    if (!(await confirm({
+      title: '恢复全部默认正文',
+      description: '恢复全部内置提示词为默认正文？所有内置项的正文编辑将被覆盖（自定义项与元数据保留）。',
+      confirmText: '恢复默认',
+    }))) return;
     try {
       const res = await resetAllMut.mutateAsync();
       showToast(`已恢复 ${res.count} 项默认正文`, 'success');
@@ -176,6 +187,7 @@ function PromptManagementPage() {
 
       <PromptEditDialog promptId={editingId} onClose={() => setEditingId(null)} />
       <CreatePromptDialog open={createOpen} defaultRunnerKey={createRunner} onClose={() => setCreateOpen(false)} />
+      {confirmDialog}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { TemplatePreview } from '../../export-format/pages/ExportFormatPage';
 import { useTechnicalPlanWorkflow } from '../hooks/useTechnicalPlanWorkflow';
 import { useBidAnalysisCatalog } from '../hooks/useBidAnalysisCatalog';
 import { ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
 import { Stepper, WorkflowActionBar, type StepperProps } from '../../../shared/ui/primitives';
 import { useProject } from '../../../app/ProjectContext';
 import { updateProject } from '../../../shared/api/projects';
@@ -212,6 +213,7 @@ function updateOutlineItemContent(items: OutlineItem[], itemId: string, content:
 function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, urlStep, onStepChange }: TechnicalPlanHomeProps) {
   const { hydrated, state, setState } = useTechnicalPlanWorkflow();
   const { showToast } = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { activeProject, refresh: refreshProject } = useProject();
   const projectId = activeProject?.id ?? null;
   const bidderName = activeProject?.bidderName ?? '';
@@ -1029,9 +1031,12 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
   };
 
   const resetTechnicalPlan = async () => {
-    if (!window.confirm('会清空整个技术方案编写进度，是否确认？')) {
-      return;
-    }
+    if (!(await confirm({
+      title: '重置技术方案',
+      description: '会清空整个技术方案编写进度，是否确认？',
+      confirmText: '确认重置',
+      danger: true,
+    }))) return;
 
     try {
       const result = await window.yibiao?.technicalPlan.clear();
@@ -1456,6 +1461,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
       />
 
       <WorkflowActionBar groups={toolbarGroups} label="技术方案工具条" />
+      {confirmDialog}
     </div>
   );
 }

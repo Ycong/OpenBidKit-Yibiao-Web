@@ -3,6 +3,8 @@ import { useProject } from '../../../app/ProjectContext';
 import { responseDeviationApi } from '../../../shared/api/response-deviation';
 import MarkdownRenderer from '../../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../../shared/ui';
+import { AlertBanner, Badge, Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell, panelCard } from '../../../shared/ui/patterns';
 import type {
   ResponseDeviationAvailability,
   ResponseDeviationExportValidation,
@@ -254,44 +256,43 @@ export default function ResponseDeviationWorkbenchPage() {
   };
 
   if (!activeProject) {
-    return <div className="rd-empty-page"><strong>请先选择项目</strong><span>工作台按项目复用招标文件和分析结果。</span></div>;
+    return <div className={`${panelCard} my-6 flex flex-col items-center gap-1 py-12 text-center`}><strong className="text-sm font-semibold text-ink">请先选择项目</strong><span className="text-[13px] text-ink-secondary">工作台按项目复用招标文件和分析结果。</span></div>;
   }
 
   return (
-    <div className="rd-workbench">
-      <header className="rd-hero">
-        <div>
-          <span className="section-kicker">响应与偏离表</span>
-          <h1>技术响应与偏离表工作台</h1>
-          <p>复用“生成技术方案”中的招标原文、当前标段与 STEP 02 分析结果，不需要重复上传。</p>
-        </div>
-        <div className="rd-hero-actions">
-          <span className={`rd-status rd-status-${workspace?.status || 'empty'}`}>
-            {workspace?.status === 'confirmed' ? '已确认' : workspace?.status === 'stale' ? '来源已变化' : workspace?.rows?.length ? '待确认' : '未生成'}
-          </span>
-          <button className="secondary-action" type="button" disabled={generating || !availability?.available} onClick={() => void generate(Boolean(workspace?.rows?.length))}>
-            {generating ? '正在识别…' : workspace?.rows?.length ? '重新识别' : '开始识别'}
-          </button>
-          <button
-            className="secondary-action"
-            type="button"
-            disabled={!workspace?.rows?.length || workspace.status === 'confirmed'}
-            onClick={() => void responseDeviationApi.confirm().then(refresh).then(() => showToast('招标侧内容已确认', 'success')).catch((e) => showToast(e.message, 'error'))}
-          >
-            确认招标侧内容
-          </button>
-          <button className="primary-action" type="button" disabled={workspace?.status !== 'confirmed' || validation?.status === 'error'} onClick={() => void exportWord()}>
-            导出 Word
-          </button>
-        </div>
-      </header>
+    <div className={pageShell}>
+      <PageHeader
+        title="技术响应与偏离表工作台"
+        subtitle="复用“生成技术方案”中的招标原文、当前标段与 STEP 02 分析结果，不需要重复上传。"
+        actions={(
+          <>
+            <Badge tone={workspace?.status === 'confirmed' ? 'success' : workspace?.status === 'stale' ? 'warning' : workspace?.rows?.length ? 'info' : 'neutral'}>
+              {workspace?.status === 'confirmed' ? '已确认' : workspace?.status === 'stale' ? '来源已变化' : workspace?.rows?.length ? '待确认' : '未生成'}
+            </Badge>
+            <Button variant="outline" loading={generating} disabled={!availability?.available} onClick={() => void generate(Boolean(workspace?.rows?.length))}>
+              {generating ? '正在识别…' : workspace?.rows?.length ? '重新识别' : '开始识别'}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!workspace?.rows?.length || workspace.status === 'confirmed'}
+              onClick={() => void responseDeviationApi.confirm().then(refresh).then(() => showToast('招标侧内容已确认', 'success')).catch((e) => showToast(e.message, 'error'))}
+            >
+              确认招标侧内容
+            </Button>
+            <Button disabled={workspace?.status !== 'confirmed' || validation?.status === 'error'} onClick={() => void exportWord()}>导出 Word</Button>
+          </>
+        )}
+      />
 
-      {loading ? <div className="rd-inline-notice">正在读取当前项目招标源…</div> : null}
+      {loading ? <AlertBanner tone="info" title="正在读取当前项目招标源…" /> : null}
       {!loading && availability && !availability.available ? (
-        <div className="rd-inline-notice is-warning"><strong>暂不能生成</strong><span>{reasonText[availability.reason] || '当前招标文件暂不满足生成条件。'}</span></div>
+        <AlertBanner tone="warning" title="暂不能生成">{reasonText[availability.reason] || '当前招标文件暂不满足生成条件。'}</AlertBanner>
       ) : null}
       {generating && task ? (
-        <div className="rd-task-strip"><strong>{task.logs?.at(-1) || '正在识别'}</strong><span>{task.progress || 0}%</span><i><b style={{ width: `${task.progress || 0}%` }} /></i></div>
+        <div className="rounded-lg border border-line bg-surface p-3">
+          <div className="flex items-center justify-between text-[13px] font-medium text-ink"><strong>{task.logs?.at(-1) || '正在识别'}</strong><span className="tabular-nums text-brand">{task.progress || 0}%</span></div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-subtle"><div className="h-full bg-brand" style={{ width: `${task.progress || 0}%` }} /></div>
+        </div>
       ) : null}
 
       <div className="rd-grid">

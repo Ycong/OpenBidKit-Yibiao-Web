@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useProject } from '../../../app/ProjectContext';
 import { useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
+import { Badge, Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import { blindCheckApi, type BlindCheckWebState } from '../../../shared/api/blind-check';
 import { sseManager } from '../../../shared/api/sse';
 import { formatFileSize } from '../format';
@@ -660,6 +663,7 @@ function FixItemList({ items }: { items: BlindCheckFixItem[] }) {
 
 export default function BlindCheckPage() {
   const { showToast } = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { activeProjectId, resolved } = useProject();
   const [state, setState] = useState<BlindCheckWebState>(EMPTY_STATE);
   const [presets, setPresets] = useState<BlindCheckPreset[]>([]);
@@ -918,7 +922,12 @@ export default function BlindCheckPage() {
 
   const deletePreset = async () => {
     if (!editable || !activePreset) return;
-    if (!window.confirm(`删除预设「${activePreset.name}」？`)) return;
+    if (!(await confirm({
+      title: '删除预设',
+      description: `删除预设「${activePreset.name}」？`,
+      confirmText: '删除',
+      danger: true,
+    }))) return;
     setLocalBusy('preset');
     try {
       const next = await blindCheckApi.deletePreset(activePreset.id);
@@ -1087,20 +1096,24 @@ export default function BlindCheckPage() {
   if (activeProjectId == null) return <div className="blind-check-page"><div className="blind-check-empty">请先在仪表盘创建或选择项目。</div></div>;
 
   return (
-    <div className="blind-check-page">
+    <div className={pageShell}>
       <datalist id="blind-check-font-list">
         {['宋体', '黑体', '楷体', '仿宋', '仿宋_GB2312', '微软雅黑', '方正小标宋简体', 'Times New Roman', 'Arial', 'Calibri', '仿宋简体'].map((font) => <option value={font} key={font} />)}
       </datalist>
-      <header className="blind-check-header">
-        <div>
-          <span className="section-kicker">标书检查 · 暗标合规</span>
-          <h1>暗标检查</h1>
-          <p>按格式预设检查版式、页面、字体、标点与身份信息；检查与修复都在副本上进行，不修改原文件。</p>
+      <PageHeader
+        title="暗标检查"
+        subtitle="按格式预设检查版式、页面、字体、标点与身份信息；检查与修复都在副本上进行，不修改原文件。"
+        actions={<Button variant="outline" onClick={() => void resetAll()} disabled={busy !== null}>重置检查</Button>}
+      />
+      {activeSummary ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-2.5 text-xs tabular-nums text-ink-secondary">
+          <span className="font-medium text-ink">风险概览</span>
+          <Badge tone="danger">高风险 {activeSummary.high}</Badge>
+          <Badge tone="warning">中风险 {activeSummary.medium}</Badge>
+          <Badge tone="info">低风险 {activeSummary.low}</Badge>
+          <Badge tone="neutral">合计 {activeSummary.total}</Badge>
         </div>
-        <div className="blind-check-header-actions">
-          <button type="button" className="blind-check-secondary" onClick={() => void resetAll()} disabled={busy !== null}>重置检查</button>
-        </div>
-      </header>
+      ) : null}
 
       <nav className="blind-check-steps" aria-label="暗标检查步骤">
         {STEPS.map((item, index) => (
@@ -1593,6 +1606,7 @@ export default function BlindCheckPage() {
           </div>
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 }

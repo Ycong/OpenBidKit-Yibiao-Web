@@ -10,6 +10,7 @@ import {
   type PromptOutput,
 } from '../api/prompts';
 import { useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
 
 interface PromptEditDialogProps {
   promptId: string | null;
@@ -23,6 +24,7 @@ const OUTPUT_OPTIONS: { value: PromptOutput; label: string }[] = [
 
 function PromptEditDialog({ promptId, onClose }: PromptEditDialogProps) {
   const { showToast } = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { data: item, isLoading } = usePromptDetail(promptId);
   const updateMut = useUpdatePrompt();
   const deleteMut = useDeletePrompt();
@@ -93,7 +95,11 @@ function PromptEditDialog({ promptId, onClose }: PromptEditDialogProps) {
 
   const handleReset = async () => {
     if (!item) return;
-    if (!window.confirm('恢复该提示词为内置默认文本？当前编辑的正文将被覆盖，元数据（标签/分组等）保留。')) return;
+    if (!(await confirm({
+      title: '恢复默认文本',
+      description: '恢复该提示词为内置默认文本？当前编辑的正文将被覆盖，元数据（标签/分组等）保留。',
+      confirmText: '恢复默认',
+    }))) return;
     try {
       const refreshed = await resetMut.mutateAsync(item.id);
       setPromptText(refreshed.promptText);
@@ -107,7 +113,12 @@ function PromptEditDialog({ promptId, onClose }: PromptEditDialogProps) {
 
   const handleDelete = async () => {
     if (!item) return;
-    if (!window.confirm(`删除自定义提示词「${item.label}」？此操作不可撤销。`)) return;
+    if (!(await confirm({
+      title: '删除提示词',
+      description: `删除自定义提示词「${item.label}」？此操作不可撤销。`,
+      confirmText: '删除',
+      danger: true,
+    }))) return;
     try {
       await deleteMut.mutateAsync(item.id);
       showToast('已删除', 'success');
@@ -121,6 +132,7 @@ function PromptEditDialog({ promptId, onClose }: PromptEditDialogProps) {
   const busy = updateMut.isPending || deleteMut.isPending || resetMut.isPending;
 
   return (
+    <>
     <Dialog.Root open={Boolean(promptId)} onOpenChange={(o) => { if (!o) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Content className="prompt-edit-modal" aria-describedby={undefined}>
@@ -223,6 +235,8 @@ function PromptEditDialog({ promptId, onClose }: PromptEditDialogProps) {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    {confirmDialog}
+    </>
   );
 }
 

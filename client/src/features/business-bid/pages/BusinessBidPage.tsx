@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useToast } from '../../../shared/ui';
+import { AlertBanner, PageHeader, Tabs } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import {
   businessBidApi,
   type AppendixCalculationResult,
@@ -365,29 +367,25 @@ function BusinessBidPage() {
   };
 
   return (
-    <div className="bid-calc-page">
-      <header className="bid-calc-header">
-        <div>
-          <span className="section-kicker">投标 · 精确计算</span>
-          <h1>投标计算器</h1>
-          <p>复刻桌面技术方案商务填写中的精确计价能力：清单按整数分核算、含税总价与人民币大写联动、工程附表行列与工期核算。</p>
-        </div>
-      </header>
+    <div className={pageShell}>
+      <PageHeader
+        title="投标计算器"
+        subtitle="复刻桌面技术方案商务填写中的精确计价能力：清单按整数分核算、含税总价与人民币大写联动、工程附表行列与工期核算。"
+      />
 
-      <nav className="bid-calc-tabs" aria-label="计算器类型">
-        {([
-          ['boq', '建设工程清单'],
-          ['schedule', '货物/服务分项报价'],
-          ['total', '总价大写换算'],
-          ['appendix', '工程附表核算'],
-        ] as Array<[CalculatorTab, string]>).map(([id, label]) => (
-          <button key={id} type="button" className={`bid-calc-tab${tab === id ? ' is-active' : ''}`} onClick={() => switchTab(id)}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      <Tabs
+        items={[
+          { id: 'boq', label: '建设工程清单' },
+          { id: 'schedule', label: '货物/服务分项报价' },
+          { id: 'total', label: '总价大写换算' },
+          { id: 'appendix', label: '工程附表核算' },
+        ]}
+        value={tab}
+        onChange={(value) => switchTab(value as CalculatorTab)}
+        ariaLabel="计算器类型"
+      />
 
-      {error && <div className="bid-calc-error" role="alert">{error}</div>}
+      {error && <AlertBanner tone="danger">{error}</AlertBanner>}
 
       {tab === 'boq' && (
         <section className="bid-calc-panel">

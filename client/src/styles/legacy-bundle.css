@@ -8,14 +8,8 @@
 @import './shared-markdown.css';
 @import './feature-technical-plan.css';
 @import './feature-feasibility-report.css';
-@import './feature-duplicate-check.css';
-@import './feature-rejection-check.css';
-@import './feature-blind-check.css';
-@import './feature-business-bid.css';
 @import './feature-settings.css';
-@import './feature-export-format.css';
 @import './feature-developer.css';
-@import './feature-response-deviation.css';
 @import './feature-dual-layer-pdf.css';
 @import './feature-user-management.css';
 @import './feature-prompt-management.css';

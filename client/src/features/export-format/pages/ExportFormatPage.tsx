@@ -1,6 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { FloatingToolbar, useToast } from '../../../shared/ui';
+import { PageHeader, Tabs } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import { useAuth } from '../../../shared/api/auth';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
 import type {
@@ -1424,22 +1426,18 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
   }
 
   return (
-    <div className="settings-page export-template-page">
-      <div className="settings-page-scroll export-template-scroll">
-        <div className="settings-tab-shell" role="tablist" aria-label="模版设置分类">
-          {templateTabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`settings-tab ${activeTab === tab.id ? 'is-active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-              role="tab"
-              aria-selected={activeTab === tab.id}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+    <div className={`${pageShell} export-template-page`}>
+      <PageHeader
+        title={mode === 'create' ? '新建导出模板' : '编辑导出模板'}
+        subtitle="配置标书排版样式并实时预览；纸张预览区始终保持白纸黑字。"
+      />
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <Tabs
+          items={templateTabs.map((tab) => ({ id: tab.id, label: tab.label }))}
+          value={activeTab}
+          onChange={(value) => setActiveTab(value)}
+          ariaLabel="模版设置分类"
+        />
         <div className="export-template-workspace">
           <section className="settings-page-section export-template-editor">
             {renderActiveSettings()}

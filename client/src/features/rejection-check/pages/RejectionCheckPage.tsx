@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FloatingToolbar, isLibreOfficeRequiredMessage, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
 import { hasExportableRejectionResults } from '../exportState';
+import { Badge, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import type {
   LogicCheckFinding,
   LogicCheckResultState,
@@ -1654,16 +1656,18 @@ function RejectionCheckPage() {
   ];
 
   return (
-    <div className={`rejection-check-page is-${step}`}>
+    <div className={`${pageShell} rejection-check-page is-${step}`}>
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-2.5 text-xs tabular-nums text-ink-secondary">
+        <span className="font-medium text-ink">风险概览</span>
+        <Badge tone="danger">废标风险 {visibleRejectionFindings.length}</Badge>
+        <Badge tone="warning">错别字 {visibleTypoFindings.length}</Badge>
+        <Badge tone="info">逻辑问题 {visibleLogicFindings.length}</Badge>
+        <span className="ml-auto">{tenderDocuments.length} 份招标文件 · {bidDocuments.length} 份投标文件</span>
+      </div>
       {step === 'documents' ? (
         <>
+          <PageHeader title="废标项检查 · 选择标书" subtitle="导入招标文件与投标文件，自动识别废标条款、错别字与逻辑问题。" />
           <section className="rejection-upload-board">
-            <div className="rejection-page-title">
-              <div>
-                <span className="section-kicker">STEP 01</span>
-                <h2>选择标书</h2>
-              </div>
-            </div>
 
             <div className="rejection-upload-stack">
               <article className="rejection-upload-row">

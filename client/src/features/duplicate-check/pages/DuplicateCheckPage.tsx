@@ -3,6 +3,8 @@ import { FloatingToolbar, isLibreOfficeRequiredMessage, ToolbarArrowLeftIcon, To
 import type { FloatingToolbarGroup } from '../../../shared/ui';
 import type { DuplicateAnalysisStatus, DuplicateAnalysisTabId, DuplicateCheckStep, DuplicateCheckTaskState, DuplicateCheckWorkspaceState, DuplicateContentAnalysisState, DuplicateImageAnalysisState, DuplicateMetadataAnalysisState, DuplicateOutlineAnalysisState, LocalFileSelection } from '../../../shared/types';
 import { hasExportableDuplicateResults } from '../exportState';
+import { Badge, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell, panelCard } from '../../../shared/ui/patterns';
 
 const guideItems = [
   '同设备、同用户、同一个 WPS 账号、时间相近等问题，一秒锁定。',
@@ -968,21 +970,21 @@ function DuplicateCheckPage() {
   ];
 
   return (
-    <div className="duplicate-check-page">
+    <div className={pageShell}>
       {step === 'upload' ? (
         <>
+          <PageHeader
+            title="标书查重 · 选择标书"
+            subtitle="同设备、同用户、同 WPS 账号、时间相近等问题一秒锁定；可选上传招标文件以排除共同引用内容。"
+            actions={(
+              <div className="flex items-center gap-3 text-xs tabular-nums text-ink-secondary">
+                <Badge tone="neutral">{tenderFiles.length ? `${tenderFiles.length} 份招标文件` : '未上传招标文件'}</Badge>
+                <Badge tone="brand">{bidFiles.length} 份投标文件</Badge>
+                <span>{formatFileSize(totalSize)}</span>
+              </div>
+            )}
+          />
           <section className="duplicate-upload-board">
-            <div className="duplicate-page-title">
-              <div>
-                <span className="section-kicker">STEP 01</span>
-                <h2>选择标书</h2>
-              </div>
-              <div className="duplicate-upload-summary">
-                <span>{tenderFiles.length ? `${tenderFiles.length} 份招标文件` : '未上传招标文件'}</span>
-                <strong>{bidFiles.length} 份投标文件</strong>
-                <small>{formatFileSize(totalSize)}</small>
-              </div>
-            </div>
 
             <div className="duplicate-upload-stack">
               <article className="duplicate-upload-row">
