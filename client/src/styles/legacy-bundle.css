@@ -1,19 +1,5 @@
-/* 未迁移旧样式聚合包（P0 归入 legacy 层，P4 清零）。
- * 引用顺序与原 styles.css 完全一致，避免同层内优先级变化。
+/* 仅保留排版基础设施（旧变量桥接与 Markdown 排版），业务样式已全部迁入
+ * components 层的 enterprise-p*-compat.css 或 Tailwind 语义原语。
  */
 @import './tokens.css';
-@import './shared-components.css';
-@import './shared-dialog.css';
-@import './shared-toast.css';
 @import './shared-markdown.css';
-@import './feature-technical-plan.css';
-@import './feature-feasibility-report.css';
-@import './feature-settings.css';
-@import './feature-developer.css';
-@import './feature-dual-layer-pdf.css';
-@import './feature-user-management.css';
-@import './feature-prompt-management.css';
-@import './feature-login.css';
-@import './feature-docs.css';
-@import './feature-remote-content.css';
-@import './theme-soc-dark.css';

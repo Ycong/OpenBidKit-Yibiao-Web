@@ -45,7 +45,7 @@ function CredentialAssetImagesDialog({ target, images, onClose, onSnapshot }: Cr
   return (
     <Dialog.Root open={Boolean(target)} onOpenChange={(next) => { if (!next && !busyKey) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content className="credential-dialog is-wide" aria-describedby={undefined}>
           <header className="credential-dialog-head">
             <div>

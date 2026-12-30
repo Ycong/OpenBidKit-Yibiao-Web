@@ -28,7 +28,7 @@ function BidSectionSelectorDialog({
   return (
     <Dialog.Root open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !busy) onCancel(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content className="bid-section-selector-card">
           <Dialog.Title className="sr-only">选择投标范围</Dialog.Title>
           <Dialog.Description className="sr-only">检测到招标文件包含多个标段或包，请选择本次投标范围。</Dialog.Description>

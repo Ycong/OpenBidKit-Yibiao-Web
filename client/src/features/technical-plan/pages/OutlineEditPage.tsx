@@ -1685,7 +1685,7 @@ function OutlineEditPage({
 
       <Dialog.Root open={coverageDialogOpen} onOpenChange={setCoverageDialogOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="outline-coverage-dialog">
             <div className="outline-coverage-dialog-titlebar">
               <div>
@@ -1781,7 +1781,7 @@ function OutlineEditPage({
 
       <Dialog.Root open={generationDialogOpen} onOpenChange={setGenerationDialogOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="outline-generation-config-card">
             <Dialog.Title className="sr-only">{outlineData ? '重新生成目录' : '生成目录'}</Dialog.Title>
             <Dialog.Description className="sr-only">选择本次目录生成方式和参考知识库。</Dialog.Description>

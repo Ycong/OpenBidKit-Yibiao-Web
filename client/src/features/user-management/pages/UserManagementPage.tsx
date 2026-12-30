@@ -178,7 +178,7 @@ function EditUserModal({ target, onClose, onSaved, onError }: EditUserModalProps
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         {target ? (
           <EditUserForm key={target.id} target={target} onClose={onClose} onSaved={onSaved} onError={onError} />
         ) : null}

@@ -344,7 +344,7 @@ export default function BusinessTemplateFieldsDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content className="outline-coverage-dialog business-template-dialog">
           <div className="outline-coverage-dialog-titlebar">
             <div>

@@ -732,7 +732,7 @@ function BidAnalysisPage({
 
       <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="bid-analysis-config-card">
             <Dialog.Title className="sr-only">招标文件解析配置</Dialog.Title>
             <Dialog.Description className="sr-only">选择本次招标文件需要解析的项目。</Dialog.Description>
@@ -880,7 +880,7 @@ function BidAnalysisPage({
 
       <Dialog.Root open={Boolean(sectionModeWarning)} onOpenChange={(open) => { if (!open) setSectionModeWarning(null); }}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card">
             <Dialog.Title className="content-regenerate-title">投标范围确认</Dialog.Title>
             <Dialog.Description className="content-regenerate-description">

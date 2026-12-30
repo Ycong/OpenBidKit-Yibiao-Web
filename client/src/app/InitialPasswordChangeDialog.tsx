@@ -8,6 +8,7 @@ import {
   preventInitialPasswordDialogDismiss,
   shouldResetInitialPasswordDialogState,
 } from '../shared/auth/initialPasswordRules';
+import { Button, Field, Input } from '../shared/ui/primitives';
 
 interface InitialPasswordChangeDialogProps {
   open: boolean;
@@ -106,26 +107,25 @@ function InitialPasswordChangeDialog({
   return (
     <Dialog.Root open={open}>
       <Dialog.Portal>
-        <Dialog.Overlay className="initial-password-dialog-overlay" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content
-          className="initial-password-dialog-content"
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[calc(100vw-32px)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-line bg-surface-elevated p-5 shadow-lg focus:outline-none"
           onEscapeKeyDown={preventInitialPasswordDialogDismiss}
           onPointerDownOutside={preventInitialPasswordDialogDismiss}
         >
-          <form className="initial-password-dialog-card" onSubmit={(event) => void handleSubmit(event)}>
-            <div className="initial-password-dialog-heading">
-              <span className="section-kicker">安全初始化</span>
-              <Dialog.Title>首次登录必须修改密码</Dialog.Title>
-              <Dialog.Description>
-                默认凭据仅用于验证身份，不能进入系统。请设置符合安全要求的新密码后继续。
-              </Dialog.Description>
-            </div>
+          <div>
+            <span className="text-xs font-medium text-brand">安全初始化</span>
+            <Dialog.Title className="mt-1 text-base font-semibold text-ink">首次登录必须修改密码</Dialog.Title>
+            <Dialog.Description className="mt-1 text-[13px] leading-[1.6] text-ink-secondary">
+              默认凭据仅用于验证身份，不能进入系统。请设置符合安全要求的新密码后继续。
+            </Dialog.Description>
+          </div>
 
-            <div className="initial-password-dialog-fields">
-              <div className="login-field">
-                <label htmlFor={newPasswordId}>新密码</label>
-                <span className="initial-password-input-wrap">
-                  <input
+          <form className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
+            <div className="flex flex-col gap-3">
+              <Field label="新密码" htmlFor={newPasswordId}>
+                <div className="relative">
+                  <Input
                     id={newPasswordId}
                     autoFocus
                     type={showNewPassword ? 'text' : 'password'}
@@ -135,23 +135,23 @@ function InitialPasswordChangeDialog({
                     autoComplete="new-password"
                     aria-describedby={newPasswordDescribedBy}
                     aria-invalid={(newPassword.length > 0 && !rulesSatisfied) || Boolean(error)}
+                    className="pr-14"
                   />
                   <button
                     type="button"
-                    className="initial-password-visibility"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-medium text-brand hover:underline"
                     onClick={() => setShowNewPassword((visible) => !visible)}
                     aria-label={showNewPassword ? '隐藏新密码' : '显示新密码'}
                     aria-pressed={showNewPassword}
                   >
                     {showNewPassword ? '隐藏' : '显示'}
                   </button>
-                </span>
-              </div>
+                </div>
+              </Field>
 
-              <div className="login-field">
-                <label htmlFor={confirmPasswordId}>确认新密码</label>
-                <span className="initial-password-input-wrap">
-                  <input
+              <Field label="确认新密码" htmlFor={confirmPasswordId}>
+                <div className="relative">
+                  <Input
                     id={confirmPasswordId}
                     type={showConfirmPassword ? 'text' : 'password'}
                     value={confirmPassword}
@@ -160,48 +160,44 @@ function InitialPasswordChangeDialog({
                     autoComplete="new-password"
                     aria-describedby={confirmPasswordDescribedBy}
                     aria-invalid={confirmationMismatch || Boolean(error)}
+                    className="pr-14"
                   />
                   <button
                     type="button"
-                    className="initial-password-visibility"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-medium text-brand hover:underline"
                     onClick={() => setShowConfirmPassword((visible) => !visible)}
                     aria-label={showConfirmPassword ? '隐藏确认密码' : '显示确认密码'}
                     aria-pressed={showConfirmPassword}
                   >
                     {showConfirmPassword ? '隐藏' : '显示'}
                   </button>
-                </span>
-              </div>
+                </div>
+              </Field>
             </div>
 
             <ul
               id={ruleListId}
-              className="initial-password-rule-list"
+              className="grid grid-cols-2 gap-1.5 rounded-md border border-line bg-surface-subtle px-3 py-2 text-xs"
               aria-label="新密码要求"
               aria-live="polite"
             >
               {RULE_LABELS.map(([rule, label]) => (
-                <li key={rule} className={ruleState[rule] ? 'is-valid' : 'is-invalid'}>
-                  <span className="initial-password-rule-status">
-                    {getInitialPasswordRuleStatusText(ruleState[rule])}：
-                  </span>
-                  <span>{label}</span>
+                <li key={rule} className={ruleState[rule] ? 'text-[var(--status-success)]' : 'text-ink-muted'}>
+                  {getInitialPasswordRuleStatusText(ruleState[rule])}：{label}
                 </li>
               ))}
             </ul>
 
             {(confirmationMismatch || error) && (
-              <div className="initial-password-validation-summary" role="alert" aria-atomic="true">
-                {confirmationMismatch && (
-                  <p id={mismatchId} className="login-message is-error">两次输入的密码不一致</p>
-                )}
-                {error && <p id={serverErrorId} className="login-message is-error">{error}</p>}
+              <div className="flex flex-col gap-1 text-xs text-[var(--status-danger)]" role="alert" aria-atomic="true">
+                {confirmationMismatch && <p id={mismatchId}>两次输入的密码不一致</p>}
+                {error && <p id={serverErrorId}>{error}</p>}
               </div>
             )}
 
-            <button type="submit" className="primary-action initial-password-submit" disabled={!canSubmit}>
-              {busy ? '修改中…' : '修改密码并进入系统'}
-            </button>
+            <Button type="submit" loading={busy} disabled={!canSubmit} className="w-full">
+              修改密码并进入系统
+            </Button>
           </form>
         </Dialog.Content>
       </Dialog.Portal>

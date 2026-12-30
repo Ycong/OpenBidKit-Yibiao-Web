@@ -609,7 +609,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
 
       <Dialog.Root open={resetOpen} onOpenChange={setResetOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="feasibility-modal-card">
             <span className="section-kicker">重置</span>
             <Dialog.Title asChild><h2>重置可研报告？</h2></Dialog.Title>
@@ -636,7 +636,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
 
       <Dialog.Root open={adjustOpen} onOpenChange={(open) => { if (!adjustSubmitting) setAdjustOpen(open); }}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="feasibility-modal-card feasibility-adjust-dialog">
             <span className="section-kicker">AI 调整</span>
             <Dialog.Title asChild><h2>调整当前报告目录</h2></Dialog.Title>
@@ -664,7 +664,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
 
       <Dialog.Root open={exportTemplateDialogOpen} onOpenChange={(open) => { if (!open && !isExporting) setExportTemplateDialogOpen(false); }}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="export-template-select-dialog feasibility-export-dialog">
             <div className="export-template-select-head">
               <div>
@@ -771,7 +771,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="export-progress-card">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">Word 导出</span>

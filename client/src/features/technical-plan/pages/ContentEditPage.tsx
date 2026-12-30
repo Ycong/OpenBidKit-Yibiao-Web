@@ -1429,7 +1429,7 @@ function ContentEditPage({
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-generation-config-card" aria-describedby={undefined}>
             <div className="content-regenerate-card-head">
               <Dialog.Title>正文生成配置</Dialog.Title>
@@ -1674,7 +1674,7 @@ function ContentEditPage({
 
       <Dialog.Root open={htmlImageTypesDialogOpen} onOpenChange={setHtmlImageTypesDialogOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal html-image-types-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px] html-image-types-modal" />
           <Dialog.Content className="content-regenerate-card html-image-types-card" aria-describedby={undefined}>
             <div className="content-regenerate-card-head">
               <Dialog.Title>HTML 可生成的图片类型</Dialog.Title>
@@ -1702,7 +1702,7 @@ function ContentEditPage({
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-generation-config-card">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">补齐字数</span>
@@ -1733,7 +1733,7 @@ function ContentEditPage({
         onOpenChange={(open) => { if (!enableAdjustmentSubmitting) setEnableAdjustmentDialogOpen(open); }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">AI 调整</span>
@@ -1757,7 +1757,7 @@ function ContentEditPage({
         onOpenChange={(open) => { if (!resetSubmitting) setResetDialogOpen(open); }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">重置正文</span>
@@ -1787,7 +1787,7 @@ function ContentEditPage({
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">{documentAdjustmentEnabled ? 'AI 调整' : '重新生成'}</span>

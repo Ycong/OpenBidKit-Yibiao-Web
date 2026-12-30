@@ -399,7 +399,7 @@ function OutlinePage({
 
       <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="outline-generation-config-card">
             <Dialog.Title className="sr-only">生成报告目录</Dialog.Title>
             <Dialog.Description className="sr-only">选择大纲模板、目标字数和可选知识库文档。</Dialog.Description>

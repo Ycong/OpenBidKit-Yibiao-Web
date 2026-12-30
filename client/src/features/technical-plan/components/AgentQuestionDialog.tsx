@@ -57,7 +57,7 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
   return (
     <Dialog.Root open>
       <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content className="agent-question-card">
           <div className="agent-question-head">
             <Dialog.Title>需要您确认以下问题</Dialog.Title>

@@ -1,6 +1,5 @@
-// 通用确认对话框：薄封装 Radix Dialog，沿用应用统一弹窗词汇（content-regenerate-modal 遮罩 +
-// .confirm-dialog 卡片 + .primary-action/.secondary-action 按钮）。供退出登录等二次确认场景复用。
-import * as Dialog from '@radix-ui/react-dialog';
+// 通用确认对话框：委托企业级原语 ConfirmDialog，保持既有 props 契约。
+import { ConfirmDialog as PrimitiveConfirmDialog } from '../shared/ui/primitives';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -13,39 +12,8 @@ interface ConfirmDialogProps {
   busy?: boolean;
 }
 
-function ConfirmDialog({
-  open,
-  title,
-  description,
-  confirmText = '确认',
-  cancelText = '取消',
-  onConfirm,
-  onCancel,
-  busy,
-}: ConfirmDialogProps) {
-  return (
-    <Dialog.Root open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !busy) onCancel(); }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
-        <Dialog.Content className="confirm-dialog">
-          <Dialog.Title className="confirm-dialog-title">{title}</Dialog.Title>
-          {description ? (
-            <Dialog.Description className="confirm-dialog-desc">{description}</Dialog.Description>
-          ) : (
-            <Dialog.Description className="sr-only">{title}</Dialog.Description>
-          )}
-          <div className="confirm-dialog-actions">
-            <Dialog.Close asChild>
-              <button type="button" className="secondary-action" disabled={busy}>{cancelText}</button>
-            </Dialog.Close>
-            <button type="button" className="primary-action" onClick={onConfirm} disabled={busy}>
-              {busy ? '处理中…' : confirmText}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
+function ConfirmDialog({ busy, ...props }: ConfirmDialogProps) {
+  return <PrimitiveConfirmDialog {...props} busy={busy} />;
 }
 
 export default ConfirmDialog;

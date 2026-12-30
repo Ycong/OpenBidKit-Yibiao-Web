@@ -144,3 +144,30 @@ html[data-theme='soc-dark'] {
   color: var(--paper-text);
   background-color: var(--paper-bg);
 }
+
+html[data-theme='soc-dark'] ::selection {
+  color: var(--text-primary);
+  background: var(--brand-subtle);
+}
+
+html[data-theme='soc-dark'] ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html[data-theme='soc-dark'] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html[data-theme='soc-dark'] ::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+html[data-theme='soc-dark'] :focus-visible {
+  outline-color: var(--focus-ring);
+}
+
+html[data-theme='soc-dark'] :where(input, select, textarea) {
+  color-scheme: dark;
+}

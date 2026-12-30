@@ -105,7 +105,7 @@ function CredentialRecordDialog({ open, type, record, onClose, onSnapshot }: Cre
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content className="credential-dialog" aria-describedby={undefined}>
           <header className="credential-dialog-head">
             <div>

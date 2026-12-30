@@ -55,7 +55,7 @@ function GpuHardwareAccelerationPrompt() {
   return (
     <Dialog.Root open={open}>
       <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content className="content-regenerate-card gpu-acceleration-card">
           <Dialog.Title>GPU 硬件加速显示正常吗？</Dialog.Title>
           <Dialog.Description className="gpu-acceleration-copy">

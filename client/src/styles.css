@@ -18,3 +18,4 @@
 @import './styles/design-tokens.css' layer(components);
 @import './styles/enterprise-p3-compat.css' layer(components);
 @import './styles/enterprise-p3-workbench-compat.css' layer(components);
+@import './styles/enterprise-p4-compat.css' layer(components);

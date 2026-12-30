@@ -24,7 +24,7 @@ function WordPreviewDialog({ open, onOpenChange, title, outline, exportFormat, p
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content className="word-preview-dialog" aria-describedby={undefined}>
           <div className="word-preview-dialog-head">
             <div>

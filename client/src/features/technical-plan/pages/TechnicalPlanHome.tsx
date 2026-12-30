@@ -1278,7 +1278,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
 
       <Dialog.Root open={sortLeaveDialogOpen} onOpenChange={(open) => !open && continueSorting()}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card outline-sort-leave-card">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">目录排序</span>
@@ -1300,7 +1300,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
 
       <Dialog.Root open={Boolean(workflowSwitchRequest)} onOpenChange={(open) => !open && !switchingWorkflow && cancelWorkflowSwitch()}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="content-regenerate-card workflow-switch-card">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">切换模式</span>
@@ -1327,7 +1327,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
 
       <Dialog.Root open={exportTemplateDialogOpen} onOpenChange={(open) => !open && !isExporting && setExportTemplateDialogOpen(false)}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="export-template-select-dialog">
             <div className="export-template-select-head">
               <div>
@@ -1410,7 +1410,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="export-progress-card">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">Word 导出</span>

@@ -510,7 +510,7 @@ function GlobalFactsPage({
 
       <Dialog.Root open={identityDialogOpen} onOpenChange={(open) => !identitySaving && setIdentityDialogOpen(open)}>
         <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="subject-identity-dialog" aria-describedby={undefined}>
             <div className="content-regenerate-card-head">
               <div>
