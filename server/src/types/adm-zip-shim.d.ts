@@ -8,6 +8,7 @@ declare module 'adm-zip' {
     constructor(fileName?: string | Buffer, options?: Record<string, unknown>);
     getEntry(entryName: string): AdmZipEntry | null;
     getEntries(): AdmZipEntry[];
+    addFile(entryName: string, content: Buffer): void;
     toBuffer(): Buffer;
   }
 }

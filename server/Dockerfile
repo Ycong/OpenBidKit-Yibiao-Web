@@ -38,6 +38,10 @@ RUN ./node_modules/.bin/prisma generate
 # ---------- 运行阶段：精简系统依赖 + 中文字体 + Chromium ----------
 FROM node:22-bookworm-slim AS runtime
 
+# 可选安装 LibreOffice Writer（Word→PDF 转换需要；仅处理 PDF 输入时无需安装）。
+# 构建时传 --build-arg INSTALL_LIBREOFFICE=true 开启，默认关闭以减小镜像体积。
+ARG INSTALL_LIBREOFFICE=false
+
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     YIBIAO_DATA_DIR=/app/data \
     YIBIAO_OPENXML_HELPER_PATH=/app/vendor/openxml-tools/openxmlhelper \
@@ -73,6 +77,12 @@ RUN apt-get update \
     && fc-cache -f \
     && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
+
+RUN if [ "$INSTALL_LIBREOFFICE" = "true" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends libreoffice-writer \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 
 # 源码与 Prisma schema 放在浏览器层之后：日常改服务端代码不会触发 Chromium 重新下载
 COPY --from=builder /app/prisma ./prisma

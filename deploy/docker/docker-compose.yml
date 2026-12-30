@@ -21,6 +21,8 @@ services:
     build:
       context: ../..
       dockerfile: server/Dockerfile
+      args:
+        INSTALL_LIBREOFFICE: ${INSTALL_LIBREOFFICE:-false}
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-yibiao}:${POSTGRES_PASSWORD:-yibiao}@postgres:5432/${POSTGRES_DB:-yibiao_web}
@@ -35,7 +37,7 @@ services:
       YIBIAO_MUTOOL_PATH: ${YIBIAO_MUTOOL_PATH:-/app/vendor/mutool/mutool}
       # 可选的解压后 ocr-v1 依赖包目录；缺省时管理员可从前端上传 zip（落到 /app/data/ocr-models/ocr-v1）。
       YIBIAO_OCR_DIR: ${YIBIAO_OCR_DIR:-}
-      # 可选的 LibreOffice 可执行文件路径（Word→PDF 转换需要，镜像未预装）。
+      # 可选的 LibreOffice 可执行文件路径（Word→PDF 转换需要；INSTALL_LIBREOFFICE=true 构建时默认在 PATH 中）。
       YIBIAO_LIBREOFFICE_PATH: ${YIBIAO_LIBREOFFICE_PATH:-}
     volumes:
       - server_data:/app/data
