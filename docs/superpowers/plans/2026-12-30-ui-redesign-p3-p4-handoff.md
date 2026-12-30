@@ -1,6 +1,20 @@
 # 企业级 UI 重设计 P3/P4 交接文档（2026-12-30）
 
-> **用途**：供接手的开发 Agent 直接继续未完成工作。P0–P2 已完成并推送，本文件记录全部剩余事项、约束红线与验证方法。
+> **状态：已闭环（2026-12-30）**。P3-A、P3-B、P4-A、P4-B 全部完成，`typecheck` 零错误、`build` 通过、46 项单测全绿；旧业务 CSS 已全部退役，深色主题完成语义令牌化。下方内容作为历史交接记录保留。
+
+| 阶段 | 提交 | 关键产出 |
+| --- | --- | --- |
+| P3-A | `099680f` | 知识/资产库 5 个页面与配套编辑器/预览/详情组件迁移原语；4 处 `window.confirm` 替换；退役 4 个 `feature-*.css`；新增 `enterprise-p3-compat.css` |
+| P3-B | `76ad3d2` | 检查工作台、模板页、提示词/用户管理等页面原语化；`window.confirm` 清零；退役 6 个 `feature-*.css`；新增 `enterprise-p3-workbench-compat.css` |
+| P4-A | `1530ff8` | `SettingsPage` Tab 入 URL `/settings/:tab`；`DocsPage` 文章 ID 入 URL `/docs/:section/:articleId?`；管理/服务/developer 页迁移；`SecondaryMenuPage` 自动跳转首个可进入子项；禁用术语修正为「文本并发上限」 |
+| P4-B1 | `ddb88fd` | 清理 10 个既有 TypeScript 基准错误，`npm run typecheck` 归零 |
+| P4-B2 | `676c593` / `e3dcadf` | `InitialPasswordChangeDialog`、通用确认框、`DetailHelpLink` 与 22 处旧弹窗遮罩迁移原语；删除全部 `feature-*.css`、`shared-dialog.css`、`shared-components.css`、`shared-toast.css`、`theme-soc-dark.css`；引用规则按属性语义映射为设计令牌并集中到 `enterprise-p4-compat.css`（`legacy-bundle.css` 仅保留 `tokens.css` + `shared-markdown.css`） |
+
+**闭环验证**：`npm run typecheck`（0 错误）、`npm run build` 通过、9 + 37 = 46 项单测全绿；Playwright 深浅双主题截图核验（仪表盘/设置/知识库无亮色残留）、`/settings/basic → /settings/text-model` URL 化刷新与后退、深链直达与重定向均正常。
+
+---
+
+> **用途（历史）**：供接手的开发 Agent 直接继续未完成工作。P0–P2 已完成并推送，本文件记录全部剩余事项、约束红线与验证方法。
 > **分支**：`ui-redesign-p0`（已推送 `origin/ui-redesign-p0`，基于 `main@f532f1a`）。PR 入口：https://github.com/Ycong/OpenBidKit-Yibiao-Web/pull/new/ui-redesign-p0
 > **规格文档**：`docs/superpowers/specs/2026-12-30-enterprise-ui-redesign-and-routing-spec.md`（原方案，优先阅读）
 > **工作目录**：`OpenBidKit-Yibiao-Web/.worktrees/ui-redesign-p0`
