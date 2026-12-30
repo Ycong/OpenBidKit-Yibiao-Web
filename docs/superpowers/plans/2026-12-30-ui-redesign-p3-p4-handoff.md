@@ -90,7 +90,7 @@
 
 ## 三、红线与约束（务必遵守）
 
-1. **AGPL-3.0 归属不可删改**：`OpenSourceNotice` 必须在 `LoginPage`（左右分栏左栏 + 小屏底部）与 `AppShell`（主区底部）可见；保留 `UPSTREAM_AUTHOR`、`MODIFICATION_AUTHOR`、仓库与 LICENSE 链接。
+1. **AGPL-3.0 归属不可删改（原红线；2026-12-30 经用户明确要求变更）**：原要求 `OpenSourceNotice` 必须在 `LoginPage` 与 `AppShell` 可见；用户已明确要求从界面彻底移除，故 `OpenSourceNotice.tsx`、`shared/legal.ts` 及三处展示已删除，仓库根目录 `LICENSE` / `NOTICE` / `ATTRIBUTION.md` 等法律文件保留。后续不要误当作遗漏恢复。
 2. **系统名默认值**：`LoginPage.tsx`、`AppTopbar.tsx`、`SettingsPage.tsx`、`shared/api/bridge.ts` 必须保留 `'易标投标工具箱web版'`（`src/app/systemNameFallbacks.test.mjs` 断言）。
 3. **主题存储键**：`THEME_STORAGE_KEY = 'yibiao_ui_theme'`、`ThemeMode = 'light' | 'soc-dark'` 不可变；`theme-toggle-label.test.mjs` 已改为断言 `Moon`/`Sun` 图标与 `aria-label`/`title` 文案，改 `AppTopbar` 时保持这些行为。
 4. **菜单权限同源**：`app/menuConfig.ts` 与 `shared/permissions.ts` 的模块 ID 必须与服务端 `server/src/auth/permissions.ts` 一致；`menuConfig.test.ts` 必须通过。

@@ -3,7 +3,6 @@ import { useEffect, type ReactNode } from 'react';
 import { useAuth } from '../shared/api/auth';
 import type { SectionId } from '../shared/types/navigation';
 import AppTopbar from './AppTopbar';
-import OpenSourceNotice from './OpenSourceNotice';
 import Sidebar from './Sidebar';
 
 interface AppShellProps {
@@ -43,7 +42,6 @@ function AppShell({ activeSection, children, developerMode, onSectionChange }: A
           <section className="min-h-0 flex-1 overflow-y-auto px-6 py-5" aria-label="主内容">
             {children}
           </section>
-          <OpenSourceNotice />
         </main>
       </div>
     </Tooltip.Provider>

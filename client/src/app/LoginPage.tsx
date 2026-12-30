@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2, FileSearch, FileText, ShieldCheck } from 'lucide-react';
 import { useAuth, register } from '../shared/api/auth';
 import { useSystemSettings } from '../shared/api/system-settings';
-import OpenSourceNotice from '../components/OpenSourceNotice';
 import InitialPasswordChangeDialog from './InitialPasswordChangeDialog';
 import { AlertBanner, Button, Field, Input, Tabs } from '../shared/ui/primitives';
 import logoUrl from '../../assets/icon_256.png';
@@ -180,9 +179,6 @@ export default function LoginPage() {
           </ul>
         </div>
 
-        <div className="relative z-10 mt-10 border-t border-slate-800 pt-5">
-          <OpenSourceNotice variant="login" />
-        </div>
       </section>
 
       {/* 右侧认证表单 */}
@@ -272,9 +268,6 @@ export default function LoginPage() {
             账号与项目数据受权限隔离保护
           </p>
 
-          <div className="mt-6 lg:hidden">
-            <OpenSourceNotice variant="app" />
-          </div>
         </div>
       </section>
 
