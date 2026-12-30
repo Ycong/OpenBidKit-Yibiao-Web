@@ -2,6 +2,14 @@ import { useMemo } from 'react';
 import { buildChrome } from '../chrome/index.mjs';
 import type { HeaderFooterStyle, PageSetupConfig } from '../types/exportFormat';
 import { HEADER_FOOTER_STYLE_OPTIONS, resolveHeaderFooterStyle } from '../types/exportFormat';
+import { cn } from '../lib/cn';
+
+const CARD_LABEL_STATE: Record<'selected' | 'idle', string> = {
+  selected: 'text-brand',
+  idle: 'text-ink-secondary',
+};
+
+const THUMB_LINE_WIDTHS = ['w-full', 'w-[82%]', 'w-[68%]', 'w-[54%]'] as const;
 
 function hexLuminance(hex: string): number {
   const raw = String(hex || '').replace('#', '');
@@ -76,19 +84,24 @@ export function HeaderFooterStyleThumb({ style, bar, accent }: {
   const pct = (cm: number) => `${(cm / layout.heightCm) * 100}%`;
 
   return (
-    <span className="header-footer-style-thumb" aria-hidden="true">
+    <span
+      className="flex w-full max-w-[92px] flex-col overflow-hidden rounded-[3px] bg-surface outline outline-1 -outline-offset-1 outline-line transition-[transform,box-shadow] duration-[var(--yb-duration-fast)] motion-reduce:transition-none"
+      aria-hidden="true"
+    >
       {headerSvg ? (
         <span
-          className="header-footer-style-thumb-chrome is-header"
+          className="w-full shrink-0 bg-center bg-no-repeat [background-size:100%_100%]"
           style={{ height: pct(layout.headerHeightCm), backgroundImage: dataUrl(headerSvg) }}
         />
       ) : null}
-      <span className="header-footer-style-thumb-body">
-        <i /><i /><i /><i />
+      <span className="flex min-h-0 flex-1 flex-col justify-center gap-[11%] px-[14%] py-[12%]">
+        {THUMB_LINE_WIDTHS.map((widthClass) => (
+          <i key={widthClass} className={cn('block h-0.5 rounded-[1px] bg-line', widthClass)} />
+        ))}
       </span>
       {footerSvg ? (
         <span
-          className="header-footer-style-thumb-chrome is-footer"
+          className="w-full shrink-0 bg-center bg-no-repeat [background-size:100%_100%]"
           style={{ height: pct(layout.footerHeightCm), backgroundImage: dataUrl(footerSvg) }}
         />
       ) : null}
@@ -106,21 +119,23 @@ interface StylePickerProps {
 
 export function HeaderFooterStylePicker({ value, bar, accent, onChange }: StylePickerProps) {
   return (
-    <div className="header-footer-style-picker" role="radiogroup" aria-label="页眉页脚样式">
+    <div className="grid grid-cols-4 gap-x-2.5 gap-y-3 max-[860px]:grid-cols-[repeat(auto-fill,minmax(84px,1fr))]" role="radiogroup" aria-label="页眉页脚样式">
       {HEADER_FOOTER_STYLE_OPTIONS.map((option) => {
         const selected = value === option.value;
         return (
           <button
             key={option.value}
             type="button"
-            className={`header-footer-style-card${selected ? ' is-selected' : ''}`}
+            className="flex min-w-0 cursor-pointer flex-col items-center gap-2.5 border-0 bg-transparent p-0 text-ink-secondary outline-none focus-visible:outline-none"
             onClick={() => onChange(option.value)}
             role="radio"
             aria-checked={selected}
             title={option.description}
           >
             <HeaderFooterStyleThumb style={option.value} bar={bar} accent={accent} />
-            <strong>{option.label}</strong>
+            <strong className={cn('text-center text-xs font-bold leading-[1.3]', selected ? CARD_LABEL_STATE.selected : CARD_LABEL_STATE.idle)}>
+              {option.label}
+            </strong>
           </button>
         );
       })}

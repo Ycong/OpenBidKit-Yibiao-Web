@@ -2,7 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { useProject } from '../../../app/ProjectContext';
 import { useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
-import { Badge, Button, PageHeader } from '../../../shared/ui/primitives';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  Input,
+  PageHeader,
+  Select,
+  Tabs,
+  Textarea,
+} from '../../../shared/ui/primitives';
 import { pageShell } from '../../../shared/ui/patterns';
 import { blindCheckApi, type BlindCheckWebState } from '../../../shared/api/blind-check';
 import { sseManager } from '../../../shared/api/sse';
@@ -24,6 +34,7 @@ import {
 import type {
   BlindCheckCategory,
   BlindCheckClause,
+  BlindCheckClauseStatus,
   BlindCheckCredentialWord,
   BlindCheckFixItem,
   BlindCheckFindingGroup,
@@ -63,6 +74,50 @@ const SEVERITY_LABELS: Record<BlindCheckSeverity, string> = {
   high: '高风险',
   medium: '中风险',
   low: '低风险',
+};
+
+const SECTION_KICKER = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
+const PANEL = 'grid gap-4 px-[26px] pb-6 pt-[22px]';
+const PANEL_HEAD = 'flex items-start justify-between gap-[18px] max-[900px]:flex-col';
+const PANEL_HEAD_P = 'mt-1 max-w-[480px] text-right text-[13px] leading-[1.6] text-ink-secondary max-[900px]:max-w-none max-[900px]:text-left';
+const ACTION_ROW = 'flex flex-wrap items-center gap-2.5';
+const EMPTY_BOX = 'rounded-lg border border-dashed border-line bg-surface-subtle px-4 py-7 text-center text-ink-secondary';
+const GROUP_LIST = 'grid gap-2';
+const GROUP_DETAIL = 'grid gap-2.5 pb-3.5 pl-[38px] pr-4';
+const LOCATION_HEADING = 'mb-1.5 text-xs font-semibold text-ink-secondary';
+const LOCATION = 'rounded-md border-l-[3px] border-brand/35 bg-surface-subtle px-3 py-[9px] text-xs [&+&]:mt-1.5';
+const LOCATION_P = 'mt-1 leading-[1.5] text-ink-secondary';
+const RULE_TITLE = 'm-0 text-xs text-ink-secondary';
+const SEVERITY_TONE: Record<BlindCheckSeverity, 'danger' | 'warning' | 'brand'> = {
+  high: 'danger',
+  medium: 'warning',
+  low: 'brand',
+};
+const SUMMARY_VALUE_CLASS: Record<BlindCheckSeverity | 'total', string> = {
+  high: 'text-[var(--status-danger)]',
+  medium: 'text-[var(--status-warning)]',
+  low: 'text-brand',
+  total: 'text-ink',
+};
+const CLAUSE_TONE: Record<BlindCheckClauseStatus, 'success' | 'danger' | 'warning'> = {
+  pass: 'success',
+  fail: 'danger',
+  unknown: 'warning',
+};
+const CLAUSE_SURFACE: Record<BlindCheckClauseStatus, string> = {
+  pass: 'border-line bg-surface-subtle',
+  fail: 'border-[var(--status-danger)]/20 bg-[var(--status-danger-bg)]',
+  unknown: 'border-[var(--status-warning)]/25 bg-[var(--status-warning-bg)]',
+};
+const TASK_STATUS_BADGE: Record<BlindCheckTaskState['status'], string> = {
+  running: 'bg-brand-subtle text-brand',
+  success: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  error: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+};
+const TASK_STATUS_BORDER: Record<BlindCheckTaskState['status'], string> = {
+  running: 'border-brand-subtle',
+  success: 'border-line',
+  error: 'border-[var(--status-danger)]/25',
 };
 
 const RESULT_TABS: Array<{ id: BlindCheckResultTab; label: string }> = [
@@ -112,33 +167,36 @@ function TaskProgressPanel({ state }: { state: BlindCheckWebState }) {
   const statusLabel = (task: BlindCheckTaskState) => (task.status === 'running' ? '运行中' : task.status === 'success' ? '已完成' : '失败');
   const ordered = [...items].sort((left, right) => (left.task.status === 'running' ? 0 : 1) - (right.task.status === 'running' ? 0 : 1));
   return (
-    <section className="blind-check-task-panel" aria-live="polite">
-      <div className="blind-check-task-panel-head">
-        <span className="section-kicker">任务进度</span>
-        <small>展示最近一次任务日志；页面刷新后会从服务器恢复。</small>
+    <section className="mb-[18px] grid gap-2.5 rounded-lg border border-line bg-surface-subtle px-[18px] py-3.5" aria-live="polite">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className={SECTION_KICKER}>任务进度</span>
+        <small className="text-xs text-ink-secondary">展示最近一次任务日志；页面刷新后会从服务器恢复。</small>
       </div>
-      <div className="blind-check-task-list">
+      <div className="grid gap-2">
         {ordered.map((item) => {
           const task = item.task;
           return (
             <details
               key={item.field}
-              className={`blind-check-task is-${task.status}`}
+              className={`rounded-lg border bg-surface px-3 py-[9px] ${TASK_STATUS_BORDER[task.status]}`}
               open={task.status === 'running' ? true : undefined}
             >
-              <summary>
-                <strong>{item.label}</strong>
-                <span className={`blind-check-task-status is-${task.status}`}>{statusLabel(task)}</span>
-                <span className="blind-check-task-percent">{task.progress}%</span>
+              <summary className="flex cursor-pointer list-none items-center gap-2.5 [&::-webkit-details-marker]:hidden">
+                <strong className="text-[13px]">{item.label}</strong>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TASK_STATUS_BADGE[task.status]}`}>{statusLabel(task)}</span>
+                <span className="ml-auto text-xs tabular-nums text-ink-secondary">{task.progress}%</span>
               </summary>
-              <div className="blind-check-task-progress" aria-hidden="true">
-                <span style={{ width: `${Math.max(0, Math.min(100, task.progress))}%` }} />
+              <div className="mt-[9px] h-1.5 overflow-hidden rounded-full bg-surface-subtle" aria-hidden="true">
+                <span
+                  className={`block h-full rounded-[inherit] transition-[width] duration-300 ${task.status === 'error' ? 'bg-[var(--status-danger)]' : 'bg-surface'}`}
+                  style={{ width: `${Math.max(0, Math.min(100, task.progress))}%` }}
+                />
               </div>
-              <div className="blind-check-task-time">
+              <div className={`mt-[7px] text-[11px] leading-[1.5] ${task.status === 'error' ? 'text-[var(--status-danger)]' : 'text-ink-secondary'}`}>
                 开始 {task.started_at ? new Date(task.started_at).toLocaleString('zh-CN', { hour12: false }) : '-'}
                 {task.error ? ` · ${task.error}` : ''}
               </div>
-              <div className="blind-check-task-logs">
+              <div className="mt-2 grid max-h-[180px] gap-[3px] overflow-auto rounded-lg bg-surface-subtle px-2.5 py-2 text-xs leading-[1.55] text-ink-secondary">
                 {task.logs.length ? task.logs.map((log, index) => <div key={`${index}-${log}`}>{log}</div>) : <div>暂无日志</div>}
               </div>
             </details>
@@ -178,8 +236,8 @@ function NumberEditor({ field, value, disabled, onCommit }: { field: PresetField
     if (next !== value) onCommit(next);
   };
   return (
-    <div className="blind-check-number-control">
-      <input
+    <div className="flex items-center gap-1.5">
+      <Input
         type="number"
         inputMode="decimal"
         step="any"
@@ -191,7 +249,7 @@ function NumberEditor({ field, value, disabled, onCommit }: { field: PresetField
         onKeyDown={blurOnEnter}
         onBlur={commit}
       />
-      {field.unit && <em>{field.unit}</em>}
+      {field.unit && <em className="flex-none text-xs not-italic text-ink-secondary">{field.unit}</em>}
     </div>
   );
 }
@@ -206,9 +264,8 @@ function TextEditor({ field, value, disabled, onCommit }: { field: PresetField; 
     if (next !== (value || null)) onCommit(next);
   };
   return (
-    <input
+    <Input
       type="text"
-      className="blind-check-text-input"
       value={draft}
       list={field.kind === 'font' ? 'blind-check-font-list' : undefined}
       placeholder={field.nullLabel || (field.kind === 'font' ? '填写字体名称' : '')}
@@ -231,9 +288,9 @@ function WordsEditor({ field, value, disabled, onCommit }: { field: PresetField;
     if (next.join('\n') !== value.join('\n')) onCommit(next);
   };
   return (
-    <textarea
-      className="blind-check-words-input"
+    <Textarea
       rows={5}
+      className="min-h-[104px] resize-y leading-[1.6]"
       value={draft}
       placeholder="每行一个"
       disabled={disabled}
@@ -248,8 +305,8 @@ function FieldEditor({ field, profile, disabled, onCommit }: { field: PresetFiel
   const value = readProfileValue(profile, field.path);
   if (field.kind === 'switch') {
     return (
-      <label className="blind-check-switch">
-        <input type="checkbox" checked={value === true} disabled={disabled} onChange={(event) => onCommit(event.target.checked)} aria-label={field.label} />
+      <label className="inline-flex items-center gap-2 text-[13px] text-ink-secondary">
+        <input type="checkbox" className="h-4 w-4 accent-brand" checked={value === true} disabled={disabled} onChange={(event) => onCommit(event.target.checked)} aria-label={field.label} />
         <span>{value === true ? '开启' : '关闭'}</span>
       </label>
     );
@@ -265,32 +322,32 @@ function FieldEditor({ field, profile, disabled, onCommit }: { field: PresetFiel
   }
   if (field.kind === 'size') {
     return (
-      <select className="blind-check-select" value={value === null || value === undefined ? '' : String(value)} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : Number(event.target.value))} aria-label={field.label}>
+      <Select value={value === null || value === undefined ? '' : String(value)} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : Number(event.target.value))} aria-label={field.label}>
         <option value="">{field.nullLabel || '不检查'}</option>
         {SIZE_CHOICES.map((choice) => (
           <option key={choice.label} value={choice.value}>{choice.label}</option>
         ))}
-      </select>
+      </Select>
     );
   }
   if (field.kind === 'select') {
     return (
-      <select className="blind-check-select" value={value === null || value === undefined ? '' : String(value)} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : event.target.value)} aria-label={field.label}>
+      <Select value={value === null || value === undefined ? '' : String(value)} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : event.target.value)} aria-label={field.label}>
         {field.nullLabel && <option value="">{field.nullLabel}</option>}
         {(field.options || []).map((option) => (
           <option key={option.value} value={option.value}>{option.label}</option>
         ))}
-      </select>
+      </Select>
     );
   }
   // tristate / bold：null 用空串表示
   const selected = value === null || value === undefined ? '' : value ? 'true' : 'false';
   return (
-    <select className="blind-check-select" value={selected} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : event.target.value === 'true')} aria-label={field.label}>
+    <Select value={selected} disabled={disabled} onChange={(event) => onCommit(event.target.value === '' ? null : event.target.value === 'true')} aria-label={field.label}>
       <option value="">{field.nullLabel || '不检查'}</option>
       <option value="true">{field.trueLabel || '是'}</option>
       <option value="false">{field.falseLabel || '否'}</option>
-    </select>
+    </Select>
   );
 }
 
@@ -302,8 +359,8 @@ function FieldSource({ field, profile, source }: { field: PresetField; profile: 
     const { extracted } = note;
     const evidence = extracted.evidence ? `：「${extracted.evidence}」` : '';
     return (
-      <small className={`blind-check-evidence${extracted.verified ? '' : ' is-unverified'}`}>
-        <em>AI</em>
+      <small className={`block text-xs leading-[1.55] ${extracted.verified ? 'text-ink-secondary' : 'text-[var(--status-warning)]'}`}>
+        <em className="mr-1.5 inline-block rounded-[5px] bg-brand-subtle px-[5px] text-[11px] font-bold not-italic leading-[1.6] text-brand">AI</em>
         {extracted.verified
           ? `依据：「${extracted.evidence}」`
           : extracted.issue
@@ -313,9 +370,9 @@ function FieldSource({ field, profile, source }: { field: PresetField; profile: 
     );
   }
   if (note.kind === 'related') {
-    return <small className="blind-check-evidence is-unverified">{`原文有相关要求但没有对应设置，请核对后设置：「${note.sentence}」`}</small>;
+    return <small className="block text-xs leading-[1.55] text-[var(--status-warning)]">{`原文有相关要求但没有对应设置，请核对后设置：「${note.sentence}」`}</small>;
   }
-  return <small className="blind-check-evidence is-unspecified">招标文件未要求，不检查</small>;
+  return <small className="block text-xs leading-[1.55] text-ink-secondary">招标文件未要求，不检查</small>;
 }
 
 function formatExtractionTime(value: string) {
@@ -328,22 +385,22 @@ function ExtractionNotice({ source, profile }: { source: BlindCheckPresetSource;
   const time = formatExtractionTime(source.extractedAt);
   const omissions = (source.omissions || []).filter((item) => !item.fields.some((path) => source.unspecified.includes(path)));
   return (
-    <section className="blind-check-extraction-notice">
-      <div className="blind-check-preset-section-head">
+    <section className="grid gap-3.5 rounded-lg border border-line bg-surface-subtle p-4 text-[13px] leading-[1.65]">
+      <div className="flex flex-wrap items-baseline gap-2">
         <strong>AI 提取说明</strong>
-        <small>
+        <small className="text-xs leading-[1.5] text-ink-secondary">
           {`来源：「${source.tenderName}」${time ? ` · ${time}` : ''}。AI 提取了 ${Object.keys(source.fields).length} 项格式要求，取值和原文依据显示在各页签对应设置下方；未通过核对或疑似漏提的项，所在页签标有“待核对”。`}
           {source.unspecified.length > 0 && '招标文件没写的项已设为不检查，其中字体、字号、对齐等格式项由一致性检查按全文多数给出建议。'}
         </small>
       </div>
       {omissions.length > 0 && (
-        <div>
-          <strong>原文还提到以下要求，但没有提取到对应设置（可能是 AI 漏提），请核对相关设置：</strong>
-          <ul>
+        <div className="grid gap-1.5">
+          <strong className="text-[13px]">原文还提到以下要求，但没有提取到对应设置（可能是 AI 漏提），请核对相关设置：</strong>
+          <ul className="m-0 grid list-none gap-1.5 pl-5">
             {omissions.map((item) => (
-              <li key={item.topic}>
+              <li key={item.topic} className="pl-0.5">
                 {`${item.topic}：「${item.sentence}」`}
-                <small className="blind-check-manual-related">
+                <small className="mt-0.5 block text-xs leading-[1.55] text-ink-secondary">
                   {`相关设置：${item.fields.map((path) => `${presetFieldLabel(path)}（${presetFieldValueText(profile, path)}）`).join('、')}`}
                 </small>
               </li>
@@ -352,16 +409,16 @@ function ExtractionNotice({ source, profile }: { source: BlindCheckPresetSource;
         </div>
       )}
       {source.manual.length > 0 && (
-        <div>
-          <strong>以下要求无法自动检查，请人工核对：</strong>
-          <ul>
+        <div className="grid gap-1.5">
+          <strong className="text-[13px]">以下要求无法自动检查，请人工核对：</strong>
+          <ul className="m-0 grid list-none gap-1.5 pl-5">
             {source.manual.map((item, index) => {
               const related = source.manualFields?.[index] || [];
               return (
-                <li key={item}>
+                <li key={item} className="pl-0.5">
                   {item}
                   {related.length > 0 && (
-                    <small className="blind-check-manual-related">
+                    <small className="mt-0.5 block text-xs leading-[1.55] text-ink-secondary">
                       {`相关设置：${related.map((path) => `${presetFieldLabel(path)}（${presetFieldValueText(profile, path)}）`).join('、')}`}
                     </small>
                   )}
@@ -372,13 +429,13 @@ function ExtractionNotice({ source, profile }: { source: BlindCheckPresetSource;
         </div>
       )}
       {source.dropped.length > 0 && (
-        <p>
+        <p className="m-0">
           <strong>未能识别、已忽略的提取结果：</strong>
           {source.dropped.join('；')}
         </p>
       )}
       {source.notes && (
-        <p>
+        <p className="m-0">
           <strong>补充说明：</strong>
           {source.notes}
         </p>
@@ -389,17 +446,20 @@ function ExtractionNotice({ source, profile }: { source: BlindCheckPresetSource;
 
 function SummaryCards({ summary }: { summary?: { high: number; medium: number; low: number; total: number } | null }) {
   if (!summary) return null;
+  const cardClass = 'grid gap-1 rounded-lg border border-line bg-surface-subtle px-4 py-3.5';
+  const valueClass = 'text-2xl leading-[1.1] tabular-nums';
+  const unitClass = 'ml-1 text-xs font-normal text-ink-secondary';
   return (
-    <div className="blind-check-summary-cards">
+    <div className="grid grid-cols-4 gap-2.5 max-[900px]:grid-cols-2">
       {(['high', 'medium', 'low'] as const).map((severity) => (
-        <article className={`is-${severity}`} key={severity}>
-          <span>{SEVERITY_LABELS[severity]}</span>
-          <strong>{summary[severity]}<small>处</small></strong>
+        <article className={cardClass} key={severity}>
+          <span className="text-xs text-ink-secondary">{SEVERITY_LABELS[severity]}</span>
+          <strong className={`${valueClass} ${SUMMARY_VALUE_CLASS[severity]}`}>{summary[severity]}<small className={unitClass}>处</small></strong>
         </article>
       ))}
-      <article className="is-total">
-        <span>合计</span>
-        <strong>{summary.total}<small>处</small></strong>
+      <article className={cardClass}>
+        <span className="text-xs text-ink-secondary">合计</span>
+        <strong className={`${valueClass} ${SUMMARY_VALUE_CLASS.total}`}>{summary.total}<small className={unitClass}>处</small></strong>
       </article>
     </div>
   );
@@ -408,7 +468,7 @@ function SummaryCards({ summary }: { summary?: { high: number; medium: number; l
 function FindingGroupList({ groups, emptyText }: { groups: BlindCheckFindingGroup[]; emptyText: string }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   if (!groups.length) {
-    return <div className="blind-check-empty">{emptyText}</div>;
+    return <div className={EMPTY_BOX}>{emptyText}</div>;
   }
   const toggle = (key: string) => setExpanded((current) => {
     const next = new Set(current);
@@ -417,47 +477,47 @@ function FindingGroupList({ groups, emptyText }: { groups: BlindCheckFindingGrou
     return next;
   });
   return (
-    <div className="blind-check-group-list">
+    <div className={GROUP_LIST}>
       {groups.map((group, index) => {
         const key = group.id || `${group.ruleId}-${index}`;
         const open = expanded.has(key);
         return (
-          <article className={`blind-check-group is-${group.severity}${open ? ' is-expanded' : ''}`} key={key}>
-            <button type="button" className="blind-check-group-row" onClick={() => toggle(key)} aria-expanded={open}>
-              <span className="blind-check-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
-              <em className={`blind-check-severity is-${group.severity}`}>{SEVERITY_LABELS[group.severity] || group.severity}</em>
-              <strong title={group.message}>{group.message}</strong>
-              <span className="blind-check-category-tag">{CATEGORY_LABELS[group.category] || group.category}</span>
-              {group.candidate && <em className="blind-check-group-tag">候选</em>}
-              <span className="blind-check-group-count">{group.count} 处</span>
+          <article className="overflow-hidden rounded-lg border border-line bg-surface" key={key}>
+            <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-3 text-left text-ink hover:bg-surface-subtle" onClick={() => toggle(key)} aria-expanded={open}>
+              <span className="w-3.5 flex-none text-xs text-ink-muted" aria-hidden="true">{open ? '▾' : '▸'}</span>
+              <Badge tone={SEVERITY_TONE[group.severity]} className="flex-none">{SEVERITY_LABELS[group.severity] || group.severity}</Badge>
+              <strong className="flex-[1_1_auto] overflow-hidden text-ellipsis whitespace-nowrap text-sm" title={group.message}>{group.message}</strong>
+              <Badge tone="neutral" className="flex-none">{CATEGORY_LABELS[group.category] || group.category}</Badge>
+              {group.candidate && <Badge tone="neutral" className="flex-none">候选</Badge>}
+              <span className="flex-none text-xs tabular-nums text-ink-secondary">{group.count} 处</span>
             </button>
             {open && (
-              <div className="blind-check-group-detail">
-                {group.ruleTitle && <p className="blind-check-rule-title">{group.ruleTitle} <code>{group.ruleId}</code></p>}
+              <div className={GROUP_DETAIL}>
+                {group.ruleTitle && <p className={RULE_TITLE}>{group.ruleTitle} <code className="ml-1.5 text-[11px]">{group.ruleId}</code></p>}
                 {group.items && group.items.length > 0 && (
-                  <div className="blind-check-locations">
-                    <h4>出现位置（{group.items.length}）</h4>
+                  <div>
+                    <h4 className={LOCATION_HEADING}>出现位置（{group.items.length}）</h4>
                     {group.items.slice(0, 50).map((item, itemIndex) => (
-                      <div className="blind-check-location" key={`${item.where}-${itemIndex}`}>
-                        <strong>{item.where}</strong>
-                        <blockquote>{item.text || '（空）'}</blockquote>
-                        {item.detail && <p>{item.detail}</p>}
-                        {item.locator && <code>{item.locator}</code>}
+                      <div className={LOCATION} key={`${item.where}-${itemIndex}`}>
+                        <strong className="text-ink">{item.where}</strong>
+                        <blockquote className="mt-[5px] whitespace-pre-wrap break-words leading-[1.6] text-ink-secondary">{item.text || '（空）'}</blockquote>
+                        {item.detail && <p className={LOCATION_P}>{item.detail}</p>}
+                        {item.locator && <code className="mt-1 inline-block text-[11px] text-ink-muted">{item.locator}</code>}
                       </div>
                     ))}
-                    {group.items.length > 50 && <p className="blind-check-more">另有 {group.items.length - 50} 处未展示，完整列表可查看结果文件或修复后重新检查。</p>}
+                    {group.items.length > 50 && <p className="mt-1.5 text-xs text-ink-muted">另有 {group.items.length - 50} 处未展示，完整列表可查看结果文件或修复后重新检查。</p>}
                   </div>
                 )}
                 {group.samples && group.samples.length > 0 && (
-                  <div className="blind-check-locations">
-                    <h4>样例（{group.samples.length}）</h4>
+                  <div>
+                    <h4 className={LOCATION_HEADING}>样例（{group.samples.length}）</h4>
                     {group.samples.map((sample, sampleIndex) => (
-                      <div className="blind-check-location" key={`${sample.where}-${sampleIndex}`}>
-                        <strong>{sample.where}</strong>
-                        <blockquote>{sample.text || '（空）'}</blockquote>
-                        {sample.detail && <p>{sample.detail}</p>}
-                        {sample.origin && <p className="blind-check-origin">来源：{sample.origin}</p>}
-                        {sample.hint && <p className="blind-check-hint">修改建议：{sample.hint}</p>}
+                      <div className={LOCATION} key={`${sample.where}-${sampleIndex}`}>
+                        <strong className="text-ink">{sample.where}</strong>
+                        <blockquote className="mt-[5px] whitespace-pre-wrap break-words leading-[1.6] text-ink-secondary">{sample.text || '（空）'}</blockquote>
+                        {sample.detail && <p className={LOCATION_P}>{sample.detail}</p>}
+                        {sample.origin && <p className={LOCATION_P}>来源：{sample.origin}</p>}
+                        {sample.hint && <p className={LOCATION_P}>修改建议：{sample.hint}</p>}
                       </div>
                     ))}
                   </div>
@@ -473,7 +533,7 @@ function FindingGroupList({ groups, emptyText }: { groups: BlindCheckFindingGrou
 
 function IssueList({ issues, emptyText }: { issues: BlindCheckIssue[]; emptyText: string }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  if (!issues.length) return <div className="blind-check-empty">{emptyText}</div>;
+  if (!issues.length) return <div className={EMPTY_BOX}>{emptyText}</div>;
   const toggle = (key: string) => setExpanded((current) => {
     const next = new Set(current);
     if (next.has(key)) next.delete(key);
@@ -481,46 +541,46 @@ function IssueList({ issues, emptyText }: { issues: BlindCheckIssue[]; emptyText
     return next;
   });
   return (
-    <div className="blind-check-group-list">
+    <div className={GROUP_LIST}>
       {issues.map((issue) => {
         const open = expanded.has(issue.id);
         return (
-          <article className={`blind-check-group is-${issue.severity}${open ? ' is-expanded' : ''}`} key={issue.id}>
-            <button type="button" className="blind-check-group-row" onClick={() => toggle(issue.id)} aria-expanded={open}>
-              <span className="blind-check-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
-              <em className={`blind-check-severity is-${issue.severity}`}>{SEVERITY_LABELS[issue.severity] || issue.severity}</em>
-              <strong title={issue.message}>{issue.message}</strong>
-              {issue.uncertain && <em className="blind-check-group-tag">需人工确认</em>}
-              <span className="blind-check-category-tag">{CATEGORY_LABELS[issue.category] || issue.category}</span>
-              {issue.kind === 'ai' && <span className="blind-check-category-tag">AI 补充</span>}
-              <span className="blind-check-group-count">{issue.count} 处</span>
+          <article className="overflow-hidden rounded-lg border border-line bg-surface" key={issue.id}>
+            <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-3 text-left text-ink hover:bg-surface-subtle" onClick={() => toggle(issue.id)} aria-expanded={open}>
+              <span className="w-3.5 flex-none text-xs text-ink-muted" aria-hidden="true">{open ? '▾' : '▸'}</span>
+              <Badge tone={SEVERITY_TONE[issue.severity]} className="flex-none">{SEVERITY_LABELS[issue.severity] || issue.severity}</Badge>
+              <strong className="flex-[1_1_auto] overflow-hidden text-ellipsis whitespace-nowrap text-sm" title={issue.message}>{issue.message}</strong>
+              {issue.uncertain && <Badge tone="neutral" className="flex-none">需人工确认</Badge>}
+              <Badge tone="neutral" className="flex-none">{CATEGORY_LABELS[issue.category] || issue.category}</Badge>
+              {issue.kind === 'ai' && <Badge tone="neutral" className="flex-none">AI 补充</Badge>}
+              <span className="flex-none text-xs tabular-nums text-ink-secondary">{issue.count} 处</span>
             </button>
             {open && (
-              <div className="blind-check-group-detail">
+              <div className={GROUP_DETAIL}>
                 {issue.requirements.length > 0 && (
-                  <div className="blind-check-locations">
-                    <h4>招标要求</h4>
+                  <div>
+                    <h4 className={LOCATION_HEADING}>招标要求</h4>
                     {issue.requirements.map((requirement, index) => (
-                      <div className="blind-check-location" key={index}>
-                        <blockquote>{requirement.text}</blockquote>
-                        {requirement.unverified && <p className="blind-check-hint">未在招标原文或预设条款中核实</p>}
+                      <div className={LOCATION} key={index}>
+                        <blockquote className="mt-[5px] whitespace-pre-wrap break-words leading-[1.6] text-ink-secondary">{requirement.text}</blockquote>
+                        {requirement.unverified && <p className={LOCATION_P}>未在招标原文或预设条款中核实</p>}
                       </div>
                     ))}
                   </div>
                 )}
-                {issue.explanation && <p className="blind-check-rule-title">问题说明：{issue.explanation}</p>}
-                {issue.hint && <p className="blind-check-hint">修改建议：{issue.hint}</p>}
+                {issue.explanation && <p className={RULE_TITLE}>问题说明：{issue.explanation}</p>}
+                {issue.hint && <p>修改建议：{issue.hint}</p>}
                 {issue.occurrences.length > 0 && (
-                  <div className="blind-check-locations">
-                    <h4>出现位置（{issue.occurrences.length}）</h4>
+                  <div>
+                    <h4 className={LOCATION_HEADING}>出现位置（{issue.occurrences.length}）</h4>
                     {issue.occurrences.slice(0, 50).map((occurrence, index) => (
-                      <div className="blind-check-location" key={`${occurrence.where}-${index}`}>
-                        <strong>{occurrence.where}</strong>
-                        <blockquote>{occurrence.text || '（无原文摘录）'}</blockquote>
-                        {occurrence.notes.map((note, noteIndex) => <p key={noteIndex}>{note}</p>)}
+                      <div className={LOCATION} key={`${occurrence.where}-${index}`}>
+                        <strong className="text-ink">{occurrence.where}</strong>
+                        <blockquote className="mt-[5px] whitespace-pre-wrap break-words leading-[1.6] text-ink-secondary">{occurrence.text || '（无原文摘录）'}</blockquote>
+                        {occurrence.notes.map((note, noteIndex) => <p key={noteIndex} className={LOCATION_P}>{note}</p>)}
                       </div>
                     ))}
-                    {issue.more > 0 && <p className="blind-check-more">另有 {issue.more} 处同类问题未逐一列出。</p>}
+                    {issue.more > 0 && <p className="mt-1.5 text-xs text-ink-muted">另有 {issue.more} 处同类问题未逐一列出。</p>}
                   </div>
                 )}
               </div>
@@ -539,19 +599,19 @@ function ClauseList({ clauses }: { clauses: BlindCheckClause[] }) {
   for (const clause of clauses) if (clause.status in counts) counts[clause.status] += 1;
   const hasOpen = clauses.some((clause) => clause.status !== 'pass');
   return (
-    <details className="blind-check-clauses" open={hasOpen}>
-      <summary>招标条款对照（{clauses.length} 条：符合 {counts.pass} / 不符合 {counts.fail} / 无法判断 {counts.unknown}）</summary>
-      <div className="blind-check-clause-list">
+    <details className="rounded-lg border border-line bg-surface" open={hasOpen}>
+      <summary className="cursor-pointer px-3.5 py-3 text-[13px] font-semibold">招标条款对照（{clauses.length} 条：符合 {counts.pass} / 不符合 {counts.fail} / 无法判断 {counts.unknown}）</summary>
+      <div className="grid gap-2 px-3.5 pb-3.5">
         {clauses.map((clause) => (
-          <article className={`blind-check-clause is-${clause.status}`} key={clause.id}>
-            <div className="blind-check-clause-head">
-              <em className={`blind-check-clause-status is-${clause.status}`}>{labels[clause.status] || clause.status}</em>
-              <strong>{clause.requirement}</strong>
+          <article className={`rounded-[10px] border px-3 py-2.5 ${CLAUSE_SURFACE[clause.status]}`} key={clause.id}>
+            <div className="flex items-start gap-2.5">
+              <Badge tone={CLAUSE_TONE[clause.status]} className="flex-none">{labels[clause.status] || clause.status}</Badge>
+              <strong className="text-[13px] leading-[1.5]">{clause.requirement}</strong>
             </div>
-            {clause.basis && <blockquote>{clause.basis}</blockquote>}
-            {clause.explanation && <p>{clause.explanation}</p>}
-            {clause.basisUnverified && <p className="blind-check-hint">依据未在招标原文中核实</p>}
-            {clause.issues && clause.issues.length > 0 && <p className="blind-check-origin">关联问题：{clause.issues.join('、')}</p>}
+            {clause.basis && <blockquote className="mt-2 border-l-2 border-line pl-2.5 text-xs leading-[1.6] text-ink-secondary">{clause.basis}</blockquote>}
+            {clause.explanation && <p className="mt-1.5 text-xs leading-[1.6]">{clause.explanation}</p>}
+            {clause.basisUnverified && <p className="mt-1.5 text-xs leading-[1.6]">依据未在招标原文中核实</p>}
+            {clause.issues && clause.issues.length > 0 && <p className="mt-1.5 text-xs leading-[1.6] text-ink-secondary">关联问题：{clause.issues.join('、')}</p>}
           </article>
         ))}
       </div>
@@ -590,63 +650,71 @@ function FixItemList({ items }: { items: BlindCheckFixItem[] }) {
       return next;
     });
   };
-  if (!items.length) return <div className="blind-check-empty">本次修复范围内没有需要处理的问题。</div>;
+  if (!items.length) return <div className={EMPTY_BOX}>本次修复范围内没有需要处理的问题。</div>;
   return (
-    <div className="blind-check-fix-items">
-      <nav className="blind-check-result-tabs blind-check-fix-filter" aria-label="按处理结果筛选">
-        {([
+    <div className="grid gap-2.5">
+      <Tabs
+        items={([
           { id: 'all', label: '全部' },
           { id: 'pending', label: '待人工处理' },
           { id: 'fixed', label: '已修复' },
-        ] as const).filter((option) => option.id === 'all' || counts[option.id] > 0).map((option) => (
-          <button type="button" key={option.id} className={filter === option.id ? 'is-active' : ''} onClick={() => setFilter(option.id)}>
-            {option.label}<span>{counts[option.id]} 处</span>
-          </button>
-        ))}
-      </nav>
-      {visible.length === 0 && <div className="blind-check-empty">该筛选下没有问题。</div>}
-      <div className="blind-check-group-list">
+        ] as const).filter((option) => option.id === 'all' || counts[option.id] > 0).map((option) => ({
+          id: option.id,
+          label: (
+            <>
+              {option.label}
+              <span className="ml-[5px] rounded-full bg-surface-subtle px-1.5 py-px text-[11px] font-normal tabular-nums">{counts[option.id]} 处</span>
+            </>
+          ),
+        }))}
+        value={filter}
+        onChange={setFilter}
+        className="border-b-0"
+        ariaLabel="按处理结果筛选"
+      />
+      {visible.length === 0 && <div className={EMPTY_BOX}>该筛选下没有问题。</div>}
+      <div className={GROUP_LIST}>
         {visible.map((item) => {
           const open = expanded.has(item.id);
           return (
-            <article className={`blind-check-group is-${item.severity}${item.pending ? '' : ' is-fix-fixed'}${open ? ' is-expanded' : ''}`} key={item.id}>
-              <button type="button" className="blind-check-group-row" onClick={() => toggle(item.id)} aria-expanded={open}>
-                <span className="blind-check-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
-                <em className={`blind-check-severity is-${item.severity}`}>{SEVERITY_LABELS[item.severity] || item.severity}</em>
-                <strong title={item.message}>{item.message}</strong>
-                {item.isNew && <em className="blind-check-group-tag">修复后新出现</em>}
-                <span className="blind-check-fix-badges">
-                  {item.fixed > 0 && <em className="is-fixed">已修复 {item.fixed} 处</em>}
-                  {item.pending > 0 && <em className="is-pending">待人工 {item.pending} 处</em>}
+            <article className={`overflow-hidden rounded-lg border bg-surface ${item.pending ? 'border-line' : 'border-[var(--status-success)]/20'}`} key={item.id}>
+              <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-3 text-left text-ink hover:bg-surface-subtle" onClick={() => toggle(item.id)} aria-expanded={open}>
+                <span className="w-3.5 flex-none text-xs text-ink-muted" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                <Badge tone={SEVERITY_TONE[item.severity]} className="flex-none">{SEVERITY_LABELS[item.severity] || item.severity}</Badge>
+                <strong className="flex-[1_1_auto] overflow-hidden text-ellipsis whitespace-nowrap text-sm" title={item.message}>{item.message}</strong>
+                {item.isNew && <Badge tone="neutral" className="flex-none">修复后新出现</Badge>}
+                <span className="inline-flex flex-none flex-wrap gap-1.5">
+                  {item.fixed > 0 && <Badge tone="success">已修复 {item.fixed} 处</Badge>}
+                  {item.pending > 0 && <Badge tone="danger">待人工 {item.pending} 处</Badge>}
                 </span>
-                <span className="blind-check-group-count">共 {item.count} 处</span>
+                <span className="flex-none text-xs tabular-nums text-ink-secondary">共 {item.count} 处</span>
               </button>
               {open && (
-                <div className="blind-check-group-detail">
-                  {item.pending > 0 && <p className="blind-check-rule-title">未修复原因：{item.reason || '自动修复无法处理'}</p>}
-                  {item.pending > 0 && item.suggestion && <p className="blind-check-hint">人工处理：{item.suggestion}</p>}
-                  {!item.pending && item.edits.length === 0 && <p className="blind-check-rule-title">复查已确认这些问题不再出现。</p>}
+                <div className={GROUP_DETAIL}>
+                  {item.pending > 0 && <p className={RULE_TITLE}>未修复原因：{item.reason || '自动修复无法处理'}</p>}
+                  {item.pending > 0 && item.suggestion && <p>人工处理：{item.suggestion}</p>}
+                  {!item.pending && item.edits.length === 0 && <p className={RULE_TITLE}>复查已确认这些问题不再出现。</p>}
                   {item.pendingOccurrences.length > 0 && (
-                    <div className="blind-check-locations">
-                      <h4>仍存在的位置（{item.pendingOccurrences.length}）</h4>
+                    <div>
+                      <h4 className={LOCATION_HEADING}>仍存在的位置（{item.pendingOccurrences.length}）</h4>
                       {item.pendingOccurrences.map((occurrence, index) => (
-                        <div className="blind-check-location" key={`${occurrence.where}-${index}`}>
-                          <strong>{occurrence.where}</strong>
-                          <blockquote>{occurrence.text || '（无原文摘录）'}</blockquote>
-                          {occurrence.notes.map((note, noteIndex) => <p key={noteIndex}>{note}</p>)}
+                        <div className={LOCATION} key={`${occurrence.where}-${index}`}>
+                          <strong className="text-ink">{occurrence.where}</strong>
+                          <blockquote className="mt-[5px] whitespace-pre-wrap break-words leading-[1.6] text-ink-secondary">{occurrence.text || '（无原文摘录）'}</blockquote>
+                          {occurrence.notes.map((note, noteIndex) => <p key={noteIndex} className={LOCATION_P}>{note}</p>)}
                         </div>
                       ))}
                     </div>
                   )}
                   {item.edits.length > 0 && (
-                    <div className="blind-check-locations">
-                      <h4>修改内容（{item.edits.length}）</h4>
+                    <div>
+                      <h4 className={LOCATION_HEADING}>修改内容（{item.edits.length}）</h4>
                       {item.edits.map((edit, index) => (
-                        <div className="blind-check-location" key={`${edit.target}-${index}`}>
-                          <strong>{edit.target}</strong>
-                          <p>{editLabels[edit.op] || edit.op}</p>
-                          {edit.before && <del>{edit.before}</del>}
-                          {edit.op === 'replace' && <ins>{edit.after || '（删除）'}</ins>}
+                        <div className={LOCATION} key={`${edit.target}-${index}`}>
+                          <strong className="text-ink">{edit.target}</strong>
+                          <p className={LOCATION_P}>{editLabels[edit.op] || edit.op}</p>
+                          {edit.before && <del className="text-[var(--status-danger)] line-through">{edit.before}</del>}
+                          {edit.op === 'replace' && <ins className="ml-1.5 text-[var(--status-success)] no-underline">{edit.after || '（删除）'}</ins>}
                         </div>
                       ))}
                     </div>
@@ -1092,8 +1160,8 @@ export default function BlindCheckPage() {
   const visiblePresetTabs = presetTabs.filter((tab) => tab.id !== 'source' || activePreset?.source);
   const shownPresetTab = presetTab === 'source' && !activePreset?.source ? 'page' : presetTab;
 
-  if (!resolved) return <div className="blind-check-page"><div className="blind-check-empty">正在加载项目…</div></div>;
-  if (activeProjectId == null) return <div className="blind-check-page"><div className="blind-check-empty">请先在仪表盘创建或选择项目。</div></div>;
+  if (!resolved) return <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto px-1 pb-10 text-ink"><div className={EMPTY_BOX}>正在加载项目…</div></div>;
+  if (activeProjectId == null) return <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto px-1 pb-10 text-ink"><div className={EMPTY_BOX}>请先在仪表盘创建或选择项目。</div></div>;
 
   return (
     <div className={pageShell}>
@@ -1115,78 +1183,86 @@ export default function BlindCheckPage() {
         </div>
       ) : null}
 
-      <nav className="blind-check-steps" aria-label="暗标检查步骤">
+      <nav className="grid grid-cols-4 gap-2.5 max-[900px]:grid-cols-2" aria-label="暗标检查步骤">
         {STEPS.map((item, index) => (
-          <button type="button" key={item.id} className={`blind-check-step${step === item.id ? ' is-active' : ''}`} onClick={() => changeStep(item.id)} disabled={!state.file && item.id !== 'upload' && item.id !== 'preset'}>
-            <em>{String(index + 1).padStart(2, '0')}</em>
-            <span><strong>{item.label}</strong><small>{item.hint}</small></span>
+          <button
+            type="button"
+            key={item.id}
+            className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3.5 py-3 text-left transition-colors duration-150 enabled:hover:border-brand disabled:cursor-not-allowed disabled:opacity-[0.48] ${step === item.id ? 'border-brand/40 bg-brand-subtle text-ink' : 'border-line bg-surface text-ink-secondary'}`}
+            onClick={() => changeStep(item.id)}
+            disabled={!state.file && item.id !== 'upload' && item.id !== 'preset'}
+          >
+            <em className="grid h-8 w-8 flex-none place-items-center rounded-[10px] border border-line bg-surface text-xs font-extrabold not-italic text-brand">{String(index + 1).padStart(2, '0')}</em>
+            <span className="grid min-w-0 gap-0.5">
+              <strong className="text-sm">{item.label}</strong>
+              <small className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-muted">{item.hint}</small>
+            </span>
           </button>
         ))}
       </nav>
 
-      {loading ? <div className="blind-check-empty">正在读取暗标检查状态…</div> : null}
+      {loading ? <div className={EMPTY_BOX}>正在读取暗标检查状态…</div> : null}
 
       <TaskProgressPanel state={state} />
 
       {step === 'upload' && !loading && (
-        <section className="blind-check-panel">
-          <div className="blind-check-panel-head">
-            <div><span className="section-kicker">STEP 01</span><h2>选择待检查的标书</h2></div>
-            <p>仅支持 .docx；.doc / .wps 请先另存为 .docx。检查与修复都在工作区副本上进行。</p>
+        <Card className={PANEL}>
+          <div className={PANEL_HEAD}>
+            <div><span className={SECTION_KICKER}>STEP 01</span><h2 className="mt-1.5 text-[22px] tracking-[-0.02em]">选择待检查的标书</h2></div>
+            <p className={PANEL_HEAD_P}>仅支持 .docx；.doc / .wps 请先另存为 .docx。检查与修复都在工作区副本上进行。</p>
           </div>
-          <div className="blind-check-upload-box">
-            <div className="blind-check-upload-icon">DOCX</div>
+          <div className="grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-4 rounded-lg border border-dashed border-brand/35 bg-surface px-[22px] py-5 max-[900px]:grid-cols-1">
+            <div className="grid h-16 w-16 place-items-center rounded-lg bg-brand-subtle text-xs font-extrabold text-brand">DOCX</div>
             <div>
-              <strong>{state.file ? state.file.fileName : '尚未选择文件'}</strong>
-              <p>{state.file ? `${formatFileSize(state.file.size)} · 导入时间 ${new Date(state.file.importedAt).toLocaleString('zh-CN', { hour12: false })}` : '选择一份需要检查的投标文件（.docx）'}</p>
+              <strong className="block overflow-hidden text-ellipsis whitespace-nowrap text-base">{state.file ? state.file.fileName : '尚未选择文件'}</strong>
+              <p className="mt-1 text-[13px] text-ink-secondary">{state.file ? `${formatFileSize(state.file.size)} · 导入时间 ${new Date(state.file.importedAt).toLocaleString('zh-CN', { hour12: false })}` : '选择一份需要检查的投标文件（.docx）'}</p>
             </div>
-            <div className="blind-check-upload-actions">
+            <div className={ACTION_ROW}>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                style={{ display: 'none' }}
+                className="hidden"
                 onChange={(event) => void handleFileChosen(event.target.files?.[0] || null)}
               />
-              <button type="button" className="primary-action" onClick={() => fileInputRef.current?.click()} disabled={busy !== null}>
+              <Button onClick={() => fileInputRef.current?.click()} disabled={busy !== null}>
                 {busy === 'upload' ? '上传中…' : state.file ? '更换文件' : '选择文件'}
-              </button>
+              </Button>
               {state.file && (
-                <button type="button" className="blind-check-secondary" onClick={() => void removeFile()} disabled={busy !== null}>移除文件</button>
+                <Button variant="secondary" onClick={() => void removeFile()} disabled={busy !== null}>移除文件</Button>
               )}
             </div>
           </div>
-          <ul className="blind-check-guide">
+          <ul className="m-0 rounded-lg bg-surface-subtle py-3.5 pl-9 pr-[18px] text-[13px] leading-[1.8] text-ink-secondary">
             <li>格式预设决定检查项；内置预设只读，可复制为“我的预设”后修改。</li>
             <li>程序检查按 C# 暗标规则引擎逐段核对；检查结果会列出每组问题的样例/位置。</li>
             <li>AI 复核、AI 预设提取与 AI 文字修复已接入 Web 版；使用前需在模型配置中启用可用的 AI 模型。</li>
           </ul>
-          <div className="blind-check-panel-footer">
-            <button type="button" className="primary-action" onClick={() => changeStep('preset')} disabled={!state.file || busy !== null}>下一步：格式要求</button>
+          <div className="flex items-center justify-end gap-2.5 pt-1">
+            <Button onClick={() => changeStep('preset')} disabled={!state.file || busy !== null}>下一步：格式要求</Button>
           </div>
-        </section>
+        </Card>
       )}
 
       {step === 'preset' && !loading && (
-        <section className="blind-check-panel">
-          <div className="blind-check-panel-head">
-            <div><span className="section-kicker">STEP 02</span><h2>格式要求</h2></div>
-            <p>选择与招标文件要求一致的预设；没有现成预设时，可由 AI 从招标文件生成，或复制“通用”后逐项修改。</p>
+        <Card className={PANEL}>
+          <div className={PANEL_HEAD}>
+            <div><span className={SECTION_KICKER}>STEP 02</span><h2 className="mt-1.5 text-[22px] tracking-[-0.02em]">格式要求</h2></div>
+            <p className={PANEL_HEAD_P}>选择与招标文件要求一致的预设；没有现成预设时，可由 AI 从招标文件生成，或复制“通用”后逐项修改。</p>
           </div>
-          <div className="blind-check-preset-toolbar">
-            <label className="blind-check-preset-picker">
-              <span>当前预设</span>
-              <select className="blind-check-select" value={state.presetId} onChange={(event) => void selectPreset(event.target.value)} disabled={busy !== null}>
+          <div className="flex flex-wrap items-end gap-3.5 rounded-lg border border-line bg-surface-subtle px-4 py-3.5">
+            <label className="grid min-w-[220px] flex-[1_1_220px] gap-[5px]">
+              <span className="text-xs font-semibold text-ink-secondary">当前预设</span>
+              <Select value={state.presetId} onChange={(event) => void selectPreset(event.target.value)} disabled={busy !== null}>
                 {presets.map((preset) => (
                   <option key={preset.id} value={preset.id}>{preset.name}{preset.builtin ? '（内置）' : '（我的）'}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             {editable && (
-              <label className="blind-check-preset-picker">
-                <span>预设名称</span>
-                <input
-                  className="blind-check-text-input"
+              <label className="grid min-w-[220px] flex-[1_1_220px] gap-[5px]">
+                <span className="text-xs font-semibold text-ink-secondary">预设名称</span>
+                <Input
                   value={presetNameDraft}
                   maxLength={30}
                   disabled={busy !== null}
@@ -1196,63 +1272,61 @@ export default function BlindCheckPage() {
                 />
               </label>
             )}
-            <div className="blind-check-preset-actions">
-              <button type="button" className="blind-check-secondary" onClick={() => void copyPreset()} disabled={busy !== null}>复制为我的预设</button>
-              {editable && <button type="button" className="blind-check-danger" onClick={() => void deletePreset()} disabled={busy !== null}>删除预设</button>}
-              <button type="button" className="primary-action" onClick={() => void openSourceDialog()} disabled={busy !== null}>
+            <div className={ACTION_ROW}>
+              <Button variant="secondary" onClick={() => void copyPreset()} disabled={busy !== null}>复制为我的预设</Button>
+              {editable && <Button variant="outline" className="text-[var(--status-danger)]" onClick={() => void deletePreset()} disabled={busy !== null}>删除预设</Button>}
+              <Button onClick={() => void openSourceDialog()} disabled={busy !== null}>
                 {busy === 'extract' ? '提取中…' : '从招标文件生成'}
-              </button>
+              </Button>
             </div>
           </div>
           {activePreset && (
-            <div className="blind-check-preset-meta">
-              <strong>{activePreset.name}</strong>
+            <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-ink-secondary">
+              <strong className="text-[15px] text-ink">{activePreset.name}</strong>
               <span>{activePreset.description}</span>
-              {!editable && <em>内置预设只读；复制后可编辑</em>}
-              {editable && busy === 'preset' && <em>正在保存…</em>}
+              {!editable && <Badge tone="brand">内置预设只读；复制后可编辑</Badge>}
+              {editable && busy === 'preset' && <Badge tone="brand">正在保存…</Badge>}
             </div>
           )}
           {busy === 'extract' && (
-            <div className="blind-check-notice">
-              <strong>正在从招标文件提取格式要求</strong>
-              <p>AI 正在读取招标文件并提取格式要求，通常需要几十秒；请勿关闭或刷新页面。</p>
-            </div>
+            <AlertBanner tone="info" title="正在从招标文件提取格式要求">AI 正在读取招标文件并提取格式要求，通常需要几十秒；请勿关闭或刷新页面。</AlertBanner>
           )}
-          <nav className="blind-check-preset-tabs" aria-label="格式预设分类">
-            {visiblePresetTabs.map((tab) => {
+          <Tabs
+            items={visiblePresetTabs.map((tab) => {
               const pending = activePreset ? presetTabPending(tab.id, activePreset.profile, activePreset.source) : 0;
               const summary = activePreset ? presetTabSummary(tab.id, activePreset.profile, activePreset.source) : '';
-              return (
-                <button
-                  type="button"
-                  key={tab.id}
-                  className={`${shownPresetTab === tab.id ? 'is-active' : ''}${pending > 0 ? ' has-pending' : ''}`.trim()}
-                  title={summary}
-                  onClick={() => changePresetTab(tab.id)}
-                >
-                  {tab.label}
-                  {pending > 0 && <span className="blind-check-tab-warning">{`待核对 ${pending}`}</span>}
-                </button>
-              );
+              return {
+                id: tab.id,
+                label: (
+                  <span className="inline-flex items-center" title={summary}>
+                    <span className={pending > 0 && shownPresetTab !== tab.id ? 'text-[var(--status-warning)]' : undefined}>{tab.label}</span>
+                    {pending > 0 && <Badge tone="warning" className="ml-1.5">{`待核对 ${pending}`}</Badge>}
+                  </span>
+                ),
+              };
             })}
-          </nav>
+            value={shownPresetTab}
+            onChange={changePresetTab}
+            ariaLabel="格式预设分类"
+          />
           {shownPresetTab === 'source' && activePreset?.source ? (
             <ExtractionNotice source={activePreset.source} profile={activePreset.profile} />
           ) : (
-            <div className="blind-check-preset-sections">
+            <div className="grid gap-3.5">
               {shownPresetTab === 'privacy' && activePreset && (
-                <section className="blind-check-preset-section">
-                  <div className="blind-check-preset-section-head">
+                <section className="grid gap-2.5 rounded-lg border border-line bg-surface-subtle px-4 py-3.5">
+                  <div className="flex flex-wrap items-baseline gap-2">
                     <strong>资信库企业信息</strong>
                   </div>
-                  <div className="blind-check-credential-row">
-                    <div>
-                      <strong>使用资信库企业信息</strong>
-                      <small>{credentialWords.length ? `将检查 ${credentialWords.length} 项信息` : '资信库尚未填写企业信息'}</small>
+                  <div className="flex items-center justify-between gap-4 px-0.5 py-1">
+                    <div className="grid gap-[3px]">
+                      <strong className="text-[13px]">使用资信库企业信息</strong>
+                      <small className="text-xs text-ink-secondary">{credentialWords.length ? `将检查 ${credentialWords.length} 项信息` : '资信库尚未填写企业信息'}</small>
                     </div>
-                    <label className="blind-check-switch">
+                    <label className="inline-flex items-center gap-2 text-[13px] text-ink-secondary">
                       <input
                         type="checkbox"
+                        className="h-4 w-4 accent-brand"
                         checked={state.useCredentialWords}
                         disabled={busy !== null}
                         onChange={(event) => void toggleCredentialWords(event.target.checked)}
@@ -1262,10 +1336,10 @@ export default function BlindCheckPage() {
                     </label>
                   </div>
                   {state.useCredentialWords && credentialWords.length > 0 && (
-                    <div className="blind-check-word-chips">
+                    <div className="flex flex-wrap gap-1.5">
                       {credentialWords.map((word) => (
-                        <span key={`${word.label}-${word.value}`} title={word.label}>
-                          <em>{word.label}</em>
+                        <span key={`${word.label}-${word.value}`} className="inline-flex items-center gap-[5px] rounded-full bg-brand-subtle px-2 py-1 text-xs text-ink-secondary" title={word.label}>
+                          <em className="font-semibold not-italic text-brand">{word.label}</em>
                           {word.value}
                         </span>
                       ))}
@@ -1274,20 +1348,20 @@ export default function BlindCheckPage() {
                 </section>
               )}
               {(presetSections[shownPresetTab] || []).map((section) => (
-                <section className="blind-check-preset-section" key={section.title}>
-                  <div className="blind-check-preset-section-head">
+                <section className="grid gap-2.5 rounded-lg border border-line bg-surface-subtle px-4 py-3.5" key={section.title}>
+                  <div className="flex flex-wrap items-baseline gap-2">
                     <strong>{section.title}</strong>
-                    {section.description && <small>{section.description}</small>}
+                    {section.description && <small className="text-xs leading-[1.5] text-ink-secondary">{section.description}</small>}
                   </div>
-                  <div className="blind-check-field-list">
+                  <div className="grid gap-0.5">
                     {(section.fields || []).filter((field) => !field.visible || (activePreset ? field.visible(activePreset.profile) : false)).map((field) => (
-                      <div className="blind-check-field-row" key={field.path.join('.')}>
-                        <div className="blind-check-field-label">
-                          <strong>{field.label}</strong>
-                          {field.hint && <small>{field.hint}</small>}
+                      <div className="grid grid-cols-[minmax(0,1fr)_minmax(160px,280px)] items-center gap-[18px] border-t border-line px-1 py-[9px] first:border-t-0 max-[900px]:grid-cols-1 max-[900px]:gap-1.5" key={field.path.join('.')}>
+                        <div className="grid min-w-0 gap-0.5">
+                          <strong className="text-[13px]">{field.label}</strong>
+                          {field.hint && <small className="text-xs leading-[1.5] text-ink-secondary">{field.hint}</small>}
                         </div>
                         {activePreset && (
-                          <div className="blind-check-field-control">
+                          <div className="grid min-w-0 gap-1.5">
                             <FieldEditor
                               field={field}
                               profile={activePreset.profile}
@@ -1304,101 +1378,97 @@ export default function BlindCheckPage() {
               ))}
             </div>
           )}
-          <div className="blind-check-panel-footer">
-            <button type="button" className="blind-check-secondary" onClick={() => changeStep('upload')} disabled={busy !== null}>上一步</button>
-            <button type="button" className="primary-action" onClick={() => void runCheck()} disabled={!state.file || busy !== null}>
+          <div className="flex items-center justify-end gap-2.5 pt-1">
+            <Button variant="secondary" onClick={() => changeStep('upload')} disabled={busy !== null}>上一步</Button>
+            <Button onClick={() => void runCheck()} disabled={!state.file || busy !== null}>
               {busy === 'check' ? '正在检查，请稍候…' : '开始检查'}
-            </button>
+            </Button>
           </div>
-          {busy === 'check' && <div className="blind-check-notice">程序检查在服务器端运行，较大文档可能需要几十秒到数分钟；请勿关闭或刷新页面。</div>}
-        </section>
+          {busy === 'check' && <AlertBanner tone="info">程序检查在服务器端运行，较大文档可能需要几十秒到数分钟；请勿关闭或刷新页面。</AlertBanner>}
+        </Card>
       )}
 
       {step === 'results' && !loading && (
-        <section className="blind-check-panel">
-          <div className="blind-check-panel-head">
-            <div><span className="section-kicker">STEP 03</span><h2>检查结果</h2></div>
-            <div className="blind-check-panel-actions">
-              <button type="button" className="blind-check-secondary" onClick={() => void runCheck()} disabled={!state.file || busy !== null}>
+        <Card className={PANEL}>
+          <div className={PANEL_HEAD}>
+            <div><span className={SECTION_KICKER}>STEP 03</span><h2 className="mt-1.5 text-[22px] tracking-[-0.02em]">检查结果</h2></div>
+            <div className={ACTION_ROW}>
+              <Button variant="secondary" onClick={() => void runCheck()} disabled={!state.file || busy !== null}>
                 {busy === 'check' ? '检查中…' : '重新检查'}
-              </button>
-              <button type="button" className="blind-check-secondary" onClick={() => void runReview()} disabled={!checkReady || busy !== null}>
+              </Button>
+              <Button variant="secondary" onClick={() => void runReview()} disabled={!checkReady || busy !== null}>
                 {busy === 'review' ? 'AI 复核中…' : reviewValid ? '重新复核' : 'AI 复核'}
-              </button>
-              <button type="button" className="primary-action" onClick={() => changeStep('fix')} disabled={!checkReady || busy !== null}>下一步：自动修复</button>
+              </Button>
+              <Button onClick={() => changeStep('fix')} disabled={!checkReady || busy !== null}>下一步：自动修复</Button>
             </div>
           </div>
           {busy === 'review' && (
-            <div className="blind-check-warning">AI 正在对照招标文件复核，通常需要几分钟，请勿关闭页面。</div>
+            <AlertBanner tone="warning">AI 正在对照招标文件复核，通常需要几分钟，请勿关闭页面。</AlertBanner>
           )}
-          {!state.file && <div className="blind-check-empty">请先选择要检查的投标文件。</div>}
+          {!state.file && <div className={EMPTY_BOX}>请先选择要检查的投标文件。</div>}
           {state.file && result.status === 'idle' && !state.resultStale && (
-            <div className="blind-check-empty">
+            <div className={EMPTY_BOX}>
               <strong>还没有检查结果</strong>
-              <p>当前预设：{activePreset?.name || '-'}。点击「重新检查」运行程序检查。</p>
+              <p className="mt-1.5">当前预设：{activePreset?.name || '-'}。点击「重新检查」运行程序检查。</p>
             </div>
           )}
           {state.resultStale && (
-            <div className="blind-check-warning">文件、格式预设或敏感词已变化，之前的检查结果已失效，请重新检查。</div>
+            <AlertBanner tone="warning">文件、格式预设或敏感词已变化，之前的检查结果已失效，请重新检查。</AlertBanner>
           )}
           {result.status === 'error' && !state.resultStale && (
-            <div className="blind-check-error">
-              <strong>检查失败</strong>
-              <pre>{result.error || '暗标合规检查失败'}</pre>
-            </div>
+            <AlertBanner tone="danger" title="检查失败">
+              <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{result.error || '暗标合规检查失败'}</pre>
+            </AlertBanner>
           )}
           {result.status === 'success' && !state.resultStale && (
             <>
-              <div className="blind-check-result-meta">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-ink-secondary">
                 <span>预设：{result.presetName || activePreset?.name || '-'}</span>
-                {result.stats && <span>段落 {result.stats.paragraphs} · 表格 {result.stats.tables} · 图片 {result.stats.images} · 检查项 {result.stats.rulesChecked} · 耗时 {formatDuration(result.stats.durationMs)}</span>}
+                {result.stats && <span className="tabular-nums">段落 {result.stats.paragraphs} · 表格 {result.stats.tables} · 图片 {result.stats.images} · 检查项 {result.stats.rulesChecked} · 耗时 {formatDuration(result.stats.durationMs)}</span>}
               </div>
               {review?.status === 'error' && review.inputSignature === state.currentSignature && (
-                <div className="blind-check-error">
-                  <strong>AI 复核失败</strong>
-                  <pre>{review.error || 'AI 复核失败'}</pre>
-                </div>
+                <AlertBanner tone="danger" title="AI 复核失败">
+                  <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{review.error || 'AI 复核失败'}</pre>
+                </AlertBanner>
               )}
               {review?.status === 'success' && !reviewValid && (
-                <div className="blind-check-warning">之前的 AI 复核结果已失效，请重新复核。</div>
+                <AlertBanner tone="warning">之前的 AI 复核结果已失效，请重新复核。</AlertBanner>
               )}
               <SummaryCards summary={activeSummary} />
               {reviewValid && aiReview && (
                 <>
-                  <section className="blind-check-review-summary">
-                    <div className="blind-check-review-summary-head">
-                      <strong>AI 复核结论</strong>
-                      <span>
+                  <section className="grid gap-2 rounded-lg border border-brand/20 bg-brand-subtle px-4 py-3.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <strong className="text-sm">AI 复核结论</strong>
+                      <span className="text-xs tabular-nums text-ink-secondary">
                         条款 {aiReview.clauses.length} 条 · 候选判定 {Object.keys(aiReview.verdicts || {}).length} 项 · AI 补充问题 {aiReview.issues.length} 项
                       </span>
                     </div>
-                    <p>{aiReview.summary}</p>
+                    <p className="m-0 whitespace-pre-wrap text-[13px] leading-[1.6] text-ink-secondary">{aiReview.summary}</p>
                     {!aiReview.hasTender && (
-                      <div className="blind-check-warning">未找到招标文件正文，本次复核只依据格式预设与程序检查结果。</div>
+                      <AlertBanner tone="warning">未找到招标文件正文，本次复核只依据格式预设与程序检查结果。</AlertBanner>
                     )}
                   </section>
                   <ClauseList clauses={aiReview.clauses} />
                 </>
               )}
               {result.ruleErrors && result.ruleErrors.length > 0 && (
-                <div className="blind-check-warning">
-                  <strong>部分规则执行失败</strong>
+                <AlertBanner tone="warning" title="部分规则执行失败">
                   <ul>{result.ruleErrors.map((message, index) => <li key={index}>{message}</li>)}</ul>
-                </div>
+                </AlertBanner>
               )}
-              <nav className="blind-check-result-tabs" aria-label="问题分类">
-                {RESULT_TABS.map((tab) => {
-                  const count = tab.id === 'all'
+              <Tabs
+                items={RESULT_TABS.map((tab) => ({
+                  id: tab.id,
+                  label: tab.label,
+                  count: tab.id === 'all'
                     ? (reviewValid ? finalIssues.reduce((sum, issue) => sum + issue.count, 0) : groups.reduce((sum, group) => sum + group.count, 0))
-                    : categoryCounts[tab.id] || 0;
-                  if (tab.id !== 'all' && count === 0) return null;
-                  return (
-                    <button type="button" key={tab.id} className={resultTab === tab.id ? 'is-active' : ''} onClick={() => changeResultTab(tab.id)}>
-                      {tab.label}<span>{count}</span>
-                    </button>
-                  );
-                })}
-              </nav>
+                    : categoryCounts[tab.id] || 0,
+                })).filter((tab) => tab.id === 'all' || tab.count > 0)}
+                value={resultTab}
+                onChange={changeResultTab}
+                ariaLabel="问题分类"
+              />
               {reviewValid && aiReview ? (
                 <IssueList issues={filteredIssues} emptyText={activeSummary?.total ? '该分类没有问题。' : '未发现问题。'} />
               ) : (
@@ -1406,64 +1476,64 @@ export default function BlindCheckPage() {
               )}
             </>
           )}
-        </section>
+        </Card>
       )}
 
       {step === 'fix' && !loading && (
-        <section className="blind-check-panel">
-          <div className="blind-check-panel-head">
-            <div><span className="section-kicker">STEP 04</span><h2>自动修复</h2></div>
-            <p>修复在副本上进行，原文件不改动；未勾选的规则不会修改。</p>
+        <Card className={PANEL}>
+          <div className={PANEL_HEAD}>
+            <div><span className={SECTION_KICKER}>STEP 04</span><h2 className="mt-1.5 text-[22px] tracking-[-0.02em]">自动修复</h2></div>
+            <p className={PANEL_HEAD_P}>修复在副本上进行，原文件不改动；未勾选的规则不会修改。</p>
           </div>
-          {!state.file && <div className="blind-check-empty">请先选择文件并完成检查。</div>}
+          {!state.file && <div className={EMPTY_BOX}>请先选择文件并完成检查。</div>}
           {state.file && !checkReady && (
-            <div className="blind-check-warning">请先在「检查结果」完成当前文件与预设的检查；检查条件变化后需重新检查才能修复。</div>
+            <AlertBanner tone="warning">请先在「检查结果」完成当前文件与预设的检查；检查条件变化后需重新检查才能修复。</AlertBanner>
           )}
           {state.file && (
             <>
-              <section className="blind-check-fix-mode">
-                <div className="blind-check-fix-mode-head">
-                  <strong>修复方式</strong>
-                  <small>
+              <section className="grid gap-2.5 rounded-lg border border-line bg-surface-subtle px-4 py-3.5">
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                  <strong className="text-sm">修复方式</strong>
+                  <small className="flex-[1_1_420px] text-xs leading-[1.6] text-ink-secondary">
                     {reviewValid
                       ? 'AI 修复会在程序修复后继续处理文字级问题（替换文字、删除段落、清除图片替代文字），并按复查结果逐条对账。'
                       : '需先在检查结果完成当前文件与预设的 AI 复核，才能选择 AI 修复。'}
                   </small>
                 </div>
-                <div className="blind-check-fix-mode-options" role="radiogroup" aria-label="修复方式">
-                  <label>
-                    <input type="radio" name="blind-check-fix-mode" checked={!aiFixActive} onChange={() => toggleAiFix(false)} disabled={!fixEditable || busy !== null} />
+                <div className="flex flex-wrap gap-x-5 gap-y-2" role="radiogroup" aria-label="修复方式">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px]">
+                    <input type="radio" className="accent-brand" name="blind-check-fix-mode" checked={!aiFixActive} onChange={() => toggleAiFix(false)} disabled={!fixEditable || busy !== null} />
                     仅程序修复
                   </label>
-                  <label className={!reviewValid ? 'is-disabled' : ''}>
-                    <input type="radio" name="blind-check-fix-mode" checked={aiFixActive} onChange={() => toggleAiFix(true)} disabled={!fixEditable || busy !== null || !reviewValid} />
+                  <label className={`inline-flex items-center gap-1.5 text-[13px] ${!reviewValid ? 'cursor-not-allowed text-ink-muted' : 'cursor-pointer'}`}>
+                    <input type="radio" className="accent-brand" name="blind-check-fix-mode" checked={aiFixActive} onChange={() => toggleAiFix(true)} disabled={!fixEditable || busy !== null || !reviewValid} />
                     程序修复 + AI 修复
                   </label>
                 </div>
               </section>
-              <section className="blind-check-preset-section">
-                <div className="blind-check-preset-section-head">
+              <section className="grid gap-2.5 rounded-lg border border-line bg-surface-subtle px-4 py-3.5">
+                <div className="flex flex-wrap items-baseline gap-2">
                   <strong>修复项</strong>
-                  <small>已开启 {fixRuleCount} 项；显示最终问题清单中对应规则的处数，未勾选的可修复项不会改动。</small>
+                  <small className="text-xs leading-[1.5] text-ink-secondary">已开启 {fixRuleCount} 项；显示最终问题清单中对应规则的处数，未勾选的可修复项不会改动。</small>
                 </div>
-                <div className="blind-check-fix-groups">
+                <div className="grid gap-3">
                   {fixGroups.map((group) => (
-                    <div className="blind-check-fix-group" key={group.id}>
-                      <div className="blind-check-fix-group-head">
+                    <div className="grid gap-0.5 rounded-lg border border-line bg-surface-subtle px-3.5 py-3" key={group.id}>
+                      <div className="grid gap-0.5 pb-1.5">
                         <strong>{group.title}</strong>
-                        <small>{group.description}</small>
+                        <small className="text-xs text-ink-secondary">{group.description}</small>
                       </div>
                       {group.items.map((item) => {
                         const count = ruleCounts[item.ruleId] || 0;
                         const checked = state.fixRules.includes(item.ruleId);
                         return (
-                          <label className="blind-check-fix-row" key={item.ruleId}>
-                            <input type="checkbox" checked={checked} onChange={(event) => toggleFixRule(item.ruleId, event.target.checked)} disabled={!fixEditable || busy !== null} />
-                            <span>
-                              <strong>{item.label}</strong>
-                              <small>{item.hint}</small>
+                          <label className="grid cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-2.5 border-t border-line px-0.5 py-2" key={item.ruleId}>
+                            <input type="checkbox" className="h-4 w-4 accent-brand" checked={checked} onChange={(event) => toggleFixRule(item.ruleId, event.target.checked)} disabled={!fixEditable || busy !== null} />
+                            <span className="grid min-w-0 gap-0.5">
+                              <strong className="text-[13px]">{item.label}</strong>
+                              <small className="text-xs leading-[1.5] text-ink-secondary">{item.hint}</small>
                             </span>
-                            <em className={count ? 'has-issues' : ''}>{count ? `当前 ${count} 处` : '未发现'}</em>
+                            <em className={`whitespace-nowrap text-xs not-italic tabular-nums ${count ? 'font-semibold text-[var(--status-danger)]' : 'text-ink-secondary'}`}>{count ? `当前 ${count} 处` : '未发现'}</em>
                           </label>
                         );
                       })}
@@ -1471,68 +1541,61 @@ export default function BlindCheckPage() {
                   ))}
                 </div>
               </section>
-              <div className="blind-check-panel-footer blind-check-fix-footer">
-                <button type="button" className="primary-action" onClick={() => void runFix()} disabled={!checkReady || busy !== null || (state.fixRules.length === 0 && !aiFixActive)}>
+              <div className="flex items-center justify-start gap-2.5 pt-1">
+                <Button onClick={() => void runFix()} disabled={!checkReady || busy !== null || (state.fixRules.length === 0 && !aiFixActive)}>
                   {busy === 'fix'
                     ? (aiFixActive ? '正在程序修复与 AI 修复，请稍候…' : '正在修复，请稍候…')
                     : fixResult.status === 'success' && !state.fixStale ? '重新修复' : '开始修复'}
-                </button>
+                </Button>
                 {state.fixedDocumentAvailable && !state.fixStale && (
-                  <button type="button" className="blind-check-secondary" onClick={() => void downloadFixed()} disabled={busy !== null}>
+                  <Button variant="secondary" onClick={() => void downloadFixed()} disabled={busy !== null}>
                     {busy === 'download' ? '下载中…' : '下载修复副本'}
-                  </button>
+                  </Button>
                 )}
               </div>
-              {busy === 'fix' && <div className="blind-check-notice">自动修复与修复后复查在服务器端运行{aiFixActive ? '；AI 修复通常需要几分钟' : ''}，请勿关闭页面。</div>}
+              {busy === 'fix' && <AlertBanner tone="info">自动修复与修复后复查在服务器端运行{aiFixActive ? '；AI 修复通常需要几分钟' : ''}，请勿关闭页面。</AlertBanner>}
               {fixResult.status === 'error' && !state.fixStale && (
-                <div className="blind-check-error">
-                  <strong>修复失败（原文件未改动）</strong>
-                  <pre>{fixResult.error || '暗标自动修复失败'}</pre>
-                </div>
+                <AlertBanner tone="danger" title="修复失败（原文件未改动）">
+                  <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{fixResult.error || '暗标自动修复失败'}</pre>
+                </AlertBanner>
               )}
               {state.fixStale && fixResult.status === 'success' && (
-                <div className="blind-check-warning">文件、格式预设或敏感词已变化，之前的修复结果已失效，请重新检查后再修复。</div>
+                <AlertBanner tone="warning">文件、格式预设或敏感词已变化，之前的修复结果已失效，请重新检查后再修复。</AlertBanner>
               )}
               {fixResult.status === 'success' && !state.fixStale && (
-                <section className="blind-check-fix-result">
-                  <div className="blind-check-result-meta">
+                <section className="grid gap-3 border-t border-line pt-1.5">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-ink-secondary">
                     <strong>修复结果</strong>
                     <span>修复前（本次范围）→ 修复后待人工处理（含新出现的问题）</span>
                   </div>
-                  <div className="blind-check-fix-summary">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 max-[900px]:grid-cols-1">
                     <SummaryCards summary={fixResult.beforeSummary || null} />
-                    <div className="blind-check-arrow">→</div>
+                    <div className="text-xl text-ink-muted max-[900px]:hidden">→</div>
                     <SummaryCards summary={fixResult.afterSummary || null} />
                   </div>
                   {fixResult.fixes && Object.keys(fixResult.fixes).length > 0 && (
-                    <div className="blind-check-fix-counts">
+                    <div className="flex flex-wrap gap-2">
                       {Object.entries(fixResult.fixes).filter(([, count]) => count > 0).map(([ruleId, count]) => (
-                        <span key={ruleId}>{fixRuleName(ruleId)}<strong>{count} 处</strong></span>
+                        <span key={ruleId} className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--status-success-bg)] px-[9px] py-[5px] text-xs text-ink-secondary">{fixRuleName(ruleId)}<strong className="tabular-nums text-[var(--status-success)]">{count} 处</strong></span>
                       ))}
                     </div>
                   )}
                   {fixResult.validation?.checked && (
-                    <p className="blind-check-validation">修复副本已通过 Word 结构校验（原错误 {fixResult.validation.originalErrors} → 修复后 {fixResult.validation.fixedErrors}）。</p>
+                    <p className="m-0 text-xs leading-[1.7] tabular-nums text-ink-secondary">修复副本已通过 Word 结构校验（原错误 {fixResult.validation.originalErrors} → 修复后 {fixResult.validation.fixedErrors}）。</p>
                   )}
                   {fixResult.notes && fixResult.notes.length > 0 && (
-                    <ul className="blind-check-notes">{fixResult.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+                    <ul className="m-0 pl-[18px] text-xs leading-[1.7] text-ink-secondary">{fixResult.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
                   )}
                   {fixResult.agent?.status === 'success' && (
-                    <div className="blind-check-notice">
-                      <strong>AI 处理</strong>
-                      <p>{fixResult.agent.summary || 'AI 修复已完成，处理结论以复查对账结果为准。'}</p>
-                    </div>
+                    <AlertBanner tone="info" title="AI 处理">{fixResult.agent.summary || 'AI 修复已完成，处理结论以复查对账结果为准。'}</AlertBanner>
                   )}
                   {fixResult.agent?.status === 'error' && (
-                    <div className="blind-check-warning">
-                      <strong>AI 修复未完成</strong>
-                      <p>{fixResult.agent.error || 'AI 修复失败，程序修复已完成的修改仍然保留。'}</p>
-                    </div>
+                    <AlertBanner tone="warning" title="AI 修复未完成">{fixResult.agent.error || 'AI 修复失败，程序修复已完成的修改仍然保留。'}</AlertBanner>
                   )}
                   {fixResult.agent?.status === 'skipped' && (
-                    <div className="blind-check-notice">AI 修复未执行：{fixResult.agent.reason || '程序修复后没有需要 AI 处理的问题'}</div>
+                    <AlertBanner tone="info">AI 修复未执行：{fixResult.agent.reason || '程序修复后没有需要 AI 处理的问题'}</AlertBanner>
                   )}
-                  <h3>本次修复范围内仍需人工处理的问题</h3>
+                  <h3 className="mt-1.5 text-[15px]">本次修复范围内仍需人工处理的问题</h3>
                   {fixResult.items
                     ? <FixItemList items={fixResult.items} />
                     : <FindingGroupList groups={fixGroupsRemaining} emptyText="修复后未发现剩余问题。" />}
@@ -1540,22 +1603,22 @@ export default function BlindCheckPage() {
               )}
             </>
           )}
-        </section>
+        </Card>
       )}
 
       <input
         ref={tenderFileInputRef}
         type="file"
         accept=".pdf,.docx,.doc,.txt,.md,.markdown"
-        style={{ display: 'none' }}
+        className="hidden"
         aria-label="选择本地招标文件"
         onChange={(event) => void handleTenderFileChosen(event.target.files?.[0] || null)}
       />
 
       {sourceDialogOpen && (
-        <div className="blind-check-source-backdrop" role="presentation" onMouseDown={closeSourceDialog}>
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-ink/45 p-6 backdrop-blur-[1px] max-[900px]:p-4" role="presentation" onMouseDown={closeSourceDialog}>
           <div
-            className="blind-check-source-dialog"
+            className="grid max-h-[calc(100vh-48px)] w-[min(560px,100%)] gap-4 overflow-auto rounded-lg bg-surface px-6 py-[22px] max-[900px]:p-[18px]"
             role="dialog"
             aria-modal="true"
             aria-labelledby="blind-check-source-title"
@@ -1563,21 +1626,21 @@ export default function BlindCheckPage() {
             onMouseDown={(event) => event.stopPropagation()}
           >
             <div>
-              <span className="section-kicker">格式预设</span>
-              <h3 id="blind-check-source-title">从招标文件生成预设</h3>
+              <span className={SECTION_KICKER}>格式预设</span>
+              <h3 className="mt-[5px] text-xl tracking-[-0.02em]" id="blind-check-source-title">从招标文件生成预设</h3>
             </div>
-            <p id="blind-check-source-description">AI 读取招标文件里的排版要求，生成一份新的「我的预设」。请选择招标文件来源：</p>
-            <div className="blind-check-source-options">
+            <p className="m-0 text-[13px] leading-[1.65] text-ink-secondary" id="blind-check-source-description">AI 读取招标文件里的排版要求，生成一份新的「我的预设」。请选择招标文件来源：</p>
+            <div className="grid gap-2.5">
               <button
                 type="button"
-                className="blind-check-source-option"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-line bg-surface-subtle px-4 py-3.5 text-left text-ink enabled:hover:border-brand enabled:hover:bg-brand-subtle disabled:cursor-not-allowed disabled:opacity-[0.55]"
                 disabled={tenderSourcesLoading || !tenderSources?.technicalPlan.available}
                 onClick={() => void extractPreset('technical-plan')}
               >
-                <span className="blind-check-source-icon">技术</span>
-                <span className="blind-check-source-text">
-                  <strong>使用技术方案中的招标文件</strong>
-                  <small title={tenderSources?.technicalPlan.fileName || undefined}>
+                <span className="grid h-10 w-10 flex-none place-items-center rounded-lg bg-brand-subtle text-[11px] font-extrabold text-brand">技术</span>
+                <span className="grid min-w-0 flex-[1_1_auto] gap-[3px]">
+                  <strong className="text-sm">使用技术方案中的招标文件</strong>
+                  <small className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-secondary" title={tenderSources?.technicalPlan.fileName || undefined}>
                     {tenderSourcesLoading
                       ? '正在读取技术方案…'
                       : tenderSources?.technicalPlan.available
@@ -1585,23 +1648,23 @@ export default function BlindCheckPage() {
                         : '技术方案中还没有上传招标文件'}
                   </small>
                 </span>
-                <span className="blind-check-source-arrow" aria-hidden="true">›</span>
+                <span className="flex-none text-[18px] text-ink-secondary" aria-hidden="true">›</span>
               </button>
               <button
                 type="button"
-                className="blind-check-source-option"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-line bg-surface-subtle px-4 py-3.5 text-left text-ink enabled:hover:border-brand enabled:hover:bg-brand-subtle disabled:cursor-not-allowed disabled:opacity-[0.55]"
                 onClick={() => tenderFileInputRef.current?.click()}
               >
-                <span className="blind-check-source-icon">本地</span>
-                <span className="blind-check-source-text">
-                  <strong>选择本地招标文件</strong>
-                  <small>支持 PDF、Word、TXT、Markdown</small>
+                <span className="grid h-10 w-10 flex-none place-items-center rounded-lg bg-brand-subtle text-[11px] font-extrabold text-brand">本地</span>
+                <span className="grid min-w-0 flex-[1_1_auto] gap-[3px]">
+                  <strong className="text-sm">选择本地招标文件</strong>
+                  <small className="overflow-hidden text-ellipsis whitespace-nowrap text-xs text-ink-secondary">支持 PDF、Word、TXT、Markdown</small>
                 </span>
-                <span className="blind-check-source-arrow" aria-hidden="true">›</span>
+                <span className="flex-none text-[18px] text-ink-secondary" aria-hidden="true">›</span>
               </button>
             </div>
-            <div className="blind-check-source-footer">
-              <button type="button" className="blind-check-secondary" onClick={closeSourceDialog}>取消</button>
+            <div className="flex items-center justify-end gap-2.5">
+              <Button variant="secondary" onClick={closeSourceDialog}>取消</Button>
             </div>
           </div>
         </div>

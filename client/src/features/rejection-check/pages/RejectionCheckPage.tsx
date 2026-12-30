@@ -5,8 +5,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { isLibreOfficeRequiredMessage, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import type { WorkflowActionGroup } from '../../../shared/ui/primitives';
 import { hasExportableRejectionResults } from '../exportState';
-import { Badge, PageHeader, WorkflowActionBar } from '../../../shared/ui/primitives';
+import { Badge, Button, Card, PageHeader, WorkflowActionBar } from '../../../shared/ui/primitives';
 import { pageShell } from '../../../shared/ui/patterns';
+import { cn } from '../../../shared/lib/cn';
 import type {
   LogicCheckFinding,
   LogicCheckResultState,
@@ -94,6 +95,96 @@ const findingSeverityLabels: Record<RejectionCheckFinding['severity'], string> =
   medium: '中风险',
   low: '低风险',
 };
+
+const SECTION_KICKER_CLASS = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
+
+const RESULT_STATUS_CLASS = 'grid min-w-[180px] gap-1 rounded-lg border px-3.5 py-2.5 transition-[background,border-color,box-shadow,color,transform] duration-150';
+const RESULT_STATUS_TONE_CLASS: Record<'idle' | 'running' | 'success' | 'error', string> = {
+  idle: 'border-line bg-surface-subtle',
+  running: 'border-brand-subtle bg-brand-subtle',
+  success: 'border-[var(--status-success)]/20 bg-[var(--status-success-bg)]',
+  error: 'border-[var(--status-danger)]/20 bg-[var(--status-danger-bg)]',
+};
+
+const DOCUMENT_TABS_CLASS = 'inline-flex w-max max-w-full items-center gap-1 rounded-full border border-line bg-surface-subtle p-1 shadow-sm max-[860px]:w-full max-[860px]:overflow-x-auto';
+const DOCUMENT_TAB_BASE_CLASS = 'inline-flex min-h-[38px] min-w-[116px] items-center justify-center rounded-full border-0 px-[18px] py-[9px] text-center text-ink-secondary transition-colors max-[860px]:flex-[1_0_auto]';
+const DOCUMENT_TAB_ACTIVE_CLASS = 'bg-surface text-ink shadow-sm';
+const DOCUMENT_TAB_LABEL_CLASS = 'text-[15px] text-inherit';
+
+const CHECK_TAB_BASE_CLASS = 'grid min-h-[86px] gap-2.5 border-0 border-r border-line px-5 py-4 text-left transition-colors last:border-r-0 max-[860px]:border-r-0';
+const CHECK_TAB_TONE_CLASS: Record<RejectionCheckTabStatus, string> = {
+  idle: 'bg-surface-subtle text-ink-muted',
+  disabled: 'bg-surface-subtle text-ink-muted',
+  running: 'bg-brand-subtle text-brand',
+  success: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  error: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+};
+
+const FINDING_TAG_BASE_CLASS = 'flex-none rounded-full px-2 py-1 text-xs font-black not-italic';
+const FINDING_TAG_TONE_CLASS: Record<'invalidBid' | 'rejectionItem' | 'typo' | 'logic', string> = {
+  invalidBid: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+  rejectionItem: 'bg-brand-subtle text-brand',
+  typo: 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+  logic: 'bg-[var(--status-info-bg)] text-[var(--status-info)]',
+};
+const FINDING_FILE_TAG_CLASS = 'flex-none rounded-full bg-brand-subtle px-2 py-1 text-xs font-black not-italic text-brand';
+const FINDING_SEVERITY_CLASS = 'flex-none rounded-full px-2 py-1 text-xs font-black not-italic';
+const FINDING_SEVERITY_TONE_CLASS: Record<RejectionCheckFinding['severity'], string> = {
+  high: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]',
+  medium: 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+  low: 'bg-[var(--status-success-bg)] text-[var(--status-success)]',
+};
+
+const FINDING_ITEM_CLASS = 'overflow-hidden rounded-lg border bg-surface';
+const FINDING_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto] items-stretch gap-2.5 p-3 max-[860px]:grid-cols-1';
+const FINDING_TOGGLE_CLASS = 'flex min-w-0 items-center gap-3 rounded-lg border-0 bg-transparent px-3 py-2.5 text-left text-inherit transition-colors hover:bg-brand-subtle';
+const FINDING_CHEVRON_CLASS = 'grid h-7 w-7 flex-none place-items-center rounded-full bg-brand-subtle text-[18px] font-black text-brand';
+const FINDING_TITLE_WRAP_CLASS = 'grid min-w-0 gap-1.5';
+const FINDING_TITLE_LINE_CLASS = 'flex min-w-0 items-center gap-2 max-[860px]:flex-wrap';
+const FINDING_TITLE_CLASS = 'overflow-hidden text-ellipsis whitespace-nowrap text-base text-ink max-[860px]:whitespace-normal';
+const FINDING_SUMMARY_CLASS = 'overflow-hidden text-ellipsis whitespace-nowrap text-[13px] leading-[1.55] text-ink-secondary max-[860px]:whitespace-normal';
+const FINDING_ACTIONS_CLASS = 'flex items-center gap-2 max-[860px]:flex-wrap max-[860px]:justify-self-end';
+const FINDING_DELETE_CLASS = 'self-center justify-self-end rounded-full border-0 bg-[var(--status-danger-bg)] px-3 py-2 font-extrabold text-[var(--status-danger)] transition-colors hover:bg-[var(--status-danger)]/15';
+const FINDING_COPY_CLASS = 'self-center rounded-full border-0 bg-brand-subtle px-3 py-2 font-extrabold text-brand transition-colors hover:bg-brand-subtle';
+const FINDING_DETAIL_CLASS = 'grid grid-cols-2 gap-3 px-4 pb-4 max-[860px]:grid-cols-1';
+
+const EMPTY_STATE_CLASS = 'grid content-center justify-items-center bg-surface p-12 text-center';
+const FINDING_EMPTY_CLASS = `${EMPTY_STATE_CLASS} min-h-[220px] flex-1`;
+const READER_EMPTY_CLASS = `${EMPTY_STATE_CLASS} min-h-0`;
+const EMPTY_STATE_TITLE_CLASS = 'text-xl text-ink';
+const EMPTY_STATE_TEXT_CLASS = 'm-0 mt-3 max-w-[520px] leading-[1.8] text-ink-secondary';
+
+const READER_CARD_CLASS = 'grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden';
+const READER_HEAD_CLASS = 'flex min-w-0 items-center justify-between gap-3 border-b border-line px-5 py-[18px] max-[860px]:flex-col max-[860px]:items-stretch';
+const READER_HEAD_TITLE_CLASS = 'text-[18px] text-ink';
+const READER_HEAD_META_CLASS = 'min-w-0 truncate text-[13px] text-ink-muted';
+
+const FINDING_LIST_CLASS = 'grid gap-3';
+const FINDING_GROUP_CLASS = 'grid gap-2.5';
+const FINDING_GROUP_HEAD_CLASS = 'flex items-center justify-between gap-3 rounded-lg border border-brand-subtle bg-surface px-3 py-2.5 text-ink-secondary max-[860px]:flex-col max-[860px]:items-stretch';
+
+const CHECK_SUMMARY_CLASS = 'flex items-center justify-between gap-[18px] max-[860px]:flex-col max-[860px]:items-stretch';
+const CHECK_SUMMARY_TITLE_CLASS = 'my-2 text-[26px] tracking-[-0.025em] text-ink';
+const CHECK_SUMMARY_TEXT_CLASS = 'm-0 leading-[1.8] text-ink-secondary';
+const RESULT_STATUS_TITLE_CLASS = 'text-sm font-extrabold text-ink';
+const RESULT_STATUS_DESC_CLASS = 'truncate text-xs text-ink-muted';
+
+const BID_FILTER_CLASS = 'flex flex-wrap gap-2 pb-0.5 pt-1 max-[860px]:flex-nowrap max-[860px]:overflow-x-auto max-[860px]:pb-1.5';
+const BID_FILTER_BUTTON_BASE_CLASS = 'inline-flex items-center gap-1.5 rounded-full border px-[11px] py-[7px] font-extrabold max-[860px]:flex-none';
+const BID_FILTER_BUTTON_ACTIVE_CLASS = 'border-brand-subtle bg-brand-subtle text-brand';
+const BID_FILTER_BUTTON_CLASS = 'border-line bg-surface text-ink-secondary';
+const BID_FILTER_COUNT_CLASS = 'min-w-[18px] rounded-full bg-line px-1.5 py-0.5 text-xs';
+
+const FINDING_DETAIL_BLOCK_CLASS = 'grid content-start gap-2 rounded-lg border border-line bg-surface p-3.5';
+const FINDING_MARKDOWN_CLASS = 'min-h-0 border-0 bg-transparent p-0 text-[13px] leading-[1.7] text-ink-secondary [&_p]:m-0 [&_ul]:m-0 [&_ol]:m-0';
+const TYPO_EXCERPT_CLASS = 'm-0 whitespace-pre-wrap text-[13px] leading-[1.7] text-ink-secondary [&_mark]:rounded-md [&_mark]:bg-[var(--status-warning-bg)] [&_mark]:px-1 [&_mark]:py-px [&_mark]:font-black [&_mark]:text-[var(--status-warning)]';
+
+const CHECK_CONFIG_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[min(760px,calc(100vh_-_40px))] w-[min(560px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg';
+const CHECK_CONFIG_LIST_CLASS = 'grid min-h-0 grid-cols-2 gap-3 overflow-auto pr-1 [scrollbar-gutter:stable] max-[860px]:grid-cols-1';
+const CHECK_CONFIG_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] rounded-lg border border-line bg-surface-subtle p-4 [&>span]:grid [&>span]:gap-1.5 [&_strong]:text-[15px] [&_strong]:text-ink [&_small]:m-0 [&_small]:text-[13px] [&_small]:leading-[1.65] [&_small]:text-ink-secondary';
+const CHECK_CONFIG_SWITCH_CLASS = 'relative h-7 w-12 rounded-full border border-line-strong bg-line p-0 shadow-xs transition-[background,border-color,opacity] duration-[160ms] data-[state=checked]:border-brand/30 data-[state=checked]:bg-surface data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.48]';
+const CHECK_CONFIG_SWITCH_THUMB_CLASS = 'block h-[22px] w-[22px] translate-x-[3px] rounded-full bg-surface shadow-xs transition-transform duration-[160ms] data-[state=checked]:translate-x-[21px]';
+const CHECK_CONFIG_ACTIONS_CLASS = 'flex flex-none flex-wrap justify-end gap-2.5';
 
 function createEmptyExtractionState(): RejectionExtractionState {
   return { status: 'idle', content: '' };
@@ -368,14 +459,14 @@ function stripTripleQuoteWrapper(content: string) {
 
 function DocumentFilePill({ document, onRemove }: { document: RejectionDocumentContent; onRemove?: () => void }) {
   return (
-    <article className="rejection-file-pill">
-      <div className="rejection-file-icon">{getFileBadge(document)}</div>
-      <div className="rejection-file-info">
-        <strong title={document.fileName}>{document.fileName}</strong>
-        <span>{sourceLabels[document.source]} · {formatContentLength(document.content)} · {formatImportedAt(document.importedAt)}</span>
+    <article className="flex min-w-0 items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+      <div className="grid h-[46px] w-[46px] flex-none place-items-center rounded-lg bg-brand text-xs font-black text-brand-fg">{getFileBadge(document)}</div>
+      <div className="grid min-w-0 flex-1 gap-1">
+        <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-ink" title={document.fileName}>{document.fileName}</strong>
+        <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] text-ink-secondary">{sourceLabels[document.source]} · {formatContentLength(document.content)} · {formatImportedAt(document.importedAt)}</span>
       </div>
       {onRemove && (
-        <button type="button" onClick={onRemove} aria-label={`移除${documentLabels[document.role]}`}>
+        <button type="button" className="shrink-0 rounded-full border-0 bg-[var(--status-danger-bg)] px-2.5 py-[7px] font-bold text-[var(--status-danger)]" onClick={onRemove} aria-label={`移除${documentLabels[document.role]}`}>
           移除
         </button>
       )}
@@ -385,9 +476,9 @@ function DocumentFilePill({ document, onRemove }: { document: RejectionDocumentC
 
 function FindingDetailBlock({ label, content, allowRawHtml = false }: { label: string; content: string; allowRawHtml?: boolean }) {
   return (
-    <div className="rejection-finding-detail-block">
-      <strong>{label}</strong>
-      <MarkdownFullscreenViewer className="markdown-viewer rejection-finding-markdown" showFullscreen={false}>
+    <div className={FINDING_DETAIL_BLOCK_CLASS}>
+      <strong className="text-sm text-ink">{label}</strong>
+      <MarkdownFullscreenViewer className={cn('markdown-viewer', FINDING_MARKDOWN_CLASS)} showFullscreen={false}>
         <MarkdownRenderer allowRawHtml={allowRawHtml}>
           {content || '未提供'}
         </MarkdownRenderer>
@@ -424,9 +515,9 @@ function TypoOriginalBlock({ excerpt, wrongText }: { excerpt: string; wrongText:
   const highlightedContent = highlightMarkdownText(excerpt || '未提供', wrongText);
 
   return (
-    <div className="rejection-finding-detail-block">
-      <strong>原文内容</strong>
-      <MarkdownFullscreenViewer className="markdown-viewer rejection-finding-markdown typo-original-excerpt" showFullscreen={false}>
+    <div className={FINDING_DETAIL_BLOCK_CLASS}>
+      <strong className="text-sm text-ink">原文内容</strong>
+      <MarkdownFullscreenViewer className={cn('markdown-viewer', FINDING_MARKDOWN_CLASS, TYPO_EXCERPT_CLASS)} showFullscreen={false}>
         <MarkdownRenderer allowRawHtml>
           {highlightedContent}
         </MarkdownRenderer>
@@ -437,32 +528,32 @@ function TypoOriginalBlock({ excerpt, wrongText }: { excerpt: string; wrongText:
 
 function RejectionFindingItem({ finding, bidLabel, expanded, onToggle, onDelete }: { finding: RejectionCheckFinding; bidLabel: string; expanded: boolean; onToggle: () => void; onDelete: () => void }) {
   return (
-    <article className={`rejection-finding-item is-${finding.type} is-${finding.severity}${expanded ? ' is-expanded' : ''}`}>
-      <div className="rejection-finding-row">
+    <article className={cn(FINDING_ITEM_CLASS, expanded ? 'border-brand-subtle' : 'border-line')}>
+      <div className={FINDING_ROW_CLASS}>
         <button
           type="button"
-          className="rejection-finding-toggle"
+          className={FINDING_TOGGLE_CLASS}
           onClick={onToggle}
           aria-expanded={expanded}
         >
-          <span className="rejection-finding-chevron" aria-hidden="true">{expanded ? '-' : '+'}</span>
-          <span className="rejection-finding-title-wrap">
-            <span>
-              <strong>{finding.title}</strong>
-              <em className="rejection-finding-file-tag">{bidLabel}</em>
-              <em className={`rejection-finding-tag is-${finding.type}`}>{findingTypeLabels[finding.type]}</em>
-              <em className={`rejection-finding-severity is-${finding.severity}`}>{findingSeverityLabels[finding.severity]}</em>
+          <span className={FINDING_CHEVRON_CLASS} aria-hidden="true">{expanded ? '-' : '+'}</span>
+          <span className={FINDING_TITLE_WRAP_CLASS}>
+            <span className={FINDING_TITLE_LINE_CLASS}>
+              <strong className={FINDING_TITLE_CLASS}>{finding.title}</strong>
+              <em className={FINDING_FILE_TAG_CLASS}>{bidLabel}</em>
+              <em className={cn(FINDING_TAG_BASE_CLASS, FINDING_TAG_TONE_CLASS[finding.type])}>{findingTypeLabels[finding.type]}</em>
+              <em className={cn(FINDING_SEVERITY_CLASS, FINDING_SEVERITY_TONE_CLASS[finding.severity])}>{findingSeverityLabels[finding.severity]}</em>
             </span>
-            <small>{finding.summary}</small>
+            <small className={FINDING_SUMMARY_CLASS}>{finding.summary}</small>
           </span>
         </button>
-        <button type="button" className="rejection-finding-delete" onClick={onDelete} aria-label={`删除${finding.title}`}>
+        <button type="button" className={FINDING_DELETE_CLASS} onClick={onDelete} aria-label={`删除${finding.title}`}>
           删除
         </button>
       </div>
 
       {expanded && (
-        <div className="rejection-finding-detail">
+        <div className={FINDING_DETAIL_CLASS}>
           <FindingDetailBlock label="检查依据" content={finding.requirement} allowRawHtml />
           <FindingDetailBlock label="投标文件证据" content={finding.bidEvidence} allowRawHtml />
           <FindingDetailBlock label="风险原因" content={finding.riskReason} />
@@ -475,43 +566,43 @@ function RejectionFindingItem({ finding, bidLabel, expanded, onToggle, onDelete 
 
 function TypoFindingItem({ finding, bidLabel, expanded, onToggle, onDelete, onCopyOriginal, onCopyWrong }: { finding: TypoCheckFinding; bidLabel: string; expanded: boolean; onToggle: () => void; onDelete: () => void; onCopyOriginal: () => void; onCopyWrong: () => void }) {
   return (
-    <article className={`rejection-finding-item is-typo${expanded ? ' is-expanded' : ''}`}>
-      <div className="rejection-finding-row">
+    <article className={cn(FINDING_ITEM_CLASS, expanded ? 'border-brand-subtle' : 'border-line')}>
+      <div className={FINDING_ROW_CLASS}>
         <button
           type="button"
-          className="rejection-finding-toggle"
+          className={FINDING_TOGGLE_CLASS}
           onClick={onToggle}
           aria-expanded={expanded}
         >
-          <span className="rejection-finding-chevron" aria-hidden="true">{expanded ? '-' : '+'}</span>
-          <span className="rejection-finding-title-wrap">
-            <span>
-              <strong className="typo-finding-title">
+          <span className={FINDING_CHEVRON_CLASS} aria-hidden="true">{expanded ? '-' : '+'}</span>
+          <span className={FINDING_TITLE_WRAP_CLASS}>
+            <span className={FINDING_TITLE_LINE_CLASS}>
+              <strong className={cn('inline-flex min-w-0 items-center gap-1.5', FINDING_TITLE_CLASS)}>
                 <span>{finding.wrongText}</span>
-                <i aria-hidden="true">-&gt;</i>
+                <i className="not-italic text-ink-muted" aria-hidden="true">-&gt;</i>
                 <span>{finding.correctText}</span>
               </strong>
-              <em className="rejection-finding-tag is-typo">错别字</em>
-              <em className="rejection-finding-file-tag">{bidLabel}</em>
+              <em className={cn(FINDING_TAG_BASE_CLASS, FINDING_TAG_TONE_CLASS.typo)}>错别字</em>
+              <em className={FINDING_FILE_TAG_CLASS}>{bidLabel}</em>
             </span>
-            <small>{finding.reason}</small>
+            <small className={FINDING_SUMMARY_CLASS}>{finding.reason}</small>
           </span>
         </button>
-        <div className="rejection-finding-actions">
-          <button type="button" className="rejection-finding-copy" onClick={onCopyWrong} aria-label={`复制错字${finding.wrongText}`}>
+        <div className={FINDING_ACTIONS_CLASS}>
+          <button type="button" className={FINDING_COPY_CLASS} onClick={onCopyWrong} aria-label={`复制错字${finding.wrongText}`}>
             复制错字
           </button>
-          <button type="button" className="rejection-finding-copy" onClick={onCopyOriginal} aria-label={`复制${finding.wrongText}所在原文`}>
+          <button type="button" className={FINDING_COPY_CLASS} onClick={onCopyOriginal} aria-label={`复制${finding.wrongText}所在原文`}>
             复制原文
           </button>
-          <button type="button" className="rejection-finding-delete" onClick={onDelete} aria-label={`删除${finding.wrongText}`}>
+          <button type="button" className={FINDING_DELETE_CLASS} onClick={onDelete} aria-label={`删除${finding.wrongText}`}>
             删除
           </button>
         </div>
       </div>
 
       {expanded && (
-        <div className="rejection-finding-detail typo-finding-detail">
+        <div className={FINDING_DETAIL_CLASS}>
           <TypoOriginalBlock excerpt={finding.originalExcerpt} wrongText={finding.wrongText} />
           <FindingDetailBlock label="判断原因" content={finding.reason} />
         </div>
@@ -522,31 +613,31 @@ function TypoFindingItem({ finding, bidLabel, expanded, onToggle, onDelete, onCo
 
 function LogicFindingItem({ finding, bidLabel, expanded, onToggle, onDelete }: { finding: LogicCheckFinding; bidLabel: string; expanded: boolean; onToggle: () => void; onDelete: () => void }) {
   return (
-    <article className={`rejection-finding-item is-logic${expanded ? ' is-expanded' : ''}`}>
-      <div className="rejection-finding-row">
+    <article className={cn(FINDING_ITEM_CLASS, expanded ? 'border-brand-subtle' : 'border-line')}>
+      <div className={FINDING_ROW_CLASS}>
         <button
           type="button"
-          className="rejection-finding-toggle"
+          className={FINDING_TOGGLE_CLASS}
           onClick={onToggle}
           aria-expanded={expanded}
         >
-          <span className="rejection-finding-chevron" aria-hidden="true">{expanded ? '-' : '+'}</span>
-          <span className="rejection-finding-title-wrap">
-            <span>
-              <strong>{finding.title}</strong>
-              <em className="rejection-finding-file-tag">{bidLabel}</em>
-              <em className="rejection-finding-tag is-logic">逻辑谬误</em>
+          <span className={FINDING_CHEVRON_CLASS} aria-hidden="true">{expanded ? '-' : '+'}</span>
+          <span className={FINDING_TITLE_WRAP_CLASS}>
+            <span className={FINDING_TITLE_LINE_CLASS}>
+              <strong className={FINDING_TITLE_CLASS}>{finding.title}</strong>
+              <em className={FINDING_FILE_TAG_CLASS}>{bidLabel}</em>
+              <em className={cn(FINDING_TAG_BASE_CLASS, FINDING_TAG_TONE_CLASS.logic)}>逻辑谬误</em>
             </span>
-            <small>{finding.locationHint}</small>
+            <small className={FINDING_SUMMARY_CLASS}>{finding.locationHint}</small>
           </span>
         </button>
-        <button type="button" className="rejection-finding-delete" onClick={onDelete} aria-label={`删除${finding.title}`}>
+        <button type="button" className={FINDING_DELETE_CLASS} onClick={onDelete} aria-label={`删除${finding.title}`}>
           删除
         </button>
       </div>
 
       {expanded && (
-        <div className="rejection-finding-detail">
+        <div className={FINDING_DETAIL_CLASS}>
           <FindingDetailBlock label="原文与位置" content={`${finding.locationHint}\n\n${finding.originalText}`} allowRawHtml />
           <FindingDetailBlock label="谬误原因" content={finding.fallacyReason} />
           <FindingDetailBlock label="修改建议" content={finding.suggestion} />
@@ -1368,9 +1459,9 @@ function RejectionCheckPage() {
 
   function renderDisabledCheckContent(label: string) {
     return (
-      <div className="markdown-empty-state rejection-finding-empty">
-        <strong>{label}已关闭</strong>
-        <p>可在右上角检查配置中重新启用。</p>
+      <div className={FINDING_EMPTY_CLASS}>
+        <strong className={EMPTY_STATE_TITLE_CLASS}>{label}已关闭</strong>
+        <p className={EMPTY_STATE_TEXT_CLASS}>可在右上角检查配置中重新启用。</p>
       </div>
     );
   }
@@ -1396,19 +1487,23 @@ function RejectionCheckPage() {
     const counts = new Map<string, number>();
     findings.forEach((finding) => counts.set(finding.bidDocumentId, (counts.get(finding.bidDocumentId) || 0) + 1));
     return (
-      <div className="rejection-bid-result-filter" role="tablist" aria-label="按投标文件筛选结果">
-        <button type="button" className={activeResultBidDocumentId === 'all' ? 'is-active' : ''} onClick={() => setActiveResultBidDocumentId('all')}>
-          全部 <span>{findings.length}</span>
+      <div className={BID_FILTER_CLASS} role="tablist" aria-label="按投标文件筛选结果">
+        <button
+          type="button"
+          className={cn(BID_FILTER_BUTTON_BASE_CLASS, activeResultBidDocumentId === 'all' ? BID_FILTER_BUTTON_ACTIVE_CLASS : BID_FILTER_BUTTON_CLASS)}
+          onClick={() => setActiveResultBidDocumentId('all')}
+        >
+          全部 <span className={BID_FILTER_COUNT_CLASS}>{findings.length}</span>
         </button>
         {bidDocuments.map((document, index) => (
           <button
             type="button"
             key={document.id}
-            className={activeResultBidDocumentId === document.id ? 'is-active' : ''}
+            className={cn(BID_FILTER_BUTTON_BASE_CLASS, activeResultBidDocumentId === document.id ? BID_FILTER_BUTTON_ACTIVE_CLASS : BID_FILTER_BUTTON_CLASS)}
             onClick={() => setActiveResultBidDocumentId(document.id)}
             title={document.fileName}
           >
-            {`投标文件${index + 1}`} <span>{counts.get(document.id) || 0}</span>
+            {`投标文件${index + 1}`} <span className={BID_FILTER_COUNT_CLASS}>{counts.get(document.id) || 0}</span>
           </button>
         ))}
       </div>
@@ -1418,13 +1513,13 @@ function RejectionCheckPage() {
   function renderRejectionFindingGroups(findings: RejectionCheckFinding[]) {
     const groups = groupFindingsByBid(findings);
     return (
-      <div className="rejection-finding-list">
+      <div className={FINDING_LIST_CLASS}>
         {groups.map((group) => (
-          <section className="rejection-finding-group" key={group.document.id}>
+          <section className={FINDING_GROUP_CLASS} key={group.document.id}>
             {activeResultBidDocumentId === 'all' && (
-              <div className="rejection-finding-group-head">
-                <strong>{getBidDocumentLabel(bidDocuments, group.document.id)}</strong>
-                <span>{group.document.fileName} · {group.findings.length} 个风险项</span>
+              <div className={FINDING_GROUP_HEAD_CLASS}>
+                <strong className="text-ink">{getBidDocumentLabel(bidDocuments, group.document.id)}</strong>
+                <span className="truncate">{group.document.fileName} · {group.findings.length} 个风险项</span>
               </div>
             )}
             {group.findings.map((finding) => (
@@ -1446,13 +1541,13 @@ function RejectionCheckPage() {
   function renderTypoFindingGroups(findings: TypoCheckFinding[]) {
     const groups = groupFindingsByBid(findings);
     return (
-      <div className="rejection-finding-list">
+      <div className={FINDING_LIST_CLASS}>
         {groups.map((group) => (
-          <section className="rejection-finding-group" key={group.document.id}>
+          <section className={FINDING_GROUP_CLASS} key={group.document.id}>
             {activeResultBidDocumentId === 'all' && (
-              <div className="rejection-finding-group-head">
-                <strong>{getBidDocumentLabel(bidDocuments, group.document.id)}</strong>
-                <span>{group.document.fileName} · {group.findings.length} 个错别字</span>
+              <div className={FINDING_GROUP_HEAD_CLASS}>
+                <strong className="text-ink">{getBidDocumentLabel(bidDocuments, group.document.id)}</strong>
+                <span className="truncate">{group.document.fileName} · {group.findings.length} 个错别字</span>
               </div>
             )}
             {group.findings.map((finding) => (
@@ -1476,13 +1571,13 @@ function RejectionCheckPage() {
   function renderLogicFindingGroups(findings: LogicCheckFinding[]) {
     const groups = groupFindingsByBid(findings);
     return (
-      <div className="rejection-finding-list">
+      <div className={FINDING_LIST_CLASS}>
         {groups.map((group) => (
-          <section className="rejection-finding-group" key={group.document.id}>
+          <section className={FINDING_GROUP_CLASS} key={group.document.id}>
             {activeResultBidDocumentId === 'all' && (
-              <div className="rejection-finding-group-head">
-                <strong>{getBidDocumentLabel(bidDocuments, group.document.id)}</strong>
-                <span>{group.document.fileName} · {group.findings.length} 个逻辑问题</span>
+              <div className={FINDING_GROUP_HEAD_CLASS}>
+                <strong className="text-ink">{getBidDocumentLabel(bidDocuments, group.document.id)}</strong>
+                <span className="truncate">{group.document.fileName} · {group.findings.length} 个逻辑问题</span>
               </div>
             )}
             {group.findings.map((finding) => (
@@ -1508,38 +1603,38 @@ function RejectionCheckPage() {
 
     return (
       <>
-        <div className="rejection-finding-summary">
+        <div className={CHECK_SUMMARY_CLASS}>
           <div>
-            <span className="section-kicker">错别字检查</span>
-            <h3>{visibleTypoCheckStatus === 'running' ? '正在检查错别字' : '错别字检查结果'}</h3>
-            <p>{typoCheckSummaryText}</p>
+            <span className={SECTION_KICKER_CLASS}>错别字检查</span>
+            <h3 className={CHECK_SUMMARY_TITLE_CLASS}>{visibleTypoCheckStatus === 'running' ? '正在检查错别字' : '错别字检查结果'}</h3>
+            <p className={CHECK_SUMMARY_TEXT_CLASS}>{typoCheckSummaryText}</p>
           </div>
-          <div className={`rejection-result-status is-${visibleTypoCheckStatus}`}>
-            <span>{checkRunStatusLabels[visibleTypoCheckStatus]}</span>
-            <small>{visibleTypoCheckStatus === 'success' ? `${visibleTypoFindings.length} 个错别字` : typoCheckResult.progressMessage || '等待执行'}</small>
+          <div className={cn(RESULT_STATUS_CLASS, RESULT_STATUS_TONE_CLASS[visibleTypoCheckStatus])}>
+            <span className={RESULT_STATUS_TITLE_CLASS}>{checkRunStatusLabels[visibleTypoCheckStatus]}</span>
+            <small className={RESULT_STATUS_DESC_CLASS}>{visibleTypoCheckStatus === 'success' ? `${visibleTypoFindings.length} 个错别字` : typoCheckResult.progressMessage || '等待执行'}</small>
           </div>
         </div>
         {renderBidResultFilter(visibleTypoFindings)}
 
         {visibleTypoCheckStatus === 'running' ? (
-          <div className="markdown-empty-state rejection-finding-empty">
-            <strong>AI 正在检查错别字</strong>
-            <p>{typoCheckResult.progressMessage || '正在识别候选并校验原文位置。'}</p>
+          <div className={FINDING_EMPTY_CLASS}>
+            <strong className={EMPTY_STATE_TITLE_CLASS}>AI 正在检查错别字</strong>
+            <p className={EMPTY_STATE_TEXT_CLASS}>{typoCheckResult.progressMessage || '正在识别候选并校验原文位置。'}</p>
           </div>
         ) : visibleTypoCheckStatus === 'error' ? (
-          <div className="markdown-empty-state rejection-finding-empty is-error">
-            <strong>{typoCheckResult.error || '错别字检查失败'}</strong>
-            <p>请确认模型配置可用，或重新检查当前投标文件。</p>
-            <button type="button" className="secondary-action" onClick={() => retrySingleCheck('typo')} disabled={checkRunning || extractionRunning || !bidDocuments.length}>
+          <div className={FINDING_EMPTY_CLASS}>
+            <strong className={EMPTY_STATE_TITLE_CLASS}>{typoCheckResult.error || '错别字检查失败'}</strong>
+            <p className={EMPTY_STATE_TEXT_CLASS}>请确认模型配置可用，或重新检查当前投标文件。</p>
+            <Button variant="secondary" size="lg" onClick={() => retrySingleCheck('typo')} disabled={checkRunning || extractionRunning || !bidDocuments.length}>
               重新检查错别字
-            </button>
+            </Button>
           </div>
         ) : filterFindingsByActiveBid(visibleTypoFindings).length ? (
           renderTypoFindingGroups(visibleTypoFindings)
         ) : (
-          <div className="markdown-empty-state rejection-finding-empty">
-            <strong>{visibleTypoCheckStatus === 'success' ? '暂未发现错别字' : hasStaleTypoCheckResult ? '投标文件已变化' : '等待错别字检查'}</strong>
-            <p>{typoCheckSummaryText}</p>
+          <div className={FINDING_EMPTY_CLASS}>
+            <strong className={EMPTY_STATE_TITLE_CLASS}>{visibleTypoCheckStatus === 'success' ? '暂未发现错别字' : hasStaleTypoCheckResult ? '投标文件已变化' : '等待错别字检查'}</strong>
+            <p className={EMPTY_STATE_TEXT_CLASS}>{typoCheckSummaryText}</p>
           </div>
         )}
       </>
@@ -1553,38 +1648,38 @@ function RejectionCheckPage() {
 
     return (
       <>
-        <div className="rejection-finding-summary">
+        <div className={CHECK_SUMMARY_CLASS}>
           <div>
-            <span className="section-kicker">逻辑谬误检查</span>
-            <h3>{visibleLogicCheckStatus === 'running' ? '正在检查逻辑谬误' : '逻辑谬误检查结果'}</h3>
-            <p>{logicCheckSummaryText}</p>
+            <span className={SECTION_KICKER_CLASS}>逻辑谬误检查</span>
+            <h3 className={CHECK_SUMMARY_TITLE_CLASS}>{visibleLogicCheckStatus === 'running' ? '正在检查逻辑谬误' : '逻辑谬误检查结果'}</h3>
+            <p className={CHECK_SUMMARY_TEXT_CLASS}>{logicCheckSummaryText}</p>
           </div>
-          <div className={`rejection-result-status is-${visibleLogicCheckStatus}`}>
-            <span>{checkRunStatusLabels[visibleLogicCheckStatus]}</span>
-            <small>{visibleLogicCheckStatus === 'success' ? `${visibleLogicFindings.length} 个逻辑问题` : logicCheckResult.progressMessage || '等待执行'}</small>
+          <div className={cn(RESULT_STATUS_CLASS, RESULT_STATUS_TONE_CLASS[visibleLogicCheckStatus])}>
+            <span className={RESULT_STATUS_TITLE_CLASS}>{checkRunStatusLabels[visibleLogicCheckStatus]}</span>
+            <small className={RESULT_STATUS_DESC_CLASS}>{visibleLogicCheckStatus === 'success' ? `${visibleLogicFindings.length} 个逻辑问题` : logicCheckResult.progressMessage || '等待执行'}</small>
           </div>
         </div>
         {renderBidResultFilter(visibleLogicFindings)}
 
         {visibleLogicCheckStatus === 'running' ? (
-          <div className="markdown-empty-state rejection-finding-empty">
-            <strong>AI 正在检查逻辑谬误</strong>
-            <p>{logicCheckResult.progressMessage || '正在检查句子逻辑漏洞和全文前后不一致。'}</p>
+          <div className={FINDING_EMPTY_CLASS}>
+            <strong className={EMPTY_STATE_TITLE_CLASS}>AI 正在检查逻辑谬误</strong>
+            <p className={EMPTY_STATE_TEXT_CLASS}>{logicCheckResult.progressMessage || '正在检查句子逻辑漏洞和全文前后不一致。'}</p>
           </div>
         ) : visibleLogicCheckStatus === 'error' ? (
-          <div className="markdown-empty-state rejection-finding-empty is-error">
-            <strong>{logicCheckResult.error || '逻辑谬误检查失败'}</strong>
-            <p>请确认模型配置可用，或重新检查当前投标文件。</p>
-            <button type="button" className="secondary-action" onClick={() => retrySingleCheck('logic')} disabled={checkRunning || extractionRunning || !bidDocuments.length}>
+          <div className={FINDING_EMPTY_CLASS}>
+            <strong className={EMPTY_STATE_TITLE_CLASS}>{logicCheckResult.error || '逻辑谬误检查失败'}</strong>
+            <p className={EMPTY_STATE_TEXT_CLASS}>请确认模型配置可用，或重新检查当前投标文件。</p>
+            <Button variant="secondary" size="lg" onClick={() => retrySingleCheck('logic')} disabled={checkRunning || extractionRunning || !bidDocuments.length}>
               重新检查逻辑谬误
-            </button>
+            </Button>
           </div>
         ) : filterFindingsByActiveBid(visibleLogicFindings).length ? (
           renderLogicFindingGroups(visibleLogicFindings)
         ) : (
-          <div className="markdown-empty-state rejection-finding-empty">
-            <strong>{visibleLogicCheckStatus === 'success' ? '暂未发现逻辑谬误' : hasStaleLogicCheckResult ? '投标文件已变化' : '等待逻辑谬误检查'}</strong>
-            <p>{logicCheckSummaryText}</p>
+          <div className={FINDING_EMPTY_CLASS}>
+            <strong className={EMPTY_STATE_TITLE_CLASS}>{visibleLogicCheckStatus === 'success' ? '暂未发现逻辑谬误' : hasStaleLogicCheckResult ? '投标文件已变化' : '等待逻辑谬误检查'}</strong>
+            <p className={EMPTY_STATE_TEXT_CLASS}>{logicCheckSummaryText}</p>
           </div>
         )}
       </>
@@ -1657,7 +1752,7 @@ function RejectionCheckPage() {
   ];
 
   return (
-    <div className={`${pageShell} rejection-check-page is-${step}`}>
+    <div className={cn(pageShell, 'relative h-full w-full min-h-0 flex-1 overflow-hidden max-[860px]:overflow-auto')}>
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-2.5 text-xs tabular-nums text-ink-secondary">
         <span className="font-medium text-ink">风险概览</span>
         <Badge tone="danger">废标风险 {visibleRejectionFindings.length}</Badge>
@@ -1668,74 +1763,74 @@ function RejectionCheckPage() {
       {step === 'documents' ? (
         <>
           <PageHeader title="废标项检查 · 选择标书" subtitle="导入招标文件与投标文件，自动识别废标条款、错别字与逻辑问题。" />
-          <section className="rejection-upload-board">
+          <Card className="grid gap-3.5 px-6 pb-[22px] pt-5">
 
-            <div className="rejection-upload-stack">
-              <article className="rejection-upload-row">
-                <div className="rejection-upload-label">
-                  <span>01</span>
-                  <strong>招标文件</strong>
+            <div className="grid gap-3">
+              <article className="grid min-h-[86px] grid-cols-[168px_minmax(180px,1fr)_auto] items-center gap-4 rounded-lg border border-line bg-surface py-3.5 pl-[22px] pr-[18px] max-[860px]:grid-cols-1 max-[860px]:items-stretch">
+                <div className="grid gap-[5px]">
+                  <span className="w-max rounded-full bg-brand-subtle px-2 py-1 text-xs font-extrabold text-brand">01</span>
+                  <strong className="text-[19px] text-ink">招标文件</strong>
                 </div>
-                <div className="rejection-upload-content">
+                <div className="min-w-0">
                   {tenderDocuments.length ? (
-                    <div className="duplicate-file-list rejection-bid-file-list">
+                    <div className="grid max-h-[260px] gap-2.5 overflow-auto pr-1">
                       {tenderDocuments.map((document, index) => (
-                        <div className="rejection-bid-file-entry" key={document.id}>
-                          <span>{`招标文件${index + 1}`}</span>
+                        <div className="grid gap-1.5" key={document.id}>
+                          <span className="w-max rounded-full bg-brand-subtle px-2 py-[3px] text-xs font-black text-brand">{`招标文件${index + 1}`}</span>
                           <DocumentFilePill document={document} />
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="rejection-empty-upload">
-                      <strong>等待招标文件</strong>
-                      <span>用于识别废标条款、响应格式和强制性要求。</span>
+                    <div className="grid min-h-[58px] content-center gap-1 rounded-lg border border-brand-subtle bg-surface px-3.5 py-2.5">
+                      <strong className="text-sm text-ink">等待招标文件</strong>
+                      <span className="text-[13px] text-ink-secondary">用于识别废标条款、响应格式和强制性要求。</span>
                     </div>
                   )}
                 </div>
-                <div className="rejection-upload-actions">
-                  <button type="button" className="secondary-action" onClick={readTenderFromTechnicalPlan} disabled={busy !== null}>
+                <div className="flex min-w-[230px] flex-wrap justify-end gap-2.5 max-[860px]:min-w-0 max-[860px]:justify-start">
+                  <Button variant="secondary" size="lg" className="min-w-24" onClick={readTenderFromTechnicalPlan} disabled={busy !== null}>
                     {busy === 'technical-plan' ? '读取中...' : '从技术方案读取'}
-                  </button>
-                  <button type="button" className="primary-action" onClick={() => void importParsedDocument('tender')} disabled={busy !== null}>
+                  </Button>
+                  <Button size="lg" className="min-w-24" onClick={() => void importParsedDocument('tender')} disabled={busy !== null}>
                     {busy === 'tender-upload' ? '解析中...' : tenderDocuments.length ? '替换' : '上传'}
-                  </button>
+                  </Button>
                 </div>
               </article>
 
-              <article className="rejection-upload-row bid-row">
-                <div className="rejection-upload-label">
-                  <span>02</span>
-                  <strong>投标文件</strong>
-                  <small>必选，可多份</small>
+              <article className="grid min-h-[86px] grid-cols-[168px_minmax(180px,1fr)_auto] items-center gap-4 rounded-lg border border-line bg-surface py-3.5 pl-[22px] pr-[18px] max-[860px]:grid-cols-1 max-[860px]:items-stretch">
+                <div className="grid gap-[5px]">
+                  <span className="w-max rounded-full bg-brand-subtle px-2 py-1 text-xs font-extrabold text-brand">02</span>
+                  <strong className="text-[19px] text-ink">投标文件</strong>
+                  <small className="text-xs text-ink-secondary">必选，可多份</small>
                 </div>
-                <div className="rejection-upload-content">
+                <div className="min-w-0">
                   {bidDocuments.length ? (
-                    <div className="duplicate-file-list rejection-bid-file-list">
+                    <div className="grid max-h-[260px] gap-2.5 overflow-auto pr-1">
                       {bidDocuments.map((document, index) => (
-                        <div className="rejection-bid-file-entry" key={document.id}>
-                          <span>{`投标文件${index + 1}`}</span>
+                        <div className="grid gap-1.5" key={document.id}>
+                          <span className="w-max rounded-full bg-brand-subtle px-2 py-[3px] text-xs font-black text-brand">{`投标文件${index + 1}`}</span>
                           <DocumentFilePill document={document} onRemove={() => removeDocument('bid', document.id)} />
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="rejection-empty-upload">
-                      <strong>等待投标文件</strong>
-                      <span>可一次选择多份，也可以后续继续追加上传。</span>
+                    <div className="grid min-h-[58px] content-center gap-1 rounded-lg border border-brand-subtle bg-surface px-3.5 py-2.5">
+                      <strong className="text-sm text-ink">等待投标文件</strong>
+                      <span className="text-[13px] text-ink-secondary">可一次选择多份，也可以后续继续追加上传。</span>
                     </div>
                   )}
                 </div>
-                <div className="rejection-upload-actions single-action">
-                  <button type="button" className="primary-action" onClick={() => void importParsedDocument('bid')} disabled={busy !== null}>
+                <div className="flex min-w-[104px] flex-wrap justify-end gap-2.5 max-[860px]:min-w-0 max-[860px]:justify-start">
+                  <Button size="lg" className="min-w-24" onClick={() => void importParsedDocument('bid')} disabled={busy !== null}>
                     {busy === 'bid-upload' ? '解析中...' : bidDocuments.length ? '继续上传' : '上传'}
-                  </button>
+                  </Button>
                 </div>
               </article>
             </div>
-          </section>
+          </Card>
 
-          <div className="document-switch-tabs" role="tablist" aria-label="废标项检查正文切换">
+          <div className={DOCUMENT_TABS_CLASS} role="tablist" aria-label="废标项检查正文切换">
             {[
               ...(tenderDocuments.length > 1 ? [{ id: 'tender', label: '招标文件全文' }] : []),
               ...(tenderDocuments.length > 1 ? tenderDocuments.map((document, index) => ({ id: document.id, label: `招标文件${index + 1}` })) : [{ id: 'tender', label: '招标文件' }]),
@@ -1745,7 +1840,7 @@ function RejectionCheckPage() {
               return (
                 <button
                   type="button"
-                  className={`document-switch-tab${isActive ? ' is-active' : ''}`}
+                  className={cn(DOCUMENT_TAB_BASE_CLASS, isActive && DOCUMENT_TAB_ACTIVE_CLASS)}
                   role="tab"
                   aria-selected={isActive}
                   aria-controls={`rejection-document-panel-${tab.id}`}
@@ -1753,66 +1848,65 @@ function RejectionCheckPage() {
                   key={tab.id}
                   onClick={() => setActiveDocumentTab(tab.id)}
                 >
-                  <strong>{tab.label}</strong>
+                  <strong className={DOCUMENT_TAB_LABEL_CLASS}>{tab.label}</strong>
                 </button>
               );
             })}
           </div>
 
-          <section
-            className="rejection-reader-card analysis-markdown-card"
+          <Card
+            className={READER_CARD_CLASS}
             role="tabpanel"
             id={`rejection-document-panel-${activeDocumentTab}`}
             aria-labelledby={`document-switch-tab-${activeDocumentTab}`}
           >
-            <div className="analysis-result-head rejection-reader-head">
-              <strong>{activeDocumentTab === 'tender' ? '招标文件正文' : activeTenderSourceDocument ? `${getTenderDocumentLabel(tenderDocuments, activeDocumentTab)}正文` : `${getBidDocumentLabel(bidDocuments, activeDocumentTab)}正文`}</strong>
-              <span>{activeDocument ? `${activeDocument.fileName} · ${sourceLabels[activeDocument.source]}` : '等待上传'}</span>
+            <div className={READER_HEAD_CLASS}>
+              <strong className={READER_HEAD_TITLE_CLASS}>{activeDocumentTab === 'tender' ? '招标文件正文' : activeTenderSourceDocument ? `${getTenderDocumentLabel(tenderDocuments, activeDocumentTab)}正文` : `${getBidDocumentLabel(bidDocuments, activeDocumentTab)}正文`}</strong>
+              <span className={READER_HEAD_META_CLASS}>{activeDocument ? `${activeDocument.fileName} · ${sourceLabels[activeDocument.source]}` : '等待上传'}</span>
             </div>
 
             {activeDocument ? (
-              <MarkdownFullscreenViewer className="markdown-viewer rejection-markdown-viewer" title={`${activeDocument.fileName}全屏查看`}>
+              <MarkdownFullscreenViewer className="markdown-viewer min-h-0" title={`${activeDocument.fileName}全屏查看`}>
                 <MarkdownRenderer>
                   {activeDocument.content}
                 </MarkdownRenderer>
               </MarkdownFullscreenViewer>
             ) : (
-              <div className="markdown-empty-state rejection-empty-reader">
-                <strong>尚未准备{activeDocumentTab === 'tender' ? '招标文件' : '投标文件'}</strong>
-                <p>{activeDocumentTab === 'tender' || activeTenderSourceDocument ? '可从技术方案读取招标文件，也可以直接上传并解析成 Markdown。' : '请上传至少一份投标文件，页面会在这里展示解析后的 Markdown 正文。'}</p>
+              <div className={READER_EMPTY_CLASS}>
+                <strong className={EMPTY_STATE_TITLE_CLASS}>尚未准备{activeDocumentTab === 'tender' ? '招标文件' : '投标文件'}</strong>
+                <p className={EMPTY_STATE_TEXT_CLASS}>{activeDocumentTab === 'tender' || activeTenderSourceDocument ? '可从技术方案读取招标文件，也可以直接上传并解析成 Markdown。' : '请上传至少一份投标文件，页面会在这里展示解析后的 Markdown 正文。'}</p>
               </div>
             )}
-          </section>
+          </Card>
         </>
       ) : step === 'items' ? (
         <>
-          <section className="rejection-result-command-bar">
+          <Card className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] px-6 py-[22px] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch">
             <div>
-              <span className="section-kicker">STEP 02</span>
-              <strong>无效与废标项</strong>
-              <p>先提取招标文件中的无效投标和废标项，再补充自定义检查项。</p>
+              <span className={SECTION_KICKER_CLASS}>STEP 02</span>
+              <strong className="mb-[5px] mt-[7px] block text-2xl tracking-[-0.025em] text-ink">无效与废标项</strong>
+              <p className="m-0 text-ink-secondary">先提取招标文件中的无效投标和废标项，再补充自定义检查项。</p>
             </div>
-            <div className={`rejection-result-status is-${visibleExtractionStatus}`}>
-              <span>{extractionStatusLabels[visibleExtractionStatus]}</span>
-              <small>{resultSourceLabel}</small>
+            <div className={cn(RESULT_STATUS_CLASS, RESULT_STATUS_TONE_CLASS[visibleExtractionStatus])}>
+              <span className={RESULT_STATUS_TITLE_CLASS}>{extractionStatusLabels[visibleExtractionStatus]}</span>
+              <small className={RESULT_STATUS_DESC_CLASS}>{resultSourceLabel}</small>
             </div>
-            <button
-              type="button"
-              className="primary-action"
+            <Button
+              size="lg"
               onClick={() => void prepareInvalidBidAndRejectionItems(Boolean(visibleExtractionContent.trim()) || visibleExtractionStatus === 'error')}
               disabled={!tenderDocument || extractionRunning}
             >
               {extractionRunning ? '解析中...' : visibleExtractionContent.trim() ? '重新解析' : '开始解析'}
-            </button>
-          </section>
+            </Button>
+          </Card>
 
-          <div className="document-switch-tabs" role="tablist" aria-label="无效与废标项内容切换">
+          <div className={DOCUMENT_TABS_CLASS} role="tablist" aria-label="无效与废标项内容切换">
             {resultTabs.map((tab) => {
               const isActive = tab.id === activeResultTab;
               return (
                 <button
                   type="button"
-                    className={`document-switch-tab${isActive ? ' is-active' : ''}`}
+                  className={cn(DOCUMENT_TAB_BASE_CLASS, isActive && DOCUMENT_TAB_ACTIVE_CLASS)}
                   role="tab"
                   aria-selected={isActive}
                   aria-controls={`rejection-result-panel-${tab.id}`}
@@ -1820,78 +1914,77 @@ function RejectionCheckPage() {
                   key={tab.id}
                   onClick={() => setActiveResultTab(tab.id)}
                 >
-                  <strong>{tab.label}</strong>
+                  <strong className={DOCUMENT_TAB_LABEL_CLASS}>{tab.label}</strong>
                 </button>
               );
             })}
           </div>
 
-          <section
-            className="rejection-reader-card rejection-result-card analysis-markdown-card"
+          <Card
+            className={READER_CARD_CLASS}
             role="tabpanel"
             id={`rejection-result-panel-${activeResultTab}`}
             aria-labelledby={`rejection-result-tab-${activeResultTab}`}
           >
-            <div className="analysis-result-head rejection-reader-head">
-              <strong>{activeResultTab === 'analysis' ? '解析结果' : '自定义检查项'}</strong>
-              <span>{activeResultTab === 'analysis' ? `${extractionStatusLabels[visibleExtractionStatus]} · ${resultSourceLabel}` : customCheckItemsDisabled ? '任务运行中暂不能修改自定义检查项，当前检查会使用启动任务时的内容' : '可填写补充检查口径、人工关注项或项目经验'}</span>
+            <div className={READER_HEAD_CLASS}>
+              <strong className={READER_HEAD_TITLE_CLASS}>{activeResultTab === 'analysis' ? '解析结果' : '自定义检查项'}</strong>
+              <span className={READER_HEAD_META_CLASS}>{activeResultTab === 'analysis' ? `${extractionStatusLabels[visibleExtractionStatus]} · ${resultSourceLabel}` : customCheckItemsDisabled ? '任务运行中暂不能修改自定义检查项，当前检查会使用启动任务时的内容' : '可填写补充检查口径、人工关注项或项目经验'}</span>
             </div>
 
             {activeResultTab === 'analysis' ? (
               visibleExtractionContent.trim() ? (
-                <MarkdownFullscreenViewer className="markdown-viewer rejection-markdown-viewer rejection-result-viewer" title="解析结果全屏查看">
+                <MarkdownFullscreenViewer className="markdown-viewer min-h-0" title="解析结果全屏查看">
                   <MarkdownRenderer>
                     {visibleExtractionContent}
                   </MarkdownRenderer>
                 </MarkdownFullscreenViewer>
               ) : (
-                <div className="markdown-empty-state rejection-empty-reader">
-                  <strong>{visibleExtractionStatus === 'error' ? invalidBidAndRejectionItems.error || '解析失败' : '等待解析无效与废标项'}</strong>
-                  <p>{extractionRunning ? '正在提取招标文件中的无效投标、废标项和可能风险。' : '进入本步骤后会自动解析；也可以点击上方“开始解析”。'}</p>
+                <div className={READER_EMPTY_CLASS}>
+                  <strong className={EMPTY_STATE_TITLE_CLASS}>{visibleExtractionStatus === 'error' ? invalidBidAndRejectionItems.error || '解析失败' : '等待解析无效与废标项'}</strong>
+                  <p className={EMPTY_STATE_TEXT_CLASS}>{extractionRunning ? '正在提取招标文件中的无效投标、废标项和可能风险。' : '进入本步骤后会自动解析；也可以点击上方“开始解析”。'}</p>
                 </div>
               )
             ) : (
               <MarkdownEditor
-                className="rejection-custom-editor"
+                className="h-full min-h-0"
                 value={customCheckItems}
                 onChange={setCustomCheckItems}
                 disabled={customCheckItemsDisabled}
                 placeholder="输入自定义检查项，例如：\n- 关注报价文件是否存在多处不一致\n- 关注资格证明材料有效期是否覆盖投标截止时间\n- 关注技术偏离表是否遗漏关键参数响应"
               />
             )}
-          </section>
+          </Card>
         </>
       ) : (
         <>
-          <section className="rejection-check-result-panel">
-            <div className="duplicate-page-title rejection-check-result-title">
+          <Card className="grid h-full min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-[18px] p-6 max-[860px]:h-auto max-[860px]:min-h-[620px] max-[860px]:p-[18px]">
+            <div className="flex min-h-[58px] items-center justify-between gap-[18px] max-[860px]:flex-col max-[860px]:items-stretch">
               <div>
-                <span className="section-kicker">STEP 03</span>
-                <h2>检查结果</h2>
+                <span className={SECTION_KICKER_CLASS}>STEP 03</span>
+                <h2 className="m-0 mt-2 text-[28px] font-bold tracking-[-0.035em] text-ink">检查结果</h2>
               </div>
-              <div className="rejection-check-result-actions">
+              <div className="flex items-center gap-2.5 max-[860px]:flex-col max-[860px]:items-stretch">
                 <button
                   type="button"
-                  className="outline-config-action"
+                  className="grid h-[42px] w-[42px] place-items-center rounded-lg border border-brand-subtle bg-brand-subtle text-brand hover:border-brand/30 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:h-5 [&_svg]:w-5 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.8] [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
                   onClick={openCheckConfigDialog}
                   aria-label="打开检查配置"
                   title="检查配置"
                 >
                   <SettingsIcon aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  className="primary-action"
+                <Button
+                  size="lg"
                   onClick={openCheckConfigDialog}
                   disabled={checkRunning || extractionRunning}
                 >
                   {checkActionLabel}
-                </button>
+                </Button>
               </div>
             </div>
 
-            <div className="rejection-check-result-tabs" role="tablist" aria-label="废标项检查结果类型">
-              {checkResultTabs.map((tab) => {
+            <div className="grid grid-cols-3 overflow-hidden rounded-lg border border-line bg-surface max-[860px]:grid-cols-1" role="tablist" aria-label="废标项检查结果类型">
+              {checkResultTabs.map((tab, index) => {
                 const isActive = tab.id === activeCheckResultTab;
                 const enabled = isCheckResultTabEnabled(tab.id, checkOptions);
                 const status: RejectionCheckTabStatus = !enabled
@@ -1910,7 +2003,11 @@ function RejectionCheckPage() {
                 return (
                   <button
                     type="button"
-                    className={`rejection-check-result-tab${isActive ? ' is-active' : ''} is-${status}`}
+                    className={cn(
+                      CHECK_TAB_BASE_CLASS,
+                      isActive ? 'bg-surface' : 'bg-transparent hover:bg-brand-subtle',
+                      index < checkResultTabs.length - 1 && 'max-[860px]:border-b max-[860px]:border-line',
+                    )}
                     role="tab"
                     aria-selected={isActive}
                     aria-controls={`rejection-check-result-panel-${tab.id}`}
@@ -1918,12 +2015,12 @@ function RejectionCheckPage() {
                     key={tab.id}
                     onClick={() => setActiveCheckResultTab(tab.id)}
                   >
-                    <span className="duplicate-analysis-tab-main">
-                      <strong>{tab.label}</strong>
-                      <em>{checkTabStatusLabels[status]}</em>
+                    <span className="flex items-center justify-between gap-3">
+                      <strong className="text-xl text-ink">{tab.label}</strong>
+                      <em className={cn('rounded-full px-[9px] py-[5px] text-xs font-extrabold not-italic', CHECK_TAB_TONE_CLASS[status])}>{checkTabStatusLabels[status]}</em>
                     </span>
-                    <span className="duplicate-analysis-progress" aria-label={`${tab.label}检查进度 ${progress}%`}>
-                      <span style={{ width: `${progress}%` }} />
+                    <span className="block h-2 overflow-hidden rounded-full bg-brand-subtle" aria-label={`${tab.label}检查进度 ${progress}%`}>
+                      <span className="block h-full rounded-full bg-surface" style={{ width: `${progress}%` }} />
                     </span>
                   </button>
                 );
@@ -1931,109 +2028,116 @@ function RejectionCheckPage() {
             </div>
 
             <div
-              className={`rejection-check-result-content${isCheckResultTabEnabled(activeCheckResult.id, checkOptions) ? ' is-rejection-list' : ''}`}
+              className={cn(
+                'flex min-h-0 flex-col overflow-auto rounded-lg border border-line bg-surface',
+                isCheckResultTabEnabled(activeCheckResult.id, checkOptions)
+                  ? 'justify-start gap-[18px] p-6 max-[860px]:p-[18px]'
+                  : 'justify-center p-[34px]',
+              )}
               role="tabpanel"
               id={`rejection-check-result-panel-${activeCheckResult.id}`}
               aria-labelledby={`rejection-check-result-tab-${activeCheckResult.id}`}
             >
               {activeCheckResult.id === 'rejection' ? (
                 <>
-                  <div className="rejection-finding-summary">
+                  <div className={CHECK_SUMMARY_CLASS}>
                     <div>
-                      <span className="section-kicker">废标项检查</span>
-                      <h3>{visibleRejectionCheckStatus === 'running' ? '正在检查投标文件' : '废标项检查结果'}</h3>
-                      <p>{rejectionCheckSummaryText}</p>
+                      <span className={SECTION_KICKER_CLASS}>废标项检查</span>
+                      <h3 className={CHECK_SUMMARY_TITLE_CLASS}>{visibleRejectionCheckStatus === 'running' ? '正在检查投标文件' : '废标项检查结果'}</h3>
+                      <p className={CHECK_SUMMARY_TEXT_CLASS}>{rejectionCheckSummaryText}</p>
                     </div>
-                    <div className={`rejection-result-status is-${visibleRejectionCheckStatus}`}>
-                      <span>{checkRunStatusLabels[visibleRejectionCheckStatus]}</span>
-                      <small>{visibleRejectionCheckStatus === 'success' ? `${visibleRejectionFindings.length} 个风险项` : rejectionCheckResult.progressMessage || '等待执行'}</small>
+                    <div className={cn(RESULT_STATUS_CLASS, RESULT_STATUS_TONE_CLASS[visibleRejectionCheckStatus])}>
+                      <span className={RESULT_STATUS_TITLE_CLASS}>{checkRunStatusLabels[visibleRejectionCheckStatus]}</span>
+                      <small className={RESULT_STATUS_DESC_CLASS}>{visibleRejectionCheckStatus === 'success' ? `${visibleRejectionFindings.length} 个风险项` : rejectionCheckResult.progressMessage || '等待执行'}</small>
                     </div>
                   </div>
                   {renderBidResultFilter(visibleRejectionFindings)}
 
                   {visibleRejectionCheckStatus === 'running' ? (
-                    <div className="markdown-empty-state rejection-finding-empty">
-                      <strong>AI 正在执行三轮检查</strong>
-                      <p>{rejectionCheckResult.progressMessage || '正在分析检查范围、逐项核查投标文件并补充定稿。'}</p>
+                    <div className={FINDING_EMPTY_CLASS}>
+                      <strong className={EMPTY_STATE_TITLE_CLASS}>AI 正在执行三轮检查</strong>
+                      <p className={EMPTY_STATE_TEXT_CLASS}>{rejectionCheckResult.progressMessage || '正在分析检查范围、逐项核查投标文件并补充定稿。'}</p>
                     </div>
                   ) : visibleRejectionCheckStatus === 'error' ? (
-                    <div className="markdown-empty-state rejection-finding-empty is-error">
-                      <strong>{rejectionCheckResult.error || '废标项检查失败'}</strong>
-                      <p>请确认模型配置可用，或重新检查当前投标文件。</p>
-                      <button type="button" className="secondary-action" onClick={() => retrySingleCheck('rejection')} disabled={checkRunning || extractionRunning || !bidDocuments.length || visibleExtractionStatus !== 'success' || !currentRejectionCheckInputSignature}>
+                    <div className={FINDING_EMPTY_CLASS}>
+                      <strong className={EMPTY_STATE_TITLE_CLASS}>{rejectionCheckResult.error || '废标项检查失败'}</strong>
+                      <p className={EMPTY_STATE_TEXT_CLASS}>请确认模型配置可用，或重新检查当前投标文件。</p>
+                      <Button variant="secondary" size="lg" onClick={() => retrySingleCheck('rejection')} disabled={checkRunning || extractionRunning || !bidDocuments.length || visibleExtractionStatus !== 'success' || !currentRejectionCheckInputSignature}>
                         重新检查废标项
-                      </button>
+                      </Button>
                     </div>
                   ) : filterFindingsByActiveBid(visibleRejectionFindings).length ? (
                     renderRejectionFindingGroups(visibleRejectionFindings)
                   ) : (
-                    <div className="markdown-empty-state rejection-finding-empty">
-                      <strong>{visibleRejectionCheckStatus === 'success' ? '暂未发现废标项风险' : hasStaleRejectionCheckResult ? '检查输入已变化' : '等待废标项检查'}</strong>
-                      <p>{rejectionCheckSummaryText}</p>
+                    <div className={FINDING_EMPTY_CLASS}>
+                      <strong className={EMPTY_STATE_TITLE_CLASS}>{visibleRejectionCheckStatus === 'success' ? '暂未发现废标项风险' : hasStaleRejectionCheckResult ? '检查输入已变化' : '等待废标项检查'}</strong>
+                      <p className={EMPTY_STATE_TEXT_CLASS}>{rejectionCheckSummaryText}</p>
                     </div>
                   )}
                 </>
               ) : activeCheckResult.id === 'typo' ? renderTypoCheckContent() : renderLogicCheckContent()}
             </div>
-          </section>
+          </Card>
 
           <Dialog.Root open={checkConfigDialogOpen} onOpenChange={setCheckConfigDialogOpen}>
             <Dialog.Portal>
               <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-              <Dialog.Content className="content-generation-config-card rejection-check-config-card">
-                <div className="content-regenerate-card-head">
-                  <span className="section-kicker">检查配置</span>
-                  <Dialog.Title>检查结果配置</Dialog.Title>
+              <Dialog.Content className={CHECK_CONFIG_CARD_CLASS}>
+                <div className="grid flex-none gap-2">
+                  <span className={SECTION_KICKER_CLASS}>检查配置</span>
+                  <Dialog.Title className="m-0 text-[22px] font-bold tracking-[-0.02em] text-ink">检查结果配置</Dialog.Title>
                 </div>
 
-                <div className="content-generation-config-list">
-                  <label className="content-generation-config-row">
+                <div className={CHECK_CONFIG_LIST_CLASS}>
+                  <label className={CHECK_CONFIG_ROW_CLASS}>
                     <span>
                       <strong>废标项检查</strong>
                       <small>基于招标文件无效与废标项检查投标文件响应风险，默认必选。</small>
                     </span>
-                    <Switch.Root className="content-generation-switch" checked disabled aria-label="废标项检查">
-                      <Switch.Thumb className="content-generation-switch-thumb" />
+                    <Switch.Root className={CHECK_CONFIG_SWITCH_CLASS} checked disabled aria-label="废标项检查">
+                      <Switch.Thumb className={CHECK_CONFIG_SWITCH_THUMB_CLASS} />
                     </Switch.Root>
                   </label>
-                  <label className="content-generation-config-row">
+                  <label className={CHECK_CONFIG_ROW_CLASS}>
                     <span>
                       <strong>错别字检查</strong>
                       <small>检查投标文件中的错别字、明显别字和文字疏漏。</small>
                     </span>
                     <Switch.Root
-                      className="content-generation-switch"
+                      className={CHECK_CONFIG_SWITCH_CLASS}
                       checked={draftCheckOptions.typoCheck}
                       onCheckedChange={(checked) => setDraftCheckOptions((prev) => ({ ...prev, typoCheck: checked }))}
                       aria-label="错别字检查"
                     >
-                      <Switch.Thumb className="content-generation-switch-thumb" />
+                      <Switch.Thumb className={CHECK_CONFIG_SWITCH_THUMB_CLASS} />
                     </Switch.Root>
                   </label>
-                  <label className="content-generation-config-row">
+                  <label className={CHECK_CONFIG_ROW_CLASS}>
                     <span>
                       <strong>逻辑谬误检查</strong>
                       <small>检查前后矛盾、逻辑不一致和表述漏洞。</small>
                     </span>
                     <Switch.Root
-                      className="content-generation-switch"
+                      className={CHECK_CONFIG_SWITCH_CLASS}
                       checked={draftCheckOptions.logicCheck}
                       onCheckedChange={(checked) => setDraftCheckOptions((prev) => ({ ...prev, logicCheck: checked }))}
                       aria-label="逻辑谬误检查"
                     >
-                      <Switch.Thumb className="content-generation-switch-thumb" />
+                      <Switch.Thumb className={CHECK_CONFIG_SWITCH_THUMB_CLASS} />
                     </Switch.Root>
                   </label>
                 </div>
 
-                <div className="content-regenerate-actions">
-                  <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-                  <button type="button" className="secondary-action" onClick={saveCheckOptions}>
+                <div className={CHECK_CONFIG_ACTIONS_CLASS}>
+                  <Dialog.Close asChild>
+                    <Button variant="secondary" size="lg">取消</Button>
+                  </Dialog.Close>
+                  <Button variant="secondary" size="lg" onClick={saveCheckOptions}>
                     保存配置
-                  </button>
-                  <button type="button" className="primary-action" onClick={startCheckWithOptions} disabled={checkRunning || extractionRunning || !bidDocuments.length || (draftCheckOptions.rejectionCheck && (visibleExtractionStatus !== 'success' || !currentRejectionCheckInputSignature))}>
+                  </Button>
+                  <Button size="lg" onClick={startCheckWithOptions} disabled={checkRunning || extractionRunning || !bidDocuments.length || (draftCheckOptions.rejectionCheck && (visibleExtractionStatus !== 'success' || !currentRejectionCheckInputSignature))}>
                     {checkActionLabel}
-                  </button>
+                  </Button>
                 </div>
               </Dialog.Content>
             </Dialog.Portal>

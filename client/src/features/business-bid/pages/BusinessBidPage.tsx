@@ -1,6 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useToast } from '../../../shared/ui';
-import { AlertBanner, PageHeader, Tabs } from '../../../shared/ui/primitives';
+import {
+  AlertBanner,
+  Button,
+  Card,
+  DataTable,
+  Input,
+  PageHeader,
+  Select,
+  Tabs,
+  Textarea,
+  type DataTableColumn,
+} from '../../../shared/ui/primitives';
 import { pageShell } from '../../../shared/ui/patterns';
 import {
   businessBidApi,
@@ -38,6 +49,11 @@ interface ScheduleRow {
   periodMultiplier: string;
   unitPrice: string;
   category: string;
+}
+
+interface ObjectTableRow {
+  key: number;
+  row: Record<string, unknown>;
 }
 
 const OTHER_CATEGORY_LABELS: Record<string, string> = {
@@ -99,6 +115,23 @@ const APPENDIX_SAMPLES: Record<string, { tableId: string; title: string; precisi
   },
 };
 
+const tableWrapClass = 'overflow-x-auto rounded-lg border border-line';
+const tableClass = 'w-full border-collapse whitespace-nowrap text-xs';
+const editableTableClass = `${tableClass} [&_td]:min-w-[110px] [&_td:first-child]:min-w-[140px]`;
+const tableHeadLeftClass = 'border-b border-line bg-surface-subtle px-2.5 py-2 text-left font-bold text-ink-secondary';
+const tableHeadRightClass = 'border-b border-line bg-surface-subtle px-2.5 py-2 text-right font-bold text-ink-secondary';
+const tableBodyClass = 'divide-y divide-line';
+const tableCellLeftClass = 'px-2.5 py-2 text-left align-middle tabular-nums text-ink';
+const tableCellRightClass = 'px-2.5 py-2 text-right align-middle tabular-nums text-ink';
+const tableInputClass = 'h-auto rounded-lg border-line bg-surface px-2 py-1.5 text-xs';
+const tableNumericInputClass = `${tableInputClass} text-right tabular-nums`;
+const tableSelectClass = 'h-auto rounded-lg border-line bg-surface py-1.5 pl-2 pr-[42px] text-xs';
+const linkButtonBaseClass = 'h-auto px-0 py-0.5 text-xs font-normal hover:bg-transparent hover:underline';
+const linkButtonToneClass: Record<'default' | 'danger', string> = {
+  default: 'text-brand hover:text-brand',
+  danger: 'text-[var(--status-danger)] hover:text-[var(--status-danger)]',
+};
+
 function apiErrorMessage(error: unknown, fallback: string): string {
   const data = (error as { response?: { data?: { error?: unknown; details?: { suggested_scale_factor?: unknown } } } } | null)?.response?.data;
   let message = String(data?.error || (error instanceof Error ? error.message : '') || fallback).trim() || fallback;
@@ -121,6 +154,15 @@ function fillBoqLine(row: BoqRow, key: keyof BoqRow, value: string): BoqRow {
   return { ...row, [key]: value };
 }
 
+function isNumericCellValue(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'string') return false;
+  const text = value.trim();
+  if (!/^-?\d+(?:\.\d+)?$/u.test(text)) return false;
+  // 项目编码等前导零字符串不按数值列右对齐。
+  return !/^-?0\d/u.test(text);
+}
+
 function TableActions({
   onAdd,
   onRemove,
@@ -133,9 +175,27 @@ function TableActions({
   disabled: boolean;
 }) {
   return (
-    <div className="bid-calc-row-actions">
-      <button type="button" className="bid-calc-link-button" onClick={onAdd} disabled={disabled}>+ {addLabel}</button>
-      {onRemove && <button type="button" className="bid-calc-link-button is-danger" onClick={onRemove} disabled={disabled}>删除最后一行</button>}
+    <div className="flex flex-wrap gap-2">
+      <Button
+        variant="ghost"
+        size="sm"
+        className={`${linkButtonBaseClass} ${linkButtonToneClass.default}`}
+        onClick={onAdd}
+        disabled={disabled}
+      >
+        + {addLabel}
+      </Button>
+      {onRemove && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`${linkButtonBaseClass} ${linkButtonToneClass.danger}`}
+          onClick={onRemove}
+          disabled={disabled}
+        >
+          删除最后一行
+        </Button>
+      )}
     </div>
   );
 }
@@ -146,26 +206,30 @@ function ObjectTable({ rows, emptyText = '暂无数据' }: { rows: Array<Record<
     for (const row of rows) for (const key of Object.keys(row)) keys.add(key);
     return [...keys];
   }, [rows]);
-  if (!rows.length) return <p className="bid-calc-empty">{emptyText}</p>;
-  return (
-    <div className="bid-calc-table-wrap">
-      <table className="bid-calc-table">
-        <thead>
-          <tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={index}>
-              {columns.map((column) => {
-                const value = row[column];
-                return <td key={column}>{typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '')}</td>;
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+  const indexedRows = useMemo<ObjectTableRow[]>(
+    () => rows.map((row, index) => ({ key: index, row })),
+    [rows],
   );
+  const dataColumns = useMemo<DataTableColumn<ObjectTableRow>[]>(
+    () => columns.map((column) => {
+      const values = rows
+        .map((row) => row[column])
+        .filter((value) => value !== undefined && value !== null && value !== '');
+      const numeric = values.length > 0 && values.every(isNumericCellValue);
+      return {
+        key: column,
+        header: column,
+        align: numeric ? 'right' : 'left',
+        render: ({ row }) => {
+          const value = row[column];
+          return typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '');
+        },
+      };
+    }),
+    [columns, rows],
+  );
+  if (!rows.length) return <p className="text-center text-xs text-ink-muted">{emptyText}</p>;
+  return <DataTable columns={dataColumns} rows={indexedRows} rowKey={(item) => item.key} />;
 }
 
 function BusinessBidPage() {
@@ -388,44 +452,50 @@ function BusinessBidPage() {
       {error && <AlertBanner tone="danger">{error}</AlertBanner>}
 
       {tab === 'boq' && (
-        <section className="bid-calc-panel">
-          <div className="bid-calc-panel-head">
+        <Card className="grid gap-4 px-[26px] pb-[26px] pt-[22px] shadow-none">
+          <div className="flex items-start justify-between gap-[18px] max-[900px]:flex-col">
             <div>
-              <h2>建设工程清单计价</h2>
-              <p>适用于分部分项、单价措施、总价措施、其他项目、规费与税金汇总。所有金额按整数分四舍五入，避免浮点误差。</p>
+              <h2 className="m-0 text-[22px] tracking-[-0.02em]">建设工程清单计价</h2>
+              <p className="mb-0 mt-[5px] max-w-[640px] text-[13px] leading-[1.6] text-ink-secondary">适用于分部分项、单价措施、总价措施、其他项目、规费与税金汇总。所有金额按整数分四舍五入，避免浮点误差。</p>
             </div>
-            <button type="button" className="bid-calc-ghost" onClick={fillBoqExample} disabled={busy !== null}>填入示例</button>
+            <Button variant="outline" onClick={fillBoqExample} disabled={busy !== null}>填入示例</Button>
           </div>
 
-          <div className="bid-calc-form-grid">
-            <label>
+          <div className="grid grid-cols-3 gap-3 max-[900px]:grid-cols-1">
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>项目名称</span>
-              <input value={boqProject} onChange={(event) => setBoqProject(event.target.value)} disabled={busy !== null} />
+              <Input value={boqProject} onChange={(event) => setBoqProject(event.target.value)} disabled={busy !== null} />
             </label>
-            <label>
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>税率（%）</span>
-              <input type="number" step="0.01" min="0" max="100" value={boqTax} onChange={(event) => setBoqTax(event.target.value)} disabled={busy !== null} />
+              <Input className="text-right tabular-nums" type="number" step="0.01" min="0" max="100" value={boqTax} onChange={(event) => setBoqTax(event.target.value)} disabled={busy !== null} />
             </label>
-            <label>
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>最高投标限价（元，可空）</span>
-              <input value={boqLimit} inputMode="decimal" onChange={(event) => setBoqLimit(event.target.value)} disabled={busy !== null} />
+              <Input className="text-right tabular-nums" value={boqLimit} inputMode="decimal" onChange={(event) => setBoqLimit(event.target.value)} disabled={busy !== null} />
             </label>
           </div>
 
-          <h3>分部分项清单</h3>
-          <div className="bid-calc-table-wrap">
-            <table className="bid-calc-table is-editable">
+          <h3 className="mb-0 mt-2 text-[15px]">分部分项清单</h3>
+          <div className={tableWrapClass}>
+            <table className={editableTableClass}>
               <thead>
-                <tr><th>项目编码</th><th>项目名称</th><th>单位</th><th>工程量</th><th>综合单价（元）</th></tr>
+                <tr>
+                  <th className={tableHeadLeftClass}>项目编码</th>
+                  <th className={tableHeadLeftClass}>项目名称</th>
+                  <th className={tableHeadLeftClass}>单位</th>
+                  <th className={tableHeadRightClass}>工程量</th>
+                  <th className={tableHeadRightClass}>综合单价（元）</th>
+                </tr>
               </thead>
-              <tbody>
+              <tbody className={tableBodyClass}>
                 {subRows.map((row, index) => (
                   <tr key={index}>
-                    <td><input value={row.code} onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'code', event.target.value) : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.name} onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'name', event.target.value) : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.unit} onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'unit', event.target.value) : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.quantity} inputMode="decimal" onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'quantity', event.target.value) : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.unitPrice} inputMode="decimal" onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'unitPrice', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.code} onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'code', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.name} onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'name', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.unit} onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'unit', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.quantity} inputMode="decimal" onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'quantity', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.unitPrice} inputMode="decimal" onChange={(event) => setSubRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'unitPrice', event.target.value) : item)))} disabled={busy !== null} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -438,23 +508,29 @@ function BusinessBidPage() {
             onRemove={subRows.length > 1 ? () => setSubRows((current) => current.slice(0, -1)) : undefined}
           />
 
-          <h3>单价措施项目</h3>
-          <div className="bid-calc-table-wrap">
-            <table className="bid-calc-table is-editable">
+          <h3 className="mb-0 mt-2 text-[15px]">单价措施项目</h3>
+          <div className={tableWrapClass}>
+            <table className={editableTableClass}>
               <thead>
-                <tr><th>项目编码</th><th>项目名称</th><th>单位</th><th>工程量</th><th>综合单价（元）</th></tr>
+                <tr>
+                  <th className={tableHeadLeftClass}>项目编码</th>
+                  <th className={tableHeadLeftClass}>项目名称</th>
+                  <th className={tableHeadLeftClass}>单位</th>
+                  <th className={tableHeadRightClass}>工程量</th>
+                  <th className={tableHeadRightClass}>综合单价（元）</th>
+                </tr>
               </thead>
-              <tbody>
+              <tbody className={tableBodyClass}>
                 {unitRows.length ? unitRows.map((row, index) => (
                   <tr key={index}>
-                    <td><input value={row.code} onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'code', event.target.value) : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.name} onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'name', event.target.value) : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.unit} onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'unit', event.target.value) : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.quantity} inputMode="decimal" onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'quantity', event.target.value) : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.unitPrice} inputMode="decimal" onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'unitPrice', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.code} onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'code', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.name} onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'name', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.unit} onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'unit', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.quantity} inputMode="decimal" onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'quantity', event.target.value) : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.unitPrice} inputMode="decimal" onChange={(event) => setUnitRows((current) => current.map((item, i) => (i === index ? fillBoqLine(item, 'unitPrice', event.target.value) : item)))} disabled={busy !== null} /></td>
                   </tr>
                 )) : (
-                  <tr><td colSpan={5} className="bid-calc-empty">暂无单价措施项目，可点击下方按钮添加。</td></tr>
+                  <tr><td colSpan={5} className="px-2.5 py-2 text-center text-xs text-ink-muted">暂无单价措施项目，可点击下方按钮添加。</td></tr>
                 )}
               </tbody>
             </table>
@@ -466,19 +542,19 @@ function BusinessBidPage() {
             onRemove={unitRows.length ? () => setUnitRows((current) => current.slice(0, -1)) : undefined}
           />
 
-          <div className="bid-calc-two-columns">
+          <div className="grid grid-cols-2 gap-[18px] max-[900px]:grid-cols-1">
             <div>
-              <h3>总价措施项目</h3>
-              <div className="bid-calc-table-wrap">
-                <table className="bid-calc-table is-editable">
-                  <thead><tr><th>项目名称</th><th>金额（元）</th></tr></thead>
-                  <tbody>
+              <h3 className="mb-0 mt-2 text-[15px]">总价措施项目</h3>
+              <div className={`${tableWrapClass} mt-2`}>
+                <table className={editableTableClass}>
+                  <thead><tr><th className={tableHeadLeftClass}>项目名称</th><th className={tableHeadRightClass}>金额（元）</th></tr></thead>
+                  <tbody className={tableBodyClass}>
                     {lumpRows.length ? lumpRows.map((row, index) => (
                       <tr key={index}>
-                        <td><input value={row.name} onChange={(event) => setLumpRows((current) => current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)))} disabled={busy !== null} /></td>
-                        <td><input value={row.amount} inputMode="decimal" onChange={(event) => setLumpRows((current) => current.map((item, i) => (i === index ? { ...item, amount: event.target.value } : item)))} disabled={busy !== null} /></td>
+                        <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.name} onChange={(event) => setLumpRows((current) => current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)))} disabled={busy !== null} /></td>
+                        <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.amount} inputMode="decimal" onChange={(event) => setLumpRows((current) => current.map((item, i) => (i === index ? { ...item, amount: event.target.value } : item)))} disabled={busy !== null} /></td>
                       </tr>
-                    )) : <tr><td colSpan={2} className="bid-calc-empty">暂无总价措施项目。</td></tr>}
+                    )) : <tr><td colSpan={2} className="px-2.5 py-2 text-center text-xs text-ink-muted">暂无总价措施项目。</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -490,17 +566,17 @@ function BusinessBidPage() {
               />
             </div>
             <div>
-              <h3>规费</h3>
-              <div className="bid-calc-table-wrap">
-                <table className="bid-calc-table is-editable">
-                  <thead><tr><th>项目名称</th><th>金额（元）</th></tr></thead>
-                  <tbody>
+              <h3 className="mb-0 mt-2 text-[15px]">规费</h3>
+              <div className={`${tableWrapClass} mt-2`}>
+                <table className={editableTableClass}>
+                  <thead><tr><th className={tableHeadLeftClass}>项目名称</th><th className={tableHeadRightClass}>金额（元）</th></tr></thead>
+                  <tbody className={tableBodyClass}>
                     {regRows.length ? regRows.map((row, index) => (
                       <tr key={index}>
-                        <td><input value={row.name} onChange={(event) => setRegRows((current) => current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)))} disabled={busy !== null} /></td>
-                        <td><input value={row.amount} inputMode="decimal" onChange={(event) => setRegRows((current) => current.map((item, i) => (i === index ? { ...item, amount: event.target.value } : item)))} disabled={busy !== null} /></td>
+                        <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.name} onChange={(event) => setRegRows((current) => current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)))} disabled={busy !== null} /></td>
+                        <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.amount} inputMode="decimal" onChange={(event) => setRegRows((current) => current.map((item, i) => (i === index ? { ...item, amount: event.target.value } : item)))} disabled={busy !== null} /></td>
                       </tr>
-                    )) : <tr><td colSpan={2} className="bid-calc-empty">暂无规费项目。</td></tr>}
+                    )) : <tr><td colSpan={2} className="px-2.5 py-2 text-center text-xs text-ink-muted">暂无规费项目。</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -513,22 +589,22 @@ function BusinessBidPage() {
             </div>
           </div>
 
-          <h3>其他项目</h3>
-          <div className="bid-calc-table-wrap">
-            <table className="bid-calc-table is-editable">
-              <thead><tr><th>类别</th><th>项目名称</th><th>金额（元）</th></tr></thead>
-              <tbody>
+          <h3 className="mb-0 mt-2 text-[15px]">其他项目</h3>
+          <div className={tableWrapClass}>
+            <table className={editableTableClass}>
+              <thead><tr><th className={tableHeadLeftClass}>类别</th><th className={tableHeadLeftClass}>项目名称</th><th className={tableHeadRightClass}>金额（元）</th></tr></thead>
+              <tbody className={tableBodyClass}>
                 {otherRows.length ? otherRows.map((row, index) => (
                   <tr key={index}>
-                    <td>
-                      <select value={row.category} onChange={(event) => setOtherRows((current) => current.map((item, i) => (i === index ? { ...item, category: event.target.value } : item)))} disabled={busy !== null}>
+                    <td className={tableCellLeftClass}>
+                      <Select className={tableSelectClass} value={row.category} onChange={(event) => setOtherRows((current) => current.map((item, i) => (i === index ? { ...item, category: event.target.value } : item)))} disabled={busy !== null}>
                         {Object.entries(OTHER_CATEGORY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                      </select>
+                      </Select>
                     </td>
-                    <td><input value={row.name} onChange={(event) => setOtherRows((current) => current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)))} disabled={busy !== null} /></td>
-                    <td><input value={row.amount} inputMode="decimal" onChange={(event) => setOtherRows((current) => current.map((item, i) => (i === index ? { ...item, amount: event.target.value } : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.name} onChange={(event) => setOtherRows((current) => current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)))} disabled={busy !== null} /></td>
+                    <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.amount} inputMode="decimal" onChange={(event) => setOtherRows((current) => current.map((item, i) => (i === index ? { ...item, amount: event.target.value } : item)))} disabled={busy !== null} /></td>
                   </tr>
-                )) : <tr><td colSpan={3} className="bid-calc-empty">暂无其他项目。</td></tr>}
+                )) : <tr><td colSpan={3} className="px-2.5 py-2 text-center text-xs text-ink-muted">暂无其他项目。</td></tr>}
               </tbody>
             </table>
           </div>
@@ -539,20 +615,20 @@ function BusinessBidPage() {
             onRemove={otherRows.length ? () => setOtherRows((current) => current.slice(0, -1)) : undefined}
           />
 
-          <div className="bid-calc-actions">
-            <button type="button" className="bid-calc-primary" onClick={() => void submitBoq()} disabled={busy !== null}>
+          <div className="flex justify-end gap-2.5">
+            <Button onClick={() => void submitBoq()} disabled={busy !== null}>
               {busy === 'boq' ? '计算中…' : '计算清单总价'}
-            </button>
+            </Button>
           </div>
 
           {boqResult && (
-            <div className="bid-calc-result">
-              <div className="bid-calc-total-card">
-                <span>含税投标总价</span>
-                <strong>¥ {boqResult.summary.bid_total}</strong>
-                <p>人民币大写：{boqResult.summary.bid_total_uppercase}</p>
+            <div className="grid gap-3.5 pt-1.5">
+              <div className="grid gap-1.5 rounded-lg border border-brand/25 bg-surface px-[22px] py-5">
+                <span className="text-[13px] text-ink-secondary">含税投标总价</span>
+                <strong className="text-[30px] tracking-[-0.02em] tabular-nums text-brand">¥ {boqResult.summary.bid_total}</strong>
+                <p className="m-0 font-bold text-ink">人民币大写：{boqResult.summary.bid_total_uppercase}</p>
               </div>
-              <div className="bid-calc-metrics">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2.5">
                 {[
                   ['分部分项合计', boqResult.summary.sub_total],
                   ['措施项目合计', boqResult.summary.measure_total],
@@ -560,48 +636,60 @@ function BusinessBidPage() {
                   ['规费合计', boqResult.summary.regulatory_fee_total],
                   ['税前造价', boqResult.summary.pre_tax_total],
                   [`税金（${(boqResult.tax_rate * 100).toFixed(2)}%）`, boqResult.summary.tax_amount],
-                ].map(([label, value]) => <article key={label}><span>{label}</span><strong>¥ {value}</strong></article>)}
+                ].map(([label, value]) => (
+                  <article key={label} className="grid gap-[5px] rounded-lg border border-line bg-surface-subtle px-3.5 py-3">
+                    <span className="text-xs text-ink-secondary">{label}</span>
+                    <strong className="text-[15px] tabular-nums">¥ {value}</strong>
+                  </article>
+                ))}
               </div>
-              <h3>分部分项明细</h3>
+              <h3 className="mb-0 mt-2 text-[15px]">分部分项明细</h3>
               <ObjectTable rows={(boqResult.sub_items as Array<Record<string, unknown>>) || []} />
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       {tab === 'schedule' && (
-        <section className="bid-calc-panel">
-          <div className="bid-calc-panel-head">
+        <Card className="grid gap-4 px-[26px] pb-[26px] pt-[22px] shadow-none">
+          <div className="flex items-start justify-between gap-[18px] max-[900px]:flex-col">
             <div>
-              <h2>货物 / 服务分项报价</h2>
-              <p>按数量、周期倍数、单价精确计算各行合价与投标总价，支持分类小计与最高限价核验。</p>
+              <h2 className="m-0 text-[22px] tracking-[-0.02em]">货物 / 服务分项报价</h2>
+              <p className="mb-0 mt-[5px] max-w-[640px] text-[13px] leading-[1.6] text-ink-secondary">按数量、周期倍数、单价精确计算各行合价与投标总价，支持分类小计与最高限价核验。</p>
             </div>
-            <button type="button" className="bid-calc-ghost" onClick={fillScheduleExample} disabled={busy !== null}>填入示例</button>
+            <Button variant="outline" onClick={fillScheduleExample} disabled={busy !== null}>填入示例</Button>
           </div>
-          <div className="bid-calc-form-grid">
-            <label>
+          <div className="grid grid-cols-3 gap-3 max-[900px]:grid-cols-1">
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>项目名称</span>
-              <input value={scheduleProject} onChange={(event) => setScheduleProject(event.target.value)} disabled={busy !== null} />
+              <Input value={scheduleProject} onChange={(event) => setScheduleProject(event.target.value)} disabled={busy !== null} />
             </label>
-            <label>
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>最高投标限价（元，可空）</span>
-              <input value={scheduleLimit} inputMode="decimal" onChange={(event) => setScheduleLimit(event.target.value)} disabled={busy !== null} />
+              <Input className="text-right tabular-nums" value={scheduleLimit} inputMode="decimal" onChange={(event) => setScheduleLimit(event.target.value)} disabled={busy !== null} />
             </label>
           </div>
-          <div className="bid-calc-table-wrap">
-            <table className="bid-calc-table is-editable">
+          <div className={tableWrapClass}>
+            <table className={editableTableClass}>
               <thead>
-                <tr><th>名称</th><th>单位</th><th>数量</th><th>周期倍数</th><th>单价（元）</th><th>分类（可空）</th></tr>
+                <tr>
+                  <th className={tableHeadLeftClass}>名称</th>
+                  <th className={tableHeadLeftClass}>单位</th>
+                  <th className={tableHeadRightClass}>数量</th>
+                  <th className={tableHeadRightClass}>周期倍数</th>
+                  <th className={tableHeadRightClass}>单价（元）</th>
+                  <th className={tableHeadLeftClass}>分类（可空）</th>
+                </tr>
               </thead>
-              <tbody>
+              <tbody className={tableBodyClass}>
                 {scheduleRows.map((row, index) => (
                   <tr key={index}>
-                    <td><input value={row.name} onChange={(event) => updateScheduleRow(index, { name: event.target.value })} disabled={busy !== null} /></td>
-                    <td><input value={row.unit} onChange={(event) => updateScheduleRow(index, { unit: event.target.value })} disabled={busy !== null} /></td>
-                    <td><input value={row.quantity} inputMode="decimal" onChange={(event) => updateScheduleRow(index, { quantity: event.target.value })} disabled={busy !== null} /></td>
-                    <td><input value={row.periodMultiplier} inputMode="decimal" onChange={(event) => updateScheduleRow(index, { periodMultiplier: event.target.value })} disabled={busy !== null} /></td>
-                    <td><input value={row.unitPrice} inputMode="decimal" onChange={(event) => updateScheduleRow(index, { unitPrice: event.target.value })} disabled={busy !== null} /></td>
-                    <td><input value={row.category} onChange={(event) => updateScheduleRow(index, { category: event.target.value })} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.name} onChange={(event) => updateScheduleRow(index, { name: event.target.value })} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.unit} onChange={(event) => updateScheduleRow(index, { unit: event.target.value })} disabled={busy !== null} /></td>
+                    <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.quantity} inputMode="decimal" onChange={(event) => updateScheduleRow(index, { quantity: event.target.value })} disabled={busy !== null} /></td>
+                    <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.periodMultiplier} inputMode="decimal" onChange={(event) => updateScheduleRow(index, { periodMultiplier: event.target.value })} disabled={busy !== null} /></td>
+                    <td className={tableCellRightClass}><Input className={tableNumericInputClass} value={row.unitPrice} inputMode="decimal" onChange={(event) => updateScheduleRow(index, { unitPrice: event.target.value })} disabled={busy !== null} /></td>
+                    <td className={tableCellLeftClass}><Input className={tableInputClass} value={row.category} onChange={(event) => updateScheduleRow(index, { category: event.target.value })} disabled={busy !== null} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -613,121 +701,125 @@ function BusinessBidPage() {
             onAdd={() => setScheduleRows((current) => [...current, emptyScheduleRow()])}
             onRemove={scheduleRows.length > 1 ? () => setScheduleRows((current) => current.slice(0, -1)) : undefined}
           />
-          <div className="bid-calc-actions">
-            <button type="button" className="bid-calc-primary" onClick={() => void submitSchedule()} disabled={busy !== null}>
+          <div className="flex justify-end gap-2.5">
+            <Button onClick={() => void submitSchedule()} disabled={busy !== null}>
               {busy === 'schedule' ? '计算中…' : '计算分项报价'}
-            </button>
+            </Button>
           </div>
           {scheduleResult && (
-            <div className="bid-calc-result">
-              <div className="bid-calc-total-card">
-                <span>投标总价</span>
-                <strong>¥ {scheduleResult.summary.bid_total}</strong>
-                <p>人民币大写：{scheduleResult.summary.bid_total_uppercase}</p>
+            <div className="grid gap-3.5 pt-1.5">
+              <div className="grid gap-1.5 rounded-lg border border-brand/25 bg-surface px-[22px] py-5">
+                <span className="text-[13px] text-ink-secondary">投标总价</span>
+                <strong className="text-[30px] tracking-[-0.02em] tabular-nums text-brand">¥ {scheduleResult.summary.bid_total}</strong>
+                <p className="m-0 font-bold text-ink">人民币大写：{scheduleResult.summary.bid_total_uppercase}</p>
               </div>
               {scheduleResult.category_subtotals.length > 0 && (
-                <div className="bid-calc-metrics">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2.5">
                   {scheduleResult.category_subtotals.map((item) => (
-                    <article key={item.category}><span>{item.category}（{item.item_count} 项）</span><strong>¥ {item.subtotal}</strong></article>
+                    <article key={item.category} className="grid gap-[5px] rounded-lg border border-line bg-surface-subtle px-3.5 py-3">
+                      <span className="text-xs text-ink-secondary">{item.category}（{item.item_count} 项）</span>
+                      <strong className="text-[15px] tabular-nums">¥ {item.subtotal}</strong>
+                    </article>
                   ))}
                 </div>
               )}
-              <h3>报价明细</h3>
+              <h3 className="mb-0 mt-2 text-[15px]">报价明细</h3>
               <ObjectTable rows={scheduleResult.items} />
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       {tab === 'total' && (
-        <section className="bid-calc-panel">
-          <div className="bid-calc-panel-head">
+        <Card className="grid gap-4 px-[26px] pb-[26px] pt-[22px] shadow-none">
+          <div className="flex items-start justify-between gap-[18px] max-[900px]:flex-col">
             <div>
-              <h2>投标总价标准化与大写换算</h2>
-              <p>将已上传清单的总价按整数分标准化，生成人民币大写，并可核验是否超过最高投标限价。</p>
+              <h2 className="m-0 text-[22px] tracking-[-0.02em]">投标总价标准化与大写换算</h2>
+              <p className="mb-0 mt-[5px] max-w-[640px] text-[13px] leading-[1.6] text-ink-secondary">将已上传清单的总价按整数分标准化，生成人民币大写，并可核验是否超过最高投标限价。</p>
             </div>
           </div>
-          <div className="bid-calc-form-grid">
-            <label>
+          <div className="grid grid-cols-3 gap-3 max-[900px]:grid-cols-1">
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>投标总价（元）</span>
-              <input value={totalAmount} inputMode="decimal" onChange={(event) => setTotalAmount(event.target.value)} disabled={busy !== null} />
+              <Input className="text-right tabular-nums" value={totalAmount} inputMode="decimal" onChange={(event) => setTotalAmount(event.target.value)} disabled={busy !== null} />
             </label>
-            <label>
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>最高投标限价（元，可空）</span>
-              <input value={totalLimit} inputMode="decimal" onChange={(event) => setTotalLimit(event.target.value)} disabled={busy !== null} />
+              <Input className="text-right tabular-nums" value={totalLimit} inputMode="decimal" onChange={(event) => setTotalLimit(event.target.value)} disabled={busy !== null} />
             </label>
           </div>
-          <div className="bid-calc-actions">
-            <button type="button" className="bid-calc-primary" onClick={() => void submitTotal()} disabled={busy !== null}>
+          <div className="flex justify-end gap-2.5">
+            <Button onClick={() => void submitTotal()} disabled={busy !== null}>
               {busy === 'total' ? '换算中…' : '换算总价与大写'}
-            </button>
+            </Button>
           </div>
           {totalResult && (
-            <div className="bid-calc-result">
-              <div className="bid-calc-total-card">
-                <span>标准化投标总价</span>
-                <strong>¥ {totalResult.total_amount_yuan}</strong>
-                <p>人民币大写：{totalResult.total_amount_uppercase}</p>
-                <small>整数分：{totalResult.total_amount_cents} 分</small>
+            <div className="grid gap-3.5 pt-1.5">
+              <div className="grid gap-1.5 rounded-lg border border-brand/25 bg-surface px-[22px] py-5">
+                <span className="text-[13px] text-ink-secondary">标准化投标总价</span>
+                <strong className="text-[30px] tracking-[-0.02em] tabular-nums text-brand">¥ {totalResult.total_amount_yuan}</strong>
+                <p className="m-0 font-bold text-ink">人民币大写：{totalResult.total_amount_uppercase}</p>
+                <small className="text-ink-secondary">整数分：{totalResult.total_amount_cents} 分</small>
               </div>
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       {tab === 'appendix' && (
-        <section className="bid-calc-panel">
-          <div className="bid-calc-panel-head">
+        <Card className="grid gap-4 px-[26px] pb-[26px] pt-[22px] shadow-none">
+          <div className="flex items-start justify-between gap-[18px] max-[900px]:flex-col">
             <div>
-              <h2>工程附表核算</h2>
-              <p>移植桌面工程附表计算工具：分阶段投入矩阵、数值列求和、面积乘积合计、进度计划工期跨度与总工期校验。</p>
+              <h2 className="m-0 text-[22px] tracking-[-0.02em]">工程附表核算</h2>
+              <p className="mb-0 mt-[5px] max-w-[640px] text-[13px] leading-[1.6] text-ink-secondary">移植桌面工程附表计算工具：分阶段投入矩阵、数值列求和、面积乘积合计、进度计划工期跨度与总工期校验。</p>
             </div>
-            <button type="button" className="bid-calc-ghost" onClick={() => fillAppendixExample()} disabled={busy !== null}>填入当前类型示例</button>
+            <Button variant="outline" onClick={() => fillAppendixExample()} disabled={busy !== null}>填入当前类型示例</Button>
           </div>
-          <div className="bid-calc-form-grid">
-            <label>
+          <div className="grid grid-cols-3 gap-3 max-[900px]:grid-cols-1">
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>核算类型</span>
-              <select value={appendixKind} onChange={(event) => setAppendixKind(event.target.value)} disabled={busy !== null}>
+              <Select value={appendixKind} onChange={(event) => setAppendixKind(event.target.value)} disabled={busy !== null}>
                 <option value="stage_matrix">分阶段投入矩阵（stage_matrix）</option>
                 <option value="column_sum">数值列求和（column_sum）</option>
                 <option value="area_product_sum">面积乘积合计（area_product_sum）</option>
                 <option value="schedule_milestones">进度计划工期（schedule_milestones）</option>
-              </select>
+              </Select>
             </label>
-            <label>
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>附表标识（table_id）</span>
-              <input value={appendixTableId} onChange={(event) => setAppendixTableId(event.target.value)} disabled={busy !== null} />
+              <Input value={appendixTableId} onChange={(event) => setAppendixTableId(event.target.value)} disabled={busy !== null} />
             </label>
-            <label>
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>附表名称</span>
-              <input value={appendixTitle} onChange={(event) => setAppendixTitle(event.target.value)} disabled={busy !== null} />
+              <Input value={appendixTitle} onChange={(event) => setAppendixTitle(event.target.value)} disabled={busy !== null} />
             </label>
-            <label>
+            <label className="grid gap-1.5 text-[13px] text-ink-secondary">
               <span>小数位（0~4）</span>
-              <input type="number" min="0" max="4" value={appendixPrecision} onChange={(event) => setAppendixPrecision(event.target.value)} disabled={busy !== null} />
+              <Input className="text-right tabular-nums" type="number" min="0" max="4" value={appendixPrecision} onChange={(event) => setAppendixPrecision(event.target.value)} disabled={busy !== null} />
             </label>
             {appendixKind === 'stage_matrix' && (
-              <label>
+              <label className="grid gap-1.5 text-[13px] text-ink-secondary">
                 <span>阶段列（逗号分隔）</span>
-                <input value={appendixStages} onChange={(event) => setAppendixStages(event.target.value)} disabled={busy !== null} />
+                <Input value={appendixStages} onChange={(event) => setAppendixStages(event.target.value)} disabled={busy !== null} />
               </label>
             )}
             {appendixKind === 'column_sum' && (
-              <label>
+              <label className="grid gap-1.5 text-[13px] text-ink-secondary">
                 <span>求和列（逗号分隔）</span>
-                <input value={appendixSumColumns} onChange={(event) => setAppendixSumColumns(event.target.value)} disabled={busy !== null} />
+                <Input value={appendixSumColumns} onChange={(event) => setAppendixSumColumns(event.target.value)} disabled={busy !== null} />
               </label>
             )}
             {appendixKind === 'schedule_milestones' && (
-              <label>
+              <label className="grid gap-1.5 text-[13px] text-ink-secondary">
                 <span>规定总工期（日历天，可空）</span>
-                <input type="number" min="0" value={appendixExpectedDays} onChange={(event) => setAppendixExpectedDays(event.target.value)} disabled={busy !== null} />
+                <Input className="text-right tabular-nums" type="number" min="0" value={appendixExpectedDays} onChange={(event) => setAppendixExpectedDays(event.target.value)} disabled={busy !== null} />
               </label>
             )}
           </div>
-          <label className="bid-calc-json-field">
+          <label className="grid gap-1.5 text-[13px] text-ink-secondary">
             <span>行数据（JSON 数组，按类型提供字段）</span>
-            <textarea
+            <Textarea
+              className="min-h-[180px] rounded-[10px] border-line bg-surface px-2.5 py-2 font-mono text-xs leading-[1.55] resize-y"
               value={appendixRowsJson}
               onChange={(event) => setAppendixRowsJson(event.target.value)}
               rows={10}
@@ -735,32 +827,35 @@ function BusinessBidPage() {
               disabled={busy !== null}
             />
           </label>
-          <p className="bid-calc-hint">
+          <p className="m-0 text-xs leading-[1.6] text-ink-secondary">
             stage_matrix：每行 name + stage_values；column_sum：行对象中的数值字段；area_product_sum：length/width/count 或 area；schedule_milestones：name/start_day/duration_days 或 end_day。
           </p>
-          <div className="bid-calc-actions">
-            <button type="button" className="bid-calc-primary" onClick={() => void submitAppendix()} disabled={busy !== null}>
+          <div className="flex justify-end gap-2.5">
+            <Button onClick={() => void submitAppendix()} disabled={busy !== null}>
               {busy === 'appendix' ? '核算中…' : '计算工程附表'}
-            </button>
+            </Button>
           </div>
           {appendixResult && (
-            <div className="bid-calc-result">
-              <div className="bid-calc-metrics">
+            <div className="grid gap-3.5 pt-1.5">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2.5">
                 {Object.entries(appendixResult.summary || {}).map(([key, value]) => (
-                  <article key={key}><span>{key}</span><strong>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</strong></article>
+                  <article key={key} className="grid gap-[5px] rounded-lg border border-line bg-surface-subtle px-3.5 py-3">
+                    <span className="text-xs text-ink-secondary">{key}</span>
+                    <strong className="break-words text-[15px] tabular-nums">{typeof value === 'object' ? JSON.stringify(value) : String(value)}</strong>
+                  </article>
                 ))}
               </div>
-              <h3>核算明细</h3>
+              <h3 className="mb-0 mt-2 text-[15px]">核算明细</h3>
               <ObjectTable rows={appendixResult.computed_rows} />
               {appendixResult.totals_row && (
                 <>
-                  <h3>合计行</h3>
+                  <h3 className="mb-0 mt-2 text-[15px]">合计行</h3>
                   <ObjectTable rows={[appendixResult.totals_row]} />
                 </>
               )}
             </div>
           )}
-        </section>
+        </Card>
       )}
     </div>
   );
