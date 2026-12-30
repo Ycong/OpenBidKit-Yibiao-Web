@@ -12,6 +12,9 @@ import type { AgentService } from '../agent/types';
 export type TaskType =
   | 'bid-section-extraction'
   | 'bid-analysis'
+  | 'bid-template-extraction'
+  | 'bid-template-rule-tables'
+  | 'business-tables-generation'
   | 'outline-generation'
   | 'global-facts-generation'
   | 'content-generation'

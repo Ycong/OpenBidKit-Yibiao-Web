@@ -94,6 +94,9 @@ interface TaskServiceDeps {
 const TASK_DEFINITIONS: Record<string, TaskDefinition> = {
   'bid-section-extraction': { label: '多标段识别', group: 'technical-plan', groupLabel: '技术方案', step: 2, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidSectionExtractionTask' },
   'bid-analysis': { label: '招标文件解析', group: 'technical-plan', groupLabel: '技术方案', step: 2, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidAnalysisTask' },
+  'bid-template-extraction': { label: '商务模板抽取', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidTemplateExtractionTask' },
+  'bid-template-rule-tables': { label: '规则表编制', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidTemplateRuleTablesTask' },
+  'business-tables-generation': { label: '商务表格生成', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'businessTablesGenerationTask' },
   'outline-generation': { label: '目录生成', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'outlineGenerationTask' },
   'global-facts-generation': { label: '全局事实设定', group: 'technical-plan', groupLabel: '技术方案', step: 4, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'globalFactsTask' },
   'content-generation': { label: '正文生成', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'contentGenerationTask' },
@@ -819,6 +822,18 @@ export class TaskService {
       referenceKnowledgeDocumentIds: Array.isArray(p.reference_knowledge_document_ids) ? p.reference_knowledge_document_ids : [],
       mirrorProcurement: p.mirror_procurement !== false,
     });
+  }
+
+  startBidTemplateExtraction(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return this.startTyped(projectId, 'bid-template-extraction', payload, {});
+  }
+
+  startBidTemplateRuleTables(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return this.startTyped(projectId, 'bid-template-rule-tables', payload, {});
+  }
+
+  startBusinessTablesGeneration(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return this.startTyped(projectId, 'business-tables-generation', payload, {});
   }
 
   startGlobalFactsGeneration(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {

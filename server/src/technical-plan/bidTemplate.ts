@@ -552,6 +552,22 @@ export interface BidTemplateServiceDeps {
 export interface ExtractBidTemplateOptions {
   /** 调用 AI 的 JSON 接口（Web 端由路由用项目所有者配置包装）；缺省时只用本地确定性分类。 */
   requestJson?: (request: Record<string, unknown>) => Promise<unknown>;
+  /** 任务化执行时的阶段进度回调（message + 0-100 进度）。 */
+  onProgress?: (message: string, progress: number) => void;
+  /** 任务化执行时的取消检查；返回 true 时抛出 TASK_CANCELLED 错误。 */
+  shouldCancel?: () => boolean;
+}
+
+export interface GenerateRuleTablesOptions {
+  requestJson?: (request: Record<string, unknown>) => Promise<unknown>;
+  onProgress?: (message: string, progress: number) => void;
+  shouldCancel?: () => boolean;
+}
+
+function taskCancelledError(): Error {
+  const error = new Error('任务已取消') as Error & { code?: string };
+  error.code = 'TASK_CANCELLED';
+  return error;
 }
 
 export interface ExtractBidTemplateResult {
@@ -656,6 +672,12 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   /** 抽取商务模板：定位章节 → extract-chapters → scan-template-fields → AI/本地槽位分类 → apply-template-fields。 */
   async function extractBidTemplate(projectId: number, options: ExtractBidTemplateOptions = {}): Promise<ExtractBidTemplateResult> {
     assertHelperAvailable(service);
+    const reportProgress = (message: string, progress: number) => options.onProgress?.(message, progress);
+    const checkCancelled = () => {
+      if (options.shouldCancel?.()) throw taskCancelledError();
+    };
+    reportProgress('开始抽取商务模板', 5);
+    checkCancelled();
     const plan = await store.loadTechnicalPlan(projectId);
     const outline = (plan.outlineData as { outline?: unknown[] } | null)?.outline || [];
     const leaves = collectTemplateOutlineLeaves(outline);
@@ -666,6 +688,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     if (!docxPaths.length) {
       throw new Error('未找到招标原件 Word：请上传 Word 原件或文字版 PDF（导入时会自动预转 Word）；扫描件 PDF 无法提取商务模板。');
     }
+    reportProgress('已确认目录章节与招标原件', 12);
+    checkCancelled();
     const files = pathsFor(projectId);
     const workspaceDir = files.workspaceDir;
     await fs.mkdir(files.dir, { recursive: true });
@@ -675,6 +699,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     if (!located.chapters.length) {
       throw new Error(`未能在大纲与招标原件之间定位商务章节：${located.warnings.slice(0, 3).join('；') || '无匹配章节'}`);
     }
+    reportProgress(`已定位 ${located.chapters.length} 个商务章节`, 20);
+    checkCancelled();
     const outputRel = bidTemplateRelativePath(BID_TEMPLATE_SOURCE_NAME);
     // 只把 C# extract-chapters 认识的字段放进去；content_mode/rule_basis 留在 Web 侧合并进章节元数据。
     const requestChapters = located.chapters.map((chapter) => ({
@@ -686,6 +712,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       auto_fill: chapter.auto_fill,
       ...(chapter.rule_page ? { rule_page: true } : {}),
     }));
+    reportProgress('正在从招标原件中提取章节', 28);
+    checkCancelled();
     await service.runJob(workspaceDir, {
       action: 'extract-chapters',
       request: { sources: docxPaths, chapters: requestChapters, output: outputRel },
@@ -727,6 +755,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         start_block: chapter.startBlock,
         end_block: chapter.endBlock,
       }));
+    reportProgress('章节提取完成，正在扫描模板字段', 40);
+    checkCancelled();
 
     // 章节调整后旧的候选、字段定义、填写值、槽位分类与回填结果全部作废。
     await Promise.all([
@@ -747,6 +777,14 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     let templateText = '';
     let fieldCount = 0;
     const warnings = [...located.warnings];
+    const requestJson = options.requestJson
+      ? async (request: Record<string, unknown>) => {
+          checkCancelled();
+          const result = await options.requestJson!(request);
+          checkCancelled();
+          return result;
+        }
+      : undefined;
     try {
       const scanned = await service.scanTemplateFields(workspaceDir, outputRel);
       const rawCandidates = (scanned.payload as { candidates?: unknown }).candidates;
@@ -757,6 +795,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch (error) {
       warnings.push(`模板字段扫描失败：${error instanceof Error ? error.message : String(error)}`);
     }
+    reportProgress(`已扫描 ${candidates.length} 个候选字段，正在分类槽位`, 55);
+    checkCancelled();
 
     const credentialFactsText = await readCredentialFactText();
     const promptContext = buildPromptContext(plan, outline, credentialFactsText);
@@ -765,9 +805,11 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       candidates,
       chapters,
       context: promptContext,
-      requestJson: options.requestJson,
+      requestJson,
       logTitle: `商务模板字段分类-${projectId}`,
     });
+    reportProgress('槽位分类完成，正在回写商务模板', 80);
+    checkCancelled();
     warnings.push(...classified.warnings);
     let classification = classified.classification;
     let classificationSource = classified.source;
@@ -793,7 +835,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         let message = error instanceof Error ? error.message : String(error);
         let applied = false;
         // AI 分类被 C# 拒绝时，把校验错误与上一轮分类回传 AI 修复，最多 2 轮。
-        if (classified.source === 'ai' && options.requestJson && candidates.length) {
+        if (classified.source === 'ai' && requestJson && candidates.length) {
           for (let round = 1; round <= 2; round += 1) {
             aiRepairRounds = round;
             try {
@@ -804,7 +846,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
                 previous: classification,
                 error: message,
                 context: promptContext,
-                requestJson: options.requestJson,
+                requestJson,
                 round,
                 logTitle: `商务模板字段分类-${projectId}`,
               });
@@ -865,6 +907,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       tableExpansionCount: classification.table_expansions.length,
     };
     await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8');
+    reportProgress('正在做版式自检', 92);
+    checkCancelled();
     // 抽取完成即做一次版式自检：字段槽位、规则表与页码引用问题写入 meta 告警，完整报告落 layout-check.json。
     try {
       const report = await checkBidTemplateLayout(projectId, { persist: true });
@@ -885,6 +929,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       meta.warnings.push(`版式校验未执行：${error instanceof Error ? error.message : String(error)}`);
       await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8').catch(() => undefined);
     }
+    reportProgress('商务模板抽取完成', 100);
     return { ok: true, meta, fieldCount, candidateCount: candidates.length, classificationSource, candidates };
   }
 
@@ -1407,7 +1452,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   /** 调用 AI 自动编制规则表（清单表逐行/补行 + table 槽位新建表），写入 rule_tables 并回填 Word。 */
   async function generateBidTemplateRuleTables(
     projectId: number,
-    options: { requestJson?: (request: Record<string, unknown>) => Promise<unknown> } = {},
+    options: GenerateRuleTablesOptions = {},
   ): Promise<{
     ok: true;
     ruleTables: BidTemplateRuleTableFill[];
@@ -1419,6 +1464,21 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   }> {
     assertHelperAvailable(service);
     if (!options.requestJson) throw new Error('AI 服务不可用，无法自动编制规则表。');
+    const reportProgress = (message: string, progress: number) => options.onProgress?.(message, progress);
+    const checkCancelled = () => {
+      if (options.shouldCancel?.()) throw taskCancelledError();
+    };
+    reportProgress('开始编制规则表', 8);
+    checkCancelled();
+    let aiRound = 0;
+    const requestJson = async (request: Record<string, unknown>) => {
+      checkCancelled();
+      aiRound += 1;
+      reportProgress(`正在调用 AI 编制规则表（第 ${aiRound} 轮）`, Math.min(85, 20 + aiRound * 20));
+      const result = await options.requestJson!(request);
+      checkCancelled();
+      return result;
+    };
     const files = pathsFor(projectId);
     const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
     const fields = Array.isArray(definitions?.fields) ? definitions!.fields! : [];
@@ -1472,8 +1532,10 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         credentialFacts: credentialFactsText,
         credentialImages: credentialImagesText,
       },
-      requestJson: options.requestJson,
+      requestJson,
       fill: async (ruleTables) => {
+        reportProgress('正在回填 Word 并校验规则表', 75);
+        checkCancelled();
         // 先做纯逻辑契约校验：C# 会拒绝的越界/顺序/形状问题提前变成可读错误，由生成循环回传 AI 修复。
         const ruleIssues = checkRuleTableFills(layout, fields, ruleTables)
           .filter((item) => item.severity === 'error');
@@ -1507,6 +1569,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch (error) {
       warnings.push(`版式校验未执行：${error instanceof Error ? error.message : String(error)}`);
     }
+    reportProgress('规则表编制完成', 100);
     return {
       ok: true,
       ruleTables: generated.ruleTables,

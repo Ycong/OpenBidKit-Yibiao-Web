@@ -132,6 +132,9 @@ export interface TechnicalPlanState {
   referenceKnowledgeDocumentIds: string[];
   bidSectionExtractionTask?: BackgroundTaskState;
   bidAnalysisTask?: BackgroundTaskState;
+  bidTemplateExtractionTask?: BackgroundTaskState;
+  bidTemplateRuleTablesTask?: BackgroundTaskState;
+  businessTablesGenerationTask?: BackgroundTaskState;
   outlineGenerationTask?: BackgroundTaskState;
   globalFactsTask?: BackgroundTaskState;
   globalFacts: GlobalFactGroupState[];
@@ -267,6 +270,9 @@ function getBidAnalysisTasks(mode: 'full' | 'key', outlineMode: string = 'aligne
 const TASK_FIELD_TYPES: Record<string, string> = {
   bidSectionExtractionTask: 'bid-section-extraction',
   bidAnalysisTask: 'bid-analysis',
+  bidTemplateExtractionTask: 'bid-template-extraction',
+  bidTemplateRuleTablesTask: 'bid-template-rule-tables',
+  businessTablesGenerationTask: 'business-tables-generation',
   outlineGenerationTask: 'outline-generation',
   globalFactsTask: 'global-facts-generation',
   contentGenerationTask: 'content-generation',
