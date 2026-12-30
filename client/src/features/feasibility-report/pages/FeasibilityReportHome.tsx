@@ -33,6 +33,8 @@ import {
 
 interface FeasibilityReportHomeProps {
   registerLeaveGuard?: (guard: ((nextSection?: string) => Promise<boolean>) | null) => void;
+  urlStep?: string;
+  onStepChange?: (step: string, options?: { replace?: boolean }) => void;
 }
 
 const initialExportProgress = {
@@ -64,7 +66,7 @@ function sameProjectInfo(left: FeasibilityProjectInfo, right: FeasibilityProject
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function FeasibilityReportHome({ registerLeaveGuard }: FeasibilityReportHomeProps) {
+function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: FeasibilityReportHomeProps) {
   const { showToast } = useToast();
   const [state, setState] = useState<FeasibilityReportState>(emptyState);
   const stateRef = useRef<FeasibilityReportState>(emptyState);
@@ -156,12 +158,13 @@ function FeasibilityReportHome({ registerLeaveGuard }: FeasibilityReportHomeProp
   }, [anyRunning, applyIncomingState]);
 
   useEffect(() => {
-    registerLeaveGuard?.(async () => {
+    const guard = Object.assign(async () => {
       if (anyRunning) {
         showToast('后台任务仍在运行，离开页面不会取消任务。', 'info');
       }
       return true;
-    });
+    }, { hasPendingChanges: () => anyRunning });
+    registerLeaveGuard?.(guard);
     return () => registerLeaveGuard?.(null);
   }, [anyRunning, registerLeaveGuard, showToast]);
 
@@ -184,7 +187,7 @@ function FeasibilityReportHome({ registerLeaveGuard }: FeasibilityReportHomeProp
     applyLoadedState(next);
   };
 
-  const switchStep = async (step: FeasibilityReportStep) => {
+  const switchStep = async (step: FeasibilityReportStep, options?: { replace?: boolean }) => {
     if (step !== 'materials' && !draftProjectInfo.projectName.trim()) {
       showToast('请先填写项目名称', 'info');
       return;
@@ -202,10 +205,25 @@ function FeasibilityReportHome({ registerLeaveGuard }: FeasibilityReportHomeProp
       }
       const next = await feasibilityReportApi.updateStep(step);
       applyIncomingState({ ...next, step });
+      onStepChange?.(step, options);
     } catch (error) {
       showToast(feasibilityErrorMessage(error, '保存当前步骤失败'), 'error');
     }
   };
+
+  // URL ↔ 可研步骤双向同步（深链刷新 / 浏览器前进后退恢复原步骤）。
+  const validStep = urlStep && (FEASIBILITY_STEPS as string[]).includes(urlStep)
+    ? (urlStep as FeasibilityReportStep)
+    : null;
+  useEffect(() => {
+    if (!validStep || validStep === state.step) return;
+    void switchStep(validStep, { replace: true });
+  }, [validStep, state.step]);
+
+  useEffect(() => {
+    if (!onStepChange || (validStep && validStep !== state.step)) return;
+    onStepChange(state.step, { replace: true });
+  }, [onStepChange, validStep, state.step]);
 
   const goToOffset = async (offset: number) => {
     const next = FEASIBILITY_STEPS[activeIndex + offset];

@@ -1,16 +1,33 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useMatches, useNavigate } from 'react-router-dom';
 import AppRouter from './app/AppRouter';
 import AppShell from './components/AppShell';
+import PermissionGuard from './app/routes/PermissionGuard';
+import ProjectScopedGuard from './app/routes/ProjectScopedGuard';
+import ProjectUrlSync from './app/routes/ProjectUrlSync';
+import { pathToSectionId, sectionIdToPath, type SectionRouteParams } from './app/routes/sectionRoutes';
+import { useLeaveBlocker, type LeaveGuard } from './app/routes/useLeaveBlocker';
 import type { SectionId } from './shared/types/navigation';
 
 function isDeveloperSection(section: SectionId) {
   return section.startsWith('developer-');
 }
 
+interface RouteHandle {
+  sectionId?: SectionId;
+}
+
 function App() {
-  const [activeSection, setActiveSection] = useState<SectionId>('dashboard');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const matches = useMatches();
+  const handle = matches[matches.length - 1]?.handle as RouteHandle | undefined;
+  const activeSection = handle?.sectionId ?? pathToSectionId(location.pathname);
   const [developerMode, setDeveloperMode] = useState(false);
-  const leaveGuardRef = useRef<((nextSection?: string) => Promise<boolean>) | null>(null);
+  const leaveGuardRef = useRef<LeaveGuard | null>(null);
+
+  // 用 Data Router 的 useBlocker 统一拦截站内点击与浏览器后退/前进，替代内存态 leaveGuardRef 判断。
+  useLeaveBlocker(leaveGuardRef);
 
   useEffect(() => {
     void window.yibiao?.config.load()
@@ -22,38 +39,35 @@ function App() {
 
   useEffect(() => {
     if (!developerMode && isDeveloperSection(activeSection)) {
-      setActiveSection('dashboard');
+      navigate('/dashboard', { replace: true });
     }
-  }, [activeSection, developerMode]);
+  }, [activeSection, developerMode, navigate]);
 
-  const requestSectionChange = async (section: SectionId) => {
-    if (section === activeSection) {
-      return;
-    }
-    const allowed = await (leaveGuardRef.current?.(section) ?? Promise.resolve(true));
-    if (allowed) {
-      setActiveSection(section);
-    }
-  };
+  const onSectionChange = useCallback((section: SectionId, params?: SectionRouteParams) => {
+    navigate(sectionIdToPath(section, params));
+  }, [navigate]);
 
   return (
-    <>
-      <AppShell
-        activeSection={activeSection}
-        developerMode={developerMode}
-        onSectionChange={(section) => { void requestSectionChange(section); }}
-      >
-        <AppRouter
-          activeSection={activeSection}
-          developerMode={developerMode}
-          onDeveloperModeChange={setDeveloperMode}
-          onSectionChange={(section) => { void requestSectionChange(section); }}
-          registerLeaveGuard={(guard) => {
-            leaveGuardRef.current = guard;
-          }}
-        />
-      </AppShell>
-    </>
+    <AppShell
+      activeSection={activeSection}
+      developerMode={developerMode}
+      onSectionChange={onSectionChange}
+    >
+      <PermissionGuard sectionId={activeSection}>
+        <ProjectScopedGuard sectionId={activeSection}>
+          <ProjectUrlSync />
+          <AppRouter
+            activeSection={activeSection}
+            developerMode={developerMode}
+            onDeveloperModeChange={setDeveloperMode}
+            onSectionChange={onSectionChange}
+            registerLeaveGuard={(guard) => {
+              leaveGuardRef.current = guard;
+            }}
+          />
+        </ProjectScopedGuard>
+      </PermissionGuard>
+    </AppShell>
   );
 }
 

@@ -1,0 +1,117 @@
+/* 企业级语义设计令牌（P0）
+ * 浅色默认态统一升级为 Enterprise Cobalt + Slate 中性灰；深色态的
+ * 专业 Slate Dark 升级在 P1 重设计 theme-soc-dark.css 时切换，
+ * 避免 P0 阶段新旧深色字面量混搭导致视觉撕裂。
+ */
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-subtle: var(--bg-surface-subtle);
+  --color-surface-elevated: var(--bg-surface-elevated);
+  --color-control: var(--bg-control);
+  --color-line: var(--border-default);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-subtle: var(--brand-subtle);
+  --color-brand-fg: var(--brand-foreground);
+
+  --font-sans: Inter, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #f1f5f9;
+  --bg-surface-elevated: #ffffff;
+  --bg-control: #ffffff;
+  --border-default: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+  --brand: #1d4ed8;
+  --brand-hover: #1e40af;
+  --brand-subtle: #eff6ff;
+  --brand-foreground: #ffffff;
+  --status-success: #15803d;
+  --status-success-bg: #f0fdf4;
+  --status-warning: #b45309;
+  --status-warning-bg: #fffbeb;
+  --status-danger: #b91c1c;
+  --status-danger-bg: #fef2f2;
+  --status-info: #0369a1;
+  --status-info-bg: #f0f9ff;
+  --focus-ring: rgba(29, 78, 216, 0.28);
+  --paper-bg: #ffffff;
+  --paper-text: #111827;
+
+  /* 旧变量桥接：尚未用 Tailwind 重写的旧业务页自动继承企业级浅色语义色 */
+  --yb-primary: var(--brand);
+  --yb-primary-hover: var(--brand-hover);
+  --yb-primary-deep: var(--brand-hover);
+  --yb-violet: #4338ca;
+  --yb-bg: var(--bg-canvas);
+  --yb-surface: var(--bg-surface);
+  --yb-border: var(--border-default);
+  --yb-border-soft: var(--bg-surface-subtle);
+  --yb-text: var(--text-primary);
+  --yb-text-soft: var(--text-secondary);
+  --yb-text-muted: var(--text-muted);
+  --yb-success: var(--status-success);
+  --yb-warning: var(--status-warning);
+  --yb-danger: var(--status-danger);
+  --yb-info: var(--status-info);
+  --yb-focus-ring: var(--focus-ring);
+  --yb-paper-bg: var(--paper-bg);
+  --yb-paper-text: var(--paper-text);
+  --yb-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --yb-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --yb-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --yb-shadow-lg: 0 8px 24px rgba(15, 23, 42, 0.10);
+  --yb-shadow-hover: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+/* 深色语义令牌：P0 仅定义新体系，html[data-theme="soc-dark"] 的旧 --yb-* 覆盖
+ * 由 legacy 层 theme-soc-dark.css 保留，P1 统一切换到专业 Slate Dark。
+ */
+html[data-theme='soc-dark'] {
+  --bg-canvas: #0b0f17;
+  --bg-surface: #111827;
+  --bg-surface-subtle: #161e2e;
+  --bg-surface-elevated: #1e293b;
+  --bg-control: #0f172a;
+  --border-default: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(148, 163, 184, 0.28);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --brand: #3b82f6;
+  --brand-hover: #60a5fa;
+  --brand-subtle: rgba(59, 130, 246, 0.14);
+  --brand-foreground: #ffffff;
+  --status-success: #4ade80;
+  --status-success-bg: rgba(34, 197, 94, 0.14);
+  --status-warning: #fbbf24;
+  --status-warning-bg: rgba(245, 158, 11, 0.14);
+  --status-danger: #f87171;
+  --status-danger-bg: rgba(239, 68, 68, 0.14);
+  --status-info: #38bdf8;
+  --status-info-bg: rgba(56, 189, 248, 0.14);
+  --focus-ring: rgba(59, 130, 246, 0.40);
+  --paper-bg: #ffffff;
+  --paper-text: #111827;
+}
+
+/* Word / 模板纸张预览隔离区：无论浅色或深色主题始终保持白纸黑字。
+ * 旧 Markdown 排版规则位于 legacy 层（在 Tailwind base 之后），无需额外恢复。
+ */
+.yb-paper-scope {
+  color: var(--paper-text);
+  background-color: var(--paper-bg);
+}

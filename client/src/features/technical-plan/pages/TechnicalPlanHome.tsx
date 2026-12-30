@@ -30,6 +30,8 @@ interface TechnicalPlanHomeProps {
   workflowKind: TechnicalPlanWorkflowKind;
   registerLeaveGuard?: (guard: ((nextSection?: string) => Promise<boolean>) | null) => void;
   onSectionChange?: (section: SectionId) => void;
+  urlStep?: string;
+  onStepChange?: (step: string, options?: { replace?: boolean }) => void;
 }
 
 interface OutlineSortGuard {
@@ -206,7 +208,7 @@ function updateOutlineItemContent(items: OutlineItem[], itemId: string, content:
   });
 }
 
-function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }: TechnicalPlanHomeProps) {
+function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, urlStep, onStepChange }: TechnicalPlanHomeProps) {
   const { hydrated, state, setState } = useTechnicalPlanWorkflow();
   const { showToast } = useToast();
   const { activeProject, refresh: refreshProject } = useProject();
@@ -561,11 +563,14 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
 
   useEffect(() => {
     if (!registerLeaveGuard) return;
-    registerLeaveGuard(confirmPendingSortLeave);
+    const guard = Object.assign(confirmPendingSortLeave, {
+      hasPendingChanges: () => Boolean(sortGuardRef.current?.hasUnsavedSort()) || hasRunningTechnicalPlanTask(state),
+    });
+    registerLeaveGuard(guard);
     return () => registerLeaveGuard(null);
-  }, [confirmPendingSortLeave, registerLeaveGuard]);
+  }, [confirmPendingSortLeave, registerLeaveGuard, state]);
 
-  const switchStep = async (step: TechnicalPlanStep) => {
+  const switchStep = async (step: TechnicalPlanStep, options?: { replace?: boolean }) => {
     if (step === state.step) {
       return;
     }
@@ -575,10 +580,24 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange }
     }
 
     setState((prev) => ({ ...prev, step }));
+    onStepChange?.(step, options);
     window.yibiao?.technicalPlan.updateStep(step).catch((error) => {
       showToast(error instanceof Error ? error.message : '保存技术方案步骤失败', 'error');
     });
   };
+
+  // URL ↔ 工作流步骤双向同步（深链刷新 / 浏览器前进后退恢复原步骤）。
+  // 优先让有效 urlStep 驱动 state，避免首次 hydrate 时用缓存步骤覆盖深链。
+  const validStep = urlStep && (steps as string[]).includes(urlStep) ? (urlStep as TechnicalPlanStep) : null;
+  useEffect(() => {
+    if (!hydrated || !validStep || validStep === state.step) return;
+    void switchStep(validStep, { replace: true });
+  }, [hydrated, validStep, state.step]);
+
+  useEffect(() => {
+    if (!hydrated || !onStepChange || (validStep && validStep !== state.step)) return;
+    onStepChange(state.step, { replace: true });
+  }, [hydrated, onStepChange, validStep, state.step]);
 
   const goToOffset = async (offset: number) => {
     const nextStep = steps[activeIndex + offset];

@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { SectionId } from '../shared/types/navigation';
+import { parseEditingTemplateId, sectionIdToPath, type SectionRouteParams } from './routes/sectionRoutes';
 import { getAppMenuItemById } from './menuConfig';
 import { canAccessSection } from '../shared/permissions';
 import { useAuth } from '../shared/api/auth';
@@ -39,20 +41,24 @@ interface AppRouterProps {
   activeSection: SectionId;
   developerMode: boolean;
   onDeveloperModeChange: (developerMode: boolean) => void;
-  onSectionChange: (section: SectionId) => void;
+  onSectionChange: (section: SectionId, params?: SectionRouteParams) => void;
   registerLeaveGuard?: (guard: ((nextSection?: string) => Promise<boolean>) | null) => void;
 }
 
 function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSectionChange, registerLeaveGuard }: AppRouterProps) {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const params = useParams<{ step?: string; tab?: string; articleId?: string; projectId?: string }>();
   const activeMenuItem = getAppMenuItemById(activeSection, developerMode);
-  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const editingTemplateId = parseEditingTemplateId(location.pathname);
 
-  useEffect(() => {
-    if (activeSection !== 'my-templates') {
-      setEditingTemplateId(null);
+  const onWorkflowStepChange = useCallback((step: string, options?: { replace?: boolean }) => {
+    const target = sectionIdToPath(activeSection, { step });
+    if (location.pathname.replace(/\/+$/, '') !== target) {
+      navigate(target, { replace: options?.replace });
     }
-  }, [activeSection]);
+  }, [activeSection, location.pathname, navigate]);
 
   // 可访问性回退：当前 section 无权访问时回到仪表盘（处理直链/权限被改后落地）。
   useEffect(() => {
@@ -79,11 +85,33 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
     case 'prompt-management':
       return <PromptManagementPage />;
     case 'technical-plan':
-      return <TechnicalPlanHome workflowKind="technical-plan" registerLeaveGuard={registerLeaveGuard} onSectionChange={onSectionChange} />;
+      return (
+        <TechnicalPlanHome
+          workflowKind="technical-plan"
+          registerLeaveGuard={registerLeaveGuard}
+          onSectionChange={onSectionChange}
+          urlStep={params.step}
+          onStepChange={onWorkflowStepChange}
+        />
+      );
     case 'feasibility-report':
-      return <FeasibilityReportHome registerLeaveGuard={registerLeaveGuard} />;
+      return (
+        <FeasibilityReportHome
+          registerLeaveGuard={registerLeaveGuard}
+          urlStep={params.step}
+          onStepChange={onWorkflowStepChange}
+        />
+      );
     case 'existing-plan-expansion':
-      return <TechnicalPlanHome workflowKind="existing-plan-expansion" registerLeaveGuard={registerLeaveGuard} onSectionChange={onSectionChange} />;
+      return (
+        <TechnicalPlanHome
+          workflowKind="existing-plan-expansion"
+          registerLeaveGuard={registerLeaveGuard}
+          onSectionChange={onSectionChange}
+          urlStep={params.step}
+          onStepChange={onWorkflowStepChange}
+        />
+      );
     case 'business-bid':
       return <BusinessBidPage />;
     case 'response-deviation-table':
@@ -110,8 +138,13 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <BlindCheckPage />;
     case 'my-templates':
       return editingTemplateId
-        ? <ExportFormatPage mode="edit" templateId={editingTemplateId} onBack={() => setEditingTemplateId(null)} />
-        : <MyTemplatesPage onCreateTemplate={() => onSectionChange('new-template')} onEditTemplate={setEditingTemplateId} />;
+        ? <ExportFormatPage mode="edit" templateId={editingTemplateId} onBack={() => onSectionChange('my-templates')} />
+        : (
+          <MyTemplatesPage
+            onCreateTemplate={() => onSectionChange('new-template')}
+            onEditTemplate={(templateId) => onSectionChange('my-templates', { templateId })}
+          />
+        );
     case 'new-template':
       return <ExportFormatPage mode="create" />;
     case 'export-format':
