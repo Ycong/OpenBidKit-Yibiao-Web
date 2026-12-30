@@ -5,6 +5,18 @@
 import { createPiJsonValidationTool, type PiTypeBuilder } from './piJsonValidationTool';
 import { createPiUserQuestionTool, type RequestUserQuestion } from './piUserQuestionTool';
 import { createPiRetryErrorNormalizer } from './piRetryErrorNormalizer';
+import {
+  createPiTaskFailureTool,
+  AGENT_TASK_FAILURE_TOOL_NAME,
+  type ReportTaskFailure,
+  type RequestTerminationDecision,
+} from './piTaskFailureTool';
+import {
+  PI_NO_SUMMARY_INSTRUCTIONS,
+  installTaskCompletionHook,
+  withTaskCompletionParameter,
+  type PiToolLike,
+} from './piSummaryControl';
 import type { PreparedPiEnvironment } from './piEnvironment';
 
 // ---- pi SDK 模块形状（按桌面用法固化；包真实类型未校验，用 as unknown as 解耦）----
@@ -69,6 +81,12 @@ interface PiCodingAgentModule {
   };
   DefaultResourceLoader: new (opts: Record<string, unknown>) => PiResourceLoader;
   createBashToolDefinition(workspaceDir: string, opts: Record<string, unknown>): PiToolDefinition;
+  createReadToolDefinition?(workspaceDir: string, opts?: Record<string, unknown>): PiToolDefinition;
+  createEditToolDefinition?(workspaceDir: string): PiToolDefinition;
+  createWriteToolDefinition?(workspaceDir: string): PiToolDefinition;
+  createFindToolDefinition?(workspaceDir: string): PiToolDefinition;
+  createLsToolDefinition?(workspaceDir: string): PiToolDefinition;
+  createGrepToolDefinition?(workspaceDir: string): PiToolDefinition;
   defineTool(tool: unknown): PiToolDefinition;
   SessionManager: {
     open(sessionFile: string, sessionsDir: string, workspaceDir: string): PiSessionManager;
@@ -135,6 +153,13 @@ export interface CreatePiSessionParams {
   jsonValidationSchemas?: Record<string, object>;
   createTools?: (context: { Type: PiTypeBuilder; workspaceDir: string }) => Array<{ name: string; [key: string]: unknown }>;
   requestUserQuestion: RequestUserQuestion;
+  /** 是否允许生成最终总结；false 时关闭总结并按 task_complete 结束本轮。 */
+  summaryEnabled?: boolean;
+  isFinalToolCall?: (part: any) => boolean;
+  reportTaskFailure?: ReportTaskFailure;
+  requestTerminationDecision?: RequestTerminationDecision | null;
+  /** 额外写入 AGENTS 约定的工作区说明（诊断任务用于声明只读/可写路径例外）。 */
+  workspaceInstructions?: string;
 }
 
 export interface PiSessionSnapshot {
@@ -168,7 +193,11 @@ export interface PiSessionHandle {
 
 // 创建隔离的 pi Session；持久任务可在后续执行中用 sessionFile 重开原 Session。
 export async function createPiSession(params: CreatePiSessionParams): Promise<PiSessionHandle> {
-  const { workspaceDir, sessionsDir, sessionFile, environment, proxyInfo, config, timeoutMs, jsonValidationSchemas, createTools, requestUserQuestion } = params;
+  const {
+    workspaceDir, sessionsDir, sessionFile, environment, proxyInfo, config, timeoutMs, jsonValidationSchemas,
+    createTools, requestUserQuestion, summaryEnabled = true, isFinalToolCall, reportTaskFailure,
+    requestTerminationDecision, workspaceInstructions,
+  } = params;
   const { codingAgent, piAi, typebox } = await loadPiModules();
 
   const credentials = new piAi.InMemoryCredentialStore();
@@ -233,10 +262,13 @@ export async function createPiSession(params: CreatePiSessionParams): Promise<Pi
     noPromptTemplates: true,
     noThemes: true,
     agentsFilesOverride: () => ({
-      agentsFiles: [{ path: '<yibiao-agent-workspace>', content: environment.instructions }],
+      agentsFiles: [{
+        path: '<yibiao-agent-workspace>',
+        content: workspaceInstructions ? `${environment.instructions}\n\n${workspaceInstructions}` : environment.instructions,
+      }],
     }),
     systemPromptOverride: () => undefined,
-    appendSystemPromptOverride: () => [],
+    appendSystemPromptOverride: () => [...(summaryEnabled === false ? [PI_NO_SUMMARY_INSTRUCTIONS] : [])],
   });
   await resourceLoader.reload();
 
@@ -262,9 +294,35 @@ export async function createPiSession(params: CreatePiSessionParams): Promise<Pi
       requestUserQuestion,
     }),
   );
+  const taskFailureTool = codingAgent.defineTool(
+    createPiTaskFailureTool({
+      Type: typebox.Type,
+      reportTaskFailure,
+      requestTerminationDecision,
+    }),
+  );
   const taskTools = createTools ? createTools({ Type: typebox.Type, workspaceDir }) : [];
   const taskToolNames = taskTools.map((tool) => String(tool.name || '')).filter(Boolean);
   const definedTaskTools = taskTools.map((tool) => codingAgent.defineTool(tool));
+  const completionBaseTools: PiToolDefinition[] = [];
+  if (summaryEnabled === false && !isFinalToolCall) {
+    const nativeFactories = [
+      () => codingAgent.createReadToolDefinition?.(workspaceDir, { autoResizeImages: false }),
+      () => codingAgent.createEditToolDefinition?.(workspaceDir),
+      () => codingAgent.createWriteToolDefinition?.(workspaceDir),
+      () => codingAgent.createFindToolDefinition?.(workspaceDir),
+      () => codingAgent.createLsToolDefinition?.(workspaceDir),
+      () => codingAgent.createGrepToolDefinition?.(workspaceDir),
+    ];
+    for (const create of nativeFactories) {
+      const tool = create();
+      if (tool) completionBaseTools.push(tool);
+    }
+  }
+  const baseCustomTools: PiToolDefinition[] = [bashTool, jsonValidationTool, userQuestionTool, taskFailureTool, ...definedTaskTools];
+  const customTools = summaryEnabled === false && !isFinalToolCall
+    ? [...completionBaseTools, ...baseCustomTools].map((tool) => withTaskCompletionParameter(tool as unknown as PiToolLike) as unknown as PiToolDefinition)
+    : baseCustomTools;
 
   const sessionManager = sessionFile
     ? codingAgent.SessionManager.open(sessionFile, sessionsDir!, workspaceDir)
@@ -278,12 +336,15 @@ export async function createPiSession(params: CreatePiSessionParams): Promise<Pi
     model,
     modelRuntime,
     thinkingLevel: 'off',
-    tools: ['read', 'bash', 'edit', 'write', 'find', 'ls', 'json-validation', 'ask-user', ...taskToolNames],
-    customTools: [bashTool, jsonValidationTool, userQuestionTool, ...definedTaskTools],
+    tools: ['read', 'bash', 'edit', 'write', 'find', 'ls', 'json-validation', 'ask-user', AGENT_TASK_FAILURE_TOOL_NAME, ...taskToolNames],
+    customTools,
     resourceLoader,
     settingsManager,
     sessionManager,
   });
+  if (summaryEnabled === false) {
+    installTaskCompletionHook((session as unknown as { agent: { afterToolCall?: (context: any, signal?: AbortSignal) => Promise<any> | any } }).agent, isFinalToolCall);
+  }
 
   return {
     session,
