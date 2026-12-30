@@ -18,12 +18,10 @@ test('顶部主题按钮显示当前模式名称', () => {
 });
 
 test('顶部主题按钮图标跟随当前模式：深色月亮，浅色太阳', () => {
-  assert.match(
-    topbarSource,
-    /<ThemeIcon dark=\{theme === 'soc-dark'\} \/>/,
-  );
-  assert.match(topbarSource, /M20\.2 14\.1A8\.2 8\.2 0 0 1 9\.9 3\.8/);
-  assert.match(topbarSource, /<circle cx="12" cy="12" r="3\.6" \/>/);
+  assert.match(topbarSource, /<ThemeIcon dark=\{theme === 'soc-dark'\} \/>/);
+  assert.match(topbarSource, /import \{[^}]*\bMoon\b[^}]*\} from 'lucide-react'/);
+  assert.match(topbarSource, /import \{[^}]*\bSun\b[^}]*\} from 'lucide-react'/);
+  assert.match(topbarSource, /dark \? <Moon\b[\s\S]*?: <Sun\b/);
 });
 
 test('顶部切换按钮无障碍文案仍描述点击后的目标主题', () => {
@@ -42,5 +40,5 @@ test('顶部主题按钮在所有登录后页面显示，不再只绑定仪表�
     appShellSource,
     /showThemeToggle=\{activeSection === 'dashboard'\}/,
   );
-  assert.match(appShellSource, /<AppTopbar\s+showThemeToggle(?:=\{true\})?\s*\/>/);
+  assert.match(appShellSource, /<AppTopbar\s+showThemeToggle(?:\s+[^>]*?)?\s*\/>/);
 });

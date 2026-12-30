@@ -106,6 +106,35 @@ html[data-theme='soc-dark'] {
   --focus-ring: rgba(59, 130, 246, 0.40);
   --paper-bg: #ffffff;
   --paper-text: #111827;
+
+  /* 深色旧变量桥接：与 legacy 层 theme-soc-dark.css 值一致，保证未重构业务页无撕裂 */
+  --yb-primary: var(--brand);
+  --yb-primary-hover: var(--brand-hover);
+  --yb-primary-deep: #1d4ed8;
+  --yb-violet: #818cf8;
+  --yb-bg: var(--bg-canvas);
+  --yb-surface: var(--bg-surface);
+  --yb-surface-raised: var(--bg-surface-subtle);
+  --yb-surface-muted: rgba(148, 163, 184, 0.06);
+  --yb-control-bg: var(--bg-control);
+  --yb-border: var(--border-default);
+  --yb-border-soft: rgba(148, 163, 184, 0.10);
+  --yb-text: var(--text-primary);
+  --yb-text-soft: var(--text-secondary);
+  --yb-text-muted: var(--text-muted);
+  --yb-overlay: rgba(2, 6, 23, 0.70);
+  --yb-success: var(--status-success);
+  --yb-warning: var(--status-warning);
+  --yb-danger: var(--status-danger);
+  --yb-info: var(--status-info);
+  --yb-focus-ring: var(--focus-ring);
+  --yb-paper-bg: var(--paper-bg);
+  --yb-paper-text: var(--paper-text);
+  --yb-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --yb-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --yb-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+  --yb-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --yb-shadow-hover: 0 12px 32px rgba(0, 0, 0, 0.48);
 }
 
 /* Word / 模板纸张预览隔离区：无论浅色或深色主题始终保持白纸黑字。

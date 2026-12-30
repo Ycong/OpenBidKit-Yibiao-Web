@@ -1,28 +1,48 @@
-// 应用顶栏：右上角展示当前用户身份 + 退出按钮。退出走 useAuth().logout（纯客户端，
-// main.tsx 的 !user 守卫会自动落回登录页）。顶栏挂在 main-area 顶部，与 sidebar 收起无关。
-// 退出前弹 token 风格二次确认框，避免误触。
+import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
+import { useLocation, useMatches } from 'react-router-dom';
+import { ArrowLeft, ChevronRight, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../shared/api/auth';
 import { useSystemSettings } from '../shared/api/system-settings';
 import { useTheme } from '../shared/theme/ThemeProvider';
-import ConfirmDialog from './ConfirmDialog';
-import logoUrl from '../../assets/icon_256.png';
+import { getSectionBreadcrumb, pathToSectionId } from '../app/routes/sectionRoutes';
+import { useSafeBack } from '../app/routes/useSafeBack';
+import { ConfirmDialog } from '../shared/ui/primitives';
+import type { SectionId } from '../shared/types/navigation';
 
 const ROLE_LABEL: Record<string, string> = { admin: '管理员', user: '普通用户' };
 
+const STEP_LABELS: Record<string, string> = {
+  'document-analysis': '选择标书',
+  'bid-analysis': '招标文件解析',
+  'outline-generation': '目录生成',
+  'global-facts': '全局事实设定',
+  'content-edit': '生成正文',
+  expand: '扩写改写',
+  materials: '项目资料',
+  sources: '资料导入',
+  analysis: '资料分析',
+  outline: '目录生成',
+  parameters: '关键参数',
+  content: '正文生成',
+};
+
 interface AppTopbarProps {
   showThemeToggle?: boolean;
+  developerMode?: boolean;
 }
 
-function AppTopbar({ showThemeToggle = false }: AppTopbarProps) {
+function AppTopbar({ showThemeToggle = false, developerMode = false }: AppTopbarProps) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { data: systemSettings } = useSystemSettings();
+  const location = useLocation();
+  const matches = useMatches();
+  const safeBack = useSafeBack('/dashboard');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const systemName = systemSettings?.systemName || '易标投标工具箱web版';
-  const logoSrc = systemSettings?.logoDataUrl || logoUrl;
 
-  // 浏览器标签标题跟随系统名（DB 可配）。未登录态在 LoginPage 同步。
   useEffect(() => {
     document.title = systemName;
   }, [systemName]);
@@ -32,18 +52,48 @@ function AppTopbar({ showThemeToggle = false }: AppTopbarProps) {
   const name = user.displayName || user.username;
   const initial = (name || '?').trim().charAt(0).toUpperCase();
   const roleLabel = ROLE_LABEL[user.role] ?? user.role;
+  const sectionId = (matches[matches.length - 1]?.handle as { sectionId?: SectionId } | undefined)?.sectionId
+    ?? pathToSectionId(location.pathname);
+  const breadcrumb = getSectionBreadcrumb(sectionId, developerMode);
+  const stepMatch = location.pathname.match(/\/([a-z-]+)\/?$/);
+  const stepLabel = stepMatch ? STEP_LABELS[stepMatch[1]] : undefined;
+  const canGoBack = ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0;
 
   return (
-    <header className="app-topbar">
-      <div className="app-topbar-brand">
-        <img src={logoSrc} alt="" />
-        <strong>{systemName}</strong>
+    <header className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-4">
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={safeBack}
+          disabled={!canGoBack}
+          aria-label="返回上一页"
+          title="返回上一页"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1 text-[13px]">
+          {breadcrumb.groupLabel ? (
+            <>
+              <span className="truncate text-ink-secondary">{breadcrumb.groupLabel}</span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+            </>
+          ) : null}
+          <span className="truncate font-medium text-ink">{breadcrumb.title}</span>
+          {stepLabel ? (
+            <>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+              <span className="truncate text-ink-secondary">{stepLabel}</span>
+            </>
+          ) : null}
+        </nav>
       </div>
-      <div className="topbar-user">
+
+      <div className="flex shrink-0 items-center gap-2">
         {showThemeToggle && (
           <button
             type="button"
-            className="topbar-theme-toggle"
+            className="flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             onClick={toggleTheme}
             aria-label={theme === 'soc-dark' ? '切换到浅色主题' : '切换到 SOC 深色主题'}
             aria-pressed={theme === 'soc-dark'}
@@ -53,16 +103,43 @@ function AppTopbar({ showThemeToggle = false }: AppTopbarProps) {
             <span>{theme === 'soc-dark' ? '深色模式' : '浅色模式'}</span>
           </button>
         )}
-        <span className="topbar-avatar" aria-hidden="true">{initial}</span>
-        <span className="topbar-user-meta">
-          <strong>{name}</strong>
-          <small>{roleLabel}</small>
-        </span>
-        <button type="button" className="topbar-logout" onClick={() => setConfirmOpen(true)} aria-label="退出登录">
-          <LogoutIcon />
-          <span>退出</span>
-        </button>
+        <Popover.Root open={userMenuOpen} onOpenChange={setUserMenuOpen}>
+          <Popover.Trigger asChild>
+            <button
+              type="button"
+              aria-label="用户菜单"
+              className="flex h-8 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-subtle text-xs font-semibold text-brand" aria-hidden="true">
+                {initial}
+              </span>
+              <span className="hidden flex-col sm:flex">
+                <strong className="max-w-[120px] truncate text-[13px] font-medium text-ink">{name}</strong>
+                <small className="text-[11px] text-ink-muted">{roleLabel}</small>
+              </span>
+            </button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content side="bottom" align="end" sideOffset={8} className="z-50 w-[220px] rounded-lg border border-line bg-surface-elevated p-2 shadow-lg">
+              <div className="border-b border-line px-2 pb-2.5 pt-1">
+                <strong className="block truncate text-[13px] font-semibold text-ink">{name}</strong>
+                <small className="mt-0.5 block text-xs text-ink-secondary">
+                  {roleLabel}{user.department ? ` · ${user.department}` : ''}
+                </small>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setUserMenuOpen(false); setConfirmOpen(true); }}
+                className="mt-2 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-[var(--status-danger)] transition-colors hover:bg-[var(--status-danger-bg)]"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                退出登录
+              </button>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
       </div>
+
       <ConfirmDialog
         open={confirmOpen}
         title="确认退出登录？"
@@ -77,27 +154,7 @@ function AppTopbar({ showThemeToggle = false }: AppTopbarProps) {
 }
 
 function ThemeIcon({ dark }: { dark: boolean }) {
-  return dark ? (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M20.2 14.1A8.2 8.2 0 0 1 9.9 3.8 8.2 8.2 0 1 0 20.2 14.1Z" />
-      <path d="M16.8 4.8h.01M19.4 8h.01" />
-    </svg>
-  ) : (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="3.6" />
-      <path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M18.5 5.5l-1.4 1.4M6.9 17.1l-1.4 1.4" />
-    </svg>
-  );
-}
-
-function LogoutIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 17l5-5-5-5" />
-      <path d="M20 12H9" />
-      <path d="M9 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" />
-    </svg>
-  );
+  return dark ? <Moon className="h-3.5 w-3.5" aria-hidden="true" /> : <Sun className="h-3.5 w-3.5" aria-hidden="true" />;
 }
 
 export default AppTopbar;

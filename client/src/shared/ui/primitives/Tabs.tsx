@@ -1,0 +1,85 @@
+import type { ReactNode } from 'react';
+import { cn } from '../../lib/cn';
+
+export interface TabItem<T extends string = string> {
+  id: T;
+  label: ReactNode;
+  count?: number;
+  disabled?: boolean;
+}
+
+export interface TabsProps<T extends string = string> {
+  items: TabItem<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  variant?: 'underline' | 'segmented';
+  className?: string;
+  ariaLabel?: string;
+}
+
+export function Tabs<T extends string = string>({
+  items,
+  value,
+  onChange,
+  variant = 'underline',
+  className,
+  ariaLabel,
+}: TabsProps<T>) {
+  if (variant === 'segmented') {
+    return (
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        className={cn('inline-flex items-center gap-0.5 rounded-md border border-line bg-surface-subtle p-0.5', className)}
+      >
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={value === item.id}
+            disabled={item.disabled}
+            onClick={() => onChange(item.id)}
+            className={cn(
+              'h-7 rounded px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-50',
+              value === item.id
+                ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                : 'text-ink-secondary hover:text-ink',
+            )}
+          >
+            {item.label}
+            {item.count != null ? <span className="ml-1.5 text-xs tabular-nums text-ink-muted">{item.count}</span> : null}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={cn('flex items-center gap-5 border-b border-line', className)}
+    >
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          role="tab"
+          aria-selected={value === item.id}
+          disabled={item.disabled}
+          onClick={() => onChange(item.id)}
+          className={cn(
+            'relative -mb-px border-b-2 pb-2.5 pt-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-50',
+            value === item.id
+              ? 'border-brand text-brand'
+              : 'border-transparent text-ink-secondary hover:text-ink',
+          )}
+        >
+          {item.label}
+          {item.count != null ? <span className="ml-1.5 text-xs tabular-nums text-ink-muted">{item.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}

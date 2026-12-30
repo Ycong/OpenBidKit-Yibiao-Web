@@ -1,14 +1,77 @@
+import * as Popover from '@radix-ui/react-popover';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { useEffect, useRef, useState, type ComponentType, type ReactElement, type SVGProps } from 'react';
+import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { getAppMenuItems, getParentMenuItemBySection } from '../app/menuConfig';
-import { useProject } from '../app/ProjectContext';
-import type { AppMenuItem, SectionId } from '../shared/types/navigation';
+import {
+  Bell, BookOpen, Building2, Calculator, Check, ChevronDown, ChevronRight,
+  ClipboardCheck, Copy, EyeOff, FilePlus2, FileText, Files, FlaskConical,
+  FolderKanban, History, Image, LayoutDashboard, Library, LifeBuoy, MessageCircle, Package,
+  PanelLeftClose, PanelLeftOpen, Plus, Puzzle, ScanText, Search, Settings2, ShieldAlert,
+  ShieldCheck, Table2, Terminal, Users, Wrench,
+} from 'lucide-react';
 import { useAuth } from '../shared/api/auth';
-import { deleteProject, type Project } from '../shared/api/projects';
-import { useToast } from '../shared/ui';
-import BlockCreateProjectDialog from './BlockCreateProjectDialog';
+import { useSystemSettings } from '../shared/api/system-settings';
 import { useRemoteContentUnread } from '../shared/api/useRemoteContentUnread';
+import { useToast } from '../shared/ui';
+import { useProject } from '../app/ProjectContext';
+import { useProjectNavigationGuard } from '../app/routes/useProjectNavigationGuard';
+import { getAppMenuItems, getParentMenuItemBySection } from '../app/menuConfig';
+import { deleteProject, type Project } from '../shared/api/projects';
+import { cn } from '../shared/lib/cn';
+import BlockCreateProjectDialog from './BlockCreateProjectDialog';
+import CreateProjectModal from './CreateProjectModal';
+import logoUrl from '../../assets/icon_256.png';
+import type { AppMenuItem, AppSubMenuItem, SectionId } from '../shared/types/navigation';
+
+const COLLAPSE_KEY = 'yibiao_sidebar_collapsed';
+
+type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
+
+const navigationIcons: Record<SectionId, IconComponent> = {
+  dashboard: LayoutDashboard,
+  'project-summary': FolderKanban,
+  'bid-generation': Files,
+  'technical-plan': FileText,
+  'feasibility-report': FileText,
+  'existing-plan-expansion': FilePlus2,
+  'business-bid': Calculator,
+  'response-deviation-table': Table2,
+  'dual-layer-pdf': ScanText,
+  'knowledge-base': Library,
+  'document-knowledge-base': BookOpen,
+  'image-knowledge-base': Image,
+  'credential-library': ShieldCheck,
+  'tool-asset-library': Wrench,
+  'company-qualification-library': Building2,
+  'personnel-qualification-library': Users,
+  'bid-check': ClipboardCheck,
+  'duplicate-check': Copy,
+  'rejection-check': ShieldAlert,
+  'blind-check': EyeOff,
+  'template-settings': Files,
+  'my-templates': Files,
+  'new-template': FilePlus2,
+  'export-format': FilePlus2,
+  'developer-test': FlaskConical,
+  'developer-json-test': FlaskConical,
+  'developer-prompt-lab': FlaskConical,
+  'developer-parser-sandbox': FlaskConical,
+  'developer-export-preview': FlaskConical,
+  'developer-expansion-replace-test': FlaskConical,
+  'developer-opencode-agent-test': FlaskConical,
+  settings: Settings2,
+  docs: BookOpen,
+  'docs-usage': FileText,
+  'docs-config': FileText,
+  faq: MessageCircle,
+  'service-center': LifeBuoy,
+  notices: Bell,
+  changelogs: History,
+  'featured-resources': Package,
+  'plugin-guide': Puzzle,
+  'user-management': Users,
+  'prompt-management': Terminal,
+};
 
 interface SidebarProps {
   activeSection: SectionId;
@@ -16,177 +79,299 @@ interface SidebarProps {
   onSectionChange: (section: SectionId) => void;
 }
 
-const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>> = {
-  dashboard: DashboardIcon,
-  'project-summary': DashboardIcon,
-  'bid-generation': BidGenerationIcon,
-  'technical-plan': DocumentIcon,
-  'feasibility-report': DocumentIcon,
-  'existing-plan-expansion': DocumentIcon,
-  'business-bid': BriefcaseIcon,
-  'response-deviation-table': CompareIcon,
-  'dual-layer-pdf': DocumentIcon,
-  'knowledge-base': ArchiveIcon,
-  'document-knowledge-base': ArchiveIcon,
-  'image-knowledge-base': DocumentIcon,
-  'credential-library': ShieldIcon,
-  'tool-asset-library': ArchiveIcon,
-  'company-qualification-library': ShieldIcon,
-  'personnel-qualification-library': BriefcaseIcon,
-  'bid-check': BidCheckIcon,
-  'duplicate-check': CompareIcon,
-  'rejection-check': ShieldIcon,
-  'blind-check': ShieldIcon,
-  'template-settings': DocumentIcon,
-  'my-templates': DocumentIcon,
-  'new-template': DocumentIcon,
-  'export-format': DocumentIcon,
-  'developer-test': FlaskIcon,
-  'developer-json-test': FlaskIcon,
-  'developer-prompt-lab': FlaskIcon,
-  'developer-parser-sandbox': FlaskIcon,
-  'developer-export-preview': FlaskIcon,
-  'developer-expansion-replace-test': FlaskIcon,
-  'developer-opencode-agent-test': FlaskIcon,
-  settings: GearIcon,
-  docs: BookIcon,
-  'docs-usage': DocumentIcon,
-  'docs-config': DocumentIcon,
-  faq: ChatBubbleIcon,
-  'service-center': ChatBubbleIcon,
-  notices: ChatBubbleIcon,
-  changelogs: DocumentIcon,
-  'featured-resources': ArchiveIcon,
-  'plugin-guide': FlaskIcon,
-  'user-management': UserIcon,
-  'prompt-management': PromptIcon,
-};
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+async function openExternalUrl(url: string) {
+  if (!url) return;
+  if (window.yibiao?.openExternal) {
+    await window.yibiao.openExternal(url);
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
 
 function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   const { showToast } = useToast();
   const { user } = useAuth();
+  const { data: systemSettings } = useSystemSettings();
   const { noticeUnread, changelogUnread } = useRemoteContentUnread();
+  const { navigateToSection, guardDialogs } = useProjectNavigationGuard();
   const menuItems = getAppMenuItems(developerMode, user?.role, user?.modules);
   const activeParent = getParentMenuItemBySection(activeSection, developerMode);
+  const systemName = systemSettings?.systemName || '易标投标工具箱web版';
+  const logoSrc = systemSettings?.logoDataUrl || logoUrl;
 
-  const handleMenuItemClick = (item: AppMenuItem) => {
-    if (!item.notice) {
-      onSectionChange(item.id);
-      return;
-    }
+  const [expandedGroups, setExpandedGroups] = useState<Set<SectionId>>(() => {
+    const initial = activeParent?.id ? [activeParent.id] : [];
+    return new Set(initial);
+  });
 
-    showToast(item.notice.message, 'info', {
+  useEffect(() => {
+    if (!activeParent?.id) return;
+    setExpandedGroups((prev) => prev.has(activeParent.id!) ? prev : new Set([...prev, activeParent.id!]));
+  }, [activeParent?.id]);
+
+  const toggleCollapsed = () => {
+    setCollapsed((value) => {
+      const next = !value;
+      try { window.localStorage.setItem(COLLAPSE_KEY, String(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  const toggleGroup = (id: SectionId) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const showNotice = (notice: NonNullable<AppMenuItem['notice']>) => {
+    showToast(notice.message, 'info', {
       duration: 7000,
-      actions: item.notice.externalUrl ? [
+      actions: notice.externalUrl ? [
         {
-          label: item.notice.actionLabel || '打开链接',
+          label: notice.actionLabel || '打开链接',
           variant: 'primary',
-          onClick: () => openExternalUrl(item.notice?.externalUrl || ''),
+          onClick: () => void openExternalUrl(notice.externalUrl || ''),
         },
       ] : undefined,
     });
   };
 
-  return (
-    <aside className={`sidebar ${collapsed ? 'is-collapsed' : ''}`}>
-      <div className="sidebar-surface" />
+  const handleNavigate = (section: SectionId, notice?: AppMenuItem['notice']) => {
+    if (notice) {
+      showNotice(notice);
+      return;
+    }
+    void navigateToSection(section);
+  };
 
-      {!collapsed && <ProjectSwitcher onSectionChange={onSectionChange} />}
+  const hasUnread = (id: SectionId) => id === 'service-center' && (noticeUnread || changelogUnread);
 
+  const subItemButton = (child: AppSubMenuItem, compact = false) => {
+    const Icon = navigationIcons[child.id];
+    const isActive = child.id === activeSection;
+    return (
       <button
+        key={child.id}
         type="button"
-        className="collapse-button"
-        onClick={() => setCollapsed((value) => !value)}
-        aria-label={collapsed ? '展开菜单' : '收起菜单'}
+        onClick={() => handleNavigate(child.id, child.notice)}
+        aria-current={isActive ? 'page' : undefined}
+        title={compact ? child.label : undefined}
+        className={cn(
+          'flex w-full items-center gap-2.5 rounded-md text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+          compact ? 'h-8 px-2' : 'h-9 pl-3 pr-2.5',
+          isActive ? 'bg-brand-subtle font-medium text-brand' : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
+        )}
       >
-        <ChevronIcon className={collapsed ? 'rotate-180' : ''} />
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-[13px]">{child.label}</span>
+        {child.notice ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden="true" /> : null}
       </button>
+    );
+  };
 
-      <nav className="sidebar-nav" aria-label="主菜单">
-        {menuItems.map((item) => {
-          const Icon = navigationIcons[item.id];
-          const isActive = item.id === activeSection || activeParent?.id === item.id;
-          const hasUnread = item.id === 'service-center' && (noticeUnread || changelogUnread);
-          const button = (
-            <button
-              key={item.id}
-              type="button"
-              className={`nav-item ${isActive ? 'is-active' : ''}`}
-              onClick={() => handleMenuItemClick(item)}
-              aria-label={item.label}
-              aria-current={isActive ? 'page' : undefined}
-            >
-              <span className="nav-icon" aria-hidden="true">
-                <Icon />
-              </span>
-              <span className="nav-copy">
-                <strong>{item.label}</strong>
-                <small>{item.description}</small>
-              </span>
-              {hasUnread ? <span className="nav-unread-dot" aria-label="有未读公告或更新日志" /> : null}
-            </button>
-          );
+  return (
+    <aside
+      className={cn(
+        'flex h-full shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-150',
+        collapsed ? 'w-[60px]' : 'w-[240px]',
+      )}
+      aria-label="主导航"
+    >
+      <div className={cn('flex h-[52px] shrink-0 items-center border-b border-line', collapsed ? 'justify-center px-2' : 'gap-2.5 px-4')}>
+        <img src={logoSrc} alt="" className="h-7 w-7 shrink-0 rounded-md object-contain" />
+        {!collapsed ? <strong className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{systemName}</strong> : null}
+      </div>
 
-          return collapsed ? wrapTooltip(item.label, button) : button;
-        })}
+      <div className={cn('shrink-0 border-b border-line', collapsed ? 'p-2' : 'px-3 py-3')}>
+        <ProjectSwitcher collapsed={collapsed} onSectionChange={onSectionChange} />
+      </div>
+
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3" aria-label="主菜单">
+        <div className="flex flex-col gap-1">
+          {menuItems.map((item) => {
+            const Icon = navigationIcons[item.id];
+            const children = item.children ?? [];
+            const isGroupActive = item.id === activeSection || activeParent?.id === item.id;
+            const expanded = expandedGroups.has(item.id);
+
+            if (collapsed) {
+              if (children.length === 0) {
+                return (
+                  <Tooltip.Root key={item.id} delayDuration={120}>
+                    <Tooltip.Trigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => handleNavigate(item.id, item.notice)}
+                        aria-label={item.label}
+                        aria-current={isGroupActive ? 'page' : undefined}
+                        className={cn(
+                          'flex h-9 w-9 items-center justify-center rounded-md transition-colors',
+                          isGroupActive ? 'bg-brand-subtle text-brand' : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
+                        )}
+                      >
+                        <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                      </button>
+                    </Tooltip.Trigger>
+                    <Tooltip.Portal>
+                      <Tooltip.Content side="right" sideOffset={8} className="rounded-md border border-line bg-surface-elevated px-2.5 py-1.5 text-xs text-ink shadow-lg">
+                        {item.label}
+                      </Tooltip.Content>
+                    </Tooltip.Portal>
+                  </Tooltip.Root>
+                );
+              }
+              return (
+                <Popover.Root key={item.id}>
+                  <Popover.Trigger asChild>
+                    <button
+                      type="button"
+                      aria-label={item.label}
+                      className={cn(
+                        'flex h-9 w-9 items-center justify-center rounded-md transition-colors',
+                        isGroupActive ? 'bg-brand-subtle text-brand' : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
+                      )}
+                    >
+                      <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                    </button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content side="right" align="start" sideOffset={8} className="z-50 w-[220px] rounded-lg border border-line bg-surface-elevated p-2 shadow-lg">
+                      <div className="px-2 py-1.5 text-xs font-semibold text-ink-secondary">{item.label}</div>
+                      <div className="flex flex-col gap-0.5">{children.map((child) => subItemButton(child, true))}</div>
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
+              );
+            }
+
+            if (children.length === 0) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigate(item.id, item.notice)}
+                  aria-label={item.label}
+                  aria-current={isGroupActive ? 'page' : undefined}
+                  className={cn(
+                    'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                    isGroupActive ? 'bg-brand-subtle font-medium text-brand' : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{item.label}</span>
+                  {hasUnread(item.id) ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-danger)]" aria-label="有未读内容" /> : null}
+                </button>
+              );
+            }
+
+            return (
+              <div key={item.id} className="flex flex-col">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(item.id)}
+                  aria-expanded={expanded}
+                  className={cn(
+                    'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] font-medium transition-colors',
+                    isGroupActive ? 'text-ink' : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {hasUnread(item.id) ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-danger)]" aria-label="有未读内容" /> : null}
+                  {expanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />}
+                </button>
+                {expanded ? (
+                  <div className="ml-3.5 mt-0.5 flex flex-col gap-0.5 border-l border-line pl-2">
+                    {children.map((child) => subItemButton(child))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
       </nav>
 
-      <div className="sidebar-footer">
-        {collapsed ? wrapTooltip('设置', renderSettingsButton(activeSection, onSectionChange)) : renderSettingsButton(activeSection, onSectionChange)}
+      <div className={cn('shrink-0 border-t border-line py-2', collapsed ? 'flex flex-col items-center gap-1 px-2' : 'px-2')}>
+        <button
+          type="button"
+          onClick={() => void navigateToSection('settings')}
+          aria-label="设置"
+          title={collapsed ? '设置' : undefined}
+          aria-current={activeSection === 'settings' ? 'page' : undefined}
+          className={cn(
+            'flex h-9 items-center gap-2.5 rounded-md text-left text-[13px] font-medium transition-colors',
+            collapsed ? 'w-9 justify-center' : 'w-full px-2.5',
+            activeSection === 'settings' ? 'bg-brand-subtle text-brand' : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
+          )}
+        >
+          <Settings2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!collapsed ? <span className="truncate">系统设置</span> : null}
+        </button>
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-label={collapsed ? '展开菜单' : '收起菜单'}
+          title={collapsed ? '展开菜单' : '收起菜单'}
+          className={cn(
+            'flex h-9 items-center gap-2.5 rounded-md text-left text-[13px] text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink',
+            collapsed ? 'w-9 justify-center' : 'w-full px-2.5',
+          )}
+        >
+          {collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : (
+            <>
+              <PanelLeftClose className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>收起侧栏</span>
+            </>
+          )}
+        </button>
       </div>
+      {guardDialogs}
     </aside>
   );
 }
 
-async function openExternalUrl(url: string) {
-  if (!url) return;
-
-  if (window.yibiao?.openExternal) {
-    await window.yibiao.openExternal(url);
-    return;
-  }
-
-  window.open(url, '_blank', 'noopener,noreferrer');
-}
-
-function ProjectSwitcher({ onSectionChange }: { onSectionChange: (section: SectionId) => void }) {
+function ProjectSwitcher({ collapsed, onSectionChange }: { collapsed: boolean; onSectionChange: (section: SectionId) => void }) {
   const { projects, activeProject, activeProjectId, switchTo, createAndSwitch, resolved } = useProject();
   const { user } = useAuth();
   const { showToast } = useToast();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [keyword, setKeyword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
   const [blockProject, setBlockProject] = useState<Project | null>(null);
   const [blockBusy, setBlockBusy] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
 
-  // 点击外部关闭下拉。
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
+  const filtered = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter((p) => p.name.toLowerCase().includes(q) || p.projectCode.toLowerCase().includes(q));
+  }, [projects, keyword]);
 
-  const firstIncomplete = () => {
-    const sorted = [...projects]
-      .filter((p) => p.isComplete === false)
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    return sorted[0] ?? null;
-  };
+  const firstIncomplete = () => [...projects]
+    .filter((p) => p.isComplete === false)
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0] ?? null;
 
-  const performCreate = async () => {
-    const name = window.prompt('请输入项目名称');
-    if (!name || !name.trim()) return;
+  const performCreate = async (name: string, description?: string) => {
     setBusy(true);
     try {
-      await createAndSwitch(name.trim());
+      await createAndSwitch(name, description);
       await qc.invalidateQueries({ queryKey: ['projects', 'stats'] });
       showToast('项目已创建', 'success');
       setOpen(false);
+      setShowCreate(false);
       onSectionChange('technical-plan');
     } catch (err) {
       const ex = err as { response?: { status?: number; data?: { conflictingProjectCode?: string } } };
@@ -194,6 +379,7 @@ function ProjectSwitcher({ onSectionChange }: { onSectionChange: (section: Secti
         const conflicting = projects.find((p) => p.projectCode === ex.response!.data!.conflictingProjectCode);
         if (conflicting) {
           setOpen(false);
+          setShowCreate(false);
           setBlockProject(conflicting);
           return;
         }
@@ -205,7 +391,6 @@ function ProjectSwitcher({ onSectionChange }: { onSectionChange: (section: Secti
   };
 
   const handleCreate = () => {
-    // 第5点：普通用户存在未完成项目时禁止新建，弹阻断框。
     if (user?.role !== 'admin') {
       const incomplete = firstIncomplete();
       if (incomplete) {
@@ -214,7 +399,7 @@ function ProjectSwitcher({ onSectionChange }: { onSectionChange: (section: Secti
         return;
       }
     }
-    void performCreate();
+    setShowCreate(true);
   };
 
   const handleBlockContinue = async () => {
@@ -237,7 +422,7 @@ function ProjectSwitcher({ onSectionChange }: { onSectionChange: (section: Secti
       await qc.invalidateQueries({ queryKey: ['projects', 'stats'] });
       setBlockProject(null);
       showToast('已删除未完成项目，可继续新建', 'success');
-      void performCreate();
+      setShowCreate(true);
     } catch (err) {
       showToast(`删除失败：${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
@@ -261,55 +446,100 @@ function ProjectSwitcher({ onSectionChange }: { onSectionChange: (section: Secti
     }
   };
 
-  const triggerLabel = !resolved
-    ? '加载中…'
-    : activeProject
-      ? activeProject.name
-      : '选择项目';
-
   return (
-    <div className="project-switcher" ref={rootRef}>
-      <button
-        type="button"
-        className="project-switcher-trigger"
-        onClick={() => setOpen((v) => !v)}
-        disabled={!resolved || busy}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-      >
-        <span className="project-switcher-label">{triggerLabel}</span>
-        <ChevronIcon className="project-switcher-chevron" />
-      </button>
-
-      {open && (
-        <div role="listbox" className="project-switcher-menu">
-          {projects.length === 0 && (
-            <div className="project-switcher-empty">暂无项目</div>
-          )}
-          {projects.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="option"
-              className="project-switcher-option"
-              aria-selected={p.id === activeProjectId}
-              onClick={() => void handleSwitch(p.id)}
-            >
-              <span className="project-switcher-option-name">{p.name}</span>
-              <span className="project-switcher-option-code">{p.projectCode}</span>
-            </button>
-          ))}
+    <>
+      <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (!next) setKeyword(''); }}>
+        <Popover.Trigger asChild>
           <button
             type="button"
-            className="project-switcher-create"
-            onClick={() => void handleCreate()}
-            disabled={busy}
+            disabled={!resolved || busy}
+            aria-label="切换项目"
+            title={activeProject ? `${activeProject.name} · ${activeProject.projectCode}` : '选择项目'}
+            className={cn(
+              'flex w-full items-center rounded-md border border-line-strong bg-control text-left transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-50',
+              collapsed ? 'h-9 justify-center px-0' : 'h-11 gap-2 px-2.5',
+            )}
           >
-            + 新建项目
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-brand-subtle text-brand">
+              <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            {!collapsed ? (
+              <>
+                <span className="min-w-0 flex-1">
+                  <strong className="block truncate text-[13px] font-medium text-ink">
+                    {!resolved ? '加载中…' : activeProject ? activeProject.name : '选择项目'}
+                  </strong>
+                  {activeProject ? (
+                    <small className="block truncate text-[11px] text-ink-muted tabular-nums">
+                      {activeProject.projectCode} · {activeProject.isComplete ? '已完成' : '进行中'}
+                    </small>
+                  ) : null}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+              </>
+            ) : null}
           </button>
-        </div>
-      )}
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            side="right"
+            align="start"
+            sideOffset={8}
+            className={cn('z-50 flex max-h-[420px] flex-col rounded-lg border border-line bg-surface-elevated p-2 shadow-lg', collapsed ? 'w-[260px]' : 'w-[232px]')}
+          >
+            <div className="relative mb-2">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+              <input
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="搜索项目名称或编号"
+                className="h-8 w-full rounded-md border border-line-strong bg-control pl-8 pr-2.5 text-xs text-ink placeholder:text-ink-muted focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+              />
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {filtered.length === 0 ? (
+                <p className="px-2 py-4 text-center text-xs text-ink-muted">暂无匹配项目</p>
+              ) : filtered.map((project) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  onClick={() => void handleSwitch(project.id)}
+                  className={cn(
+                    'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-surface-subtle',
+                    project.id === activeProjectId && 'bg-brand-subtle',
+                  )}
+                >
+                  <span
+                    className={cn('h-1.5 w-1.5 shrink-0 rounded-full', project.isComplete ? 'bg-[var(--status-success)]' : 'bg-[var(--status-info)]')}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <strong className="block truncate text-[13px] font-medium text-ink">{project.name}</strong>
+                    <small className="block truncate text-[11px] text-ink-muted tabular-nums">{project.projectCode}</small>
+                  </span>
+                  {project.id === activeProjectId ? <Check className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" /> : null}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={handleCreate}
+              disabled={busy}
+              className="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-line text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              新建项目
+            </button>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
 
+      <CreateProjectModal
+        open={showCreate}
+        onOpenChange={setShowCreate}
+        onCreate={performCreate}
+        onError={(msg) => showToast(msg, 'error')}
+      />
       <BlockCreateProjectDialog
         open={!!blockProject}
         conflictingProject={blockProject}
@@ -318,202 +548,7 @@ function ProjectSwitcher({ onSectionChange }: { onSectionChange: (section: Secti
         onDelete={() => { void handleBlockDelete(); }}
         onCancel={() => setBlockProject(null)}
       />
-    </div>
-  );
-}
-
-function renderSettingsButton(activeSection: SectionId, onSectionChange: (section: SectionId) => void) {
-  const isActive = activeSection === 'settings';
-
-  return (
-    <button
-      type="button"
-      className={`settings-trigger ${isActive ? 'is-active' : ''}`}
-      onClick={() => onSectionChange('settings')}
-      aria-current={isActive ? 'page' : undefined}
-      aria-label="设置"
-    >
-      <span className="nav-icon" aria-hidden="true">
-        <GearIcon />
-      </span>
-      <span className="settings-copy">
-        <strong>设置</strong>
-        <small>模型与解析配置</small>
-      </span>
-    </button>
-  );
-}
-
-function wrapTooltip(label: string, child: ReactElement) {
-  return (
-    <Tooltip.Root key={label}>
-      <Tooltip.Trigger asChild>{child}</Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Content className="tooltip-content" side="right" align="center" sideOffset={12}>
-          {label}
-          <Tooltip.Arrow className="tooltip-arrow" />
-        </Tooltip.Content>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  );
-}
-
-function BidGenerationIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M6 5.2h7.2l4.8 4.8v8.8H6z" />
-      <path d="M13 5.5V10h4.5" />
-      <path d="M8.8 13.2h6.4" />
-      <path d="M8.8 16.3h4.5" />
-      <path d="M4.5 7.2v13h12" />
-    </svg>
-  );
-}
-
-function DocumentIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M7 3.75h6.7L18 8.05v12.2H7z" />
-      <path d="M13.5 4v4.35h4.25" />
-      <path d="M9.5 12.2h5" />
-      <path d="M9.5 15.7h4" />
-    </svg>
-  );
-}
-
-function BriefcaseIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M5 8h14v11.5H5z" />
-      <path d="M9 8V5.5h6V8" />
-      <path d="M5 12.5h14" />
-      <path d="M10.5 12.5v2h3v-2" />
-    </svg>
-  );
-}
-
-function ArchiveIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M5 7.5h14v12H5z" />
-      <path d="M4 4.5h16v3H4z" />
-      <path d="M9 11.2h6" />
-    </svg>
-  );
-}
-
-function BidCheckIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M7 4.2h10v15.6H7z" />
-      <path d="M9.5 8h5" />
-      <path d="m9.5 12.3 1.5 1.5 3.7-4" />
-      <path d="M9.5 17h5" />
-      <path d="M5 6.2v15h10" />
-    </svg>
-  );
-}
-
-function CompareIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M7 5.5h7.5" />
-      <path d="M7 9h5.5" />
-      <path d="M5 15.5h7.5" />
-      <path d="M5 19h5.5" />
-      <path d="M16.5 13.5l2 2 2-2" />
-      <path d="M18.5 15.5V5" />
-      <path d="M7.5 8.5l-2-2 2-2" />
-      <path d="M5.5 6.5V17" />
-    </svg>
-  );
-}
-
-function ShieldIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M12 3.5 18.5 6v5.4c0 4.25-2.55 7.55-6.5 9.1-3.95-1.55-6.5-4.85-6.5-9.1V6z" />
-      <path d="m9 12.2 2 2 4-4.5" />
-    </svg>
-  );
-}
-
-function FlaskIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M9 3.8h6" />
-      <path d="M10.5 3.8v5.4l-4.2 7.4c-.85 1.5.24 3.4 1.96 3.4h7.48c1.72 0 2.81-1.9 1.96-3.4l-4.2-7.4V3.8" />
-      <path d="M8.5 15.8h7" />
-      <path d="M10 12.5h4" />
-    </svg>
-  );
-}
-
-function GearIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z" />
-      <path d="m19.1 13.5.1-1.5-.1-1.5 2-1.5-2-3.4-2.45.95a8.2 8.2 0 0 0-2.55-1.45L13.75 2h-3.5L9.9 5.1a8.2 8.2 0 0 0-2.55 1.45L4.9 5.6l-2 3.4 2 1.5L4.8 12l.1 1.5-2 1.5 2 3.4 2.45-.95A8.2 8.2 0 0 0 9.9 18.9l.35 3.1h3.5l.35-3.1a8.2 8.2 0 0 0 2.55-1.45l2.45.95 2-3.4z" />
-    </svg>
-  );
-}
-
-function DashboardIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M4 5.5h6.5v6.5H4z" />
-      <path d="M13.5 5.5H20v4h-6.5z" />
-      <path d="M13.5 12H20v6.5h-6.5z" />
-      <path d="M4 14.5h6.5V19H4z" />
-    </svg>
-  );
-}
-
-function UserIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <circle cx="12" cy="8.2" r="3.6" />
-      <path d="M4.8 20c.9-3.6 3.7-5.6 7.2-5.6s6.3 2 7.2 5.6" />
-    </svg>
-  );
-}
-
-function PromptIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M4.5 6.5h15v8h-9L7 18v-3.5H4.5z" />
-      <path d="M8 10h8" />
-      <path d="M8 12.5h5" />
-    </svg>
-  );
-}
-
-function BookIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M5.5 4.5h5.2c1.25 0 2.3 1.05 2.3 2.3v12.7c-.45-.8-1.25-1.3-2.3-1.3H5.5z" />
-      <path d="M18.5 4.5h-5.2C12.05 4.5 11 5.55 11 6.8v12.7c.45-.8 1.25-1.3 2.3-1.3h5.2z" />
-      <path d="M8 8h2" />
-      <path d="M14 8h2" />
-    </svg>
-  );
-}
-
-function ChatBubbleIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" {...props}>
-      <path d="M4 5.5h16v10H8.5L5 19v-3.5H4z" />
-      <path d="M8 9h8" />
-      <path d="M8 12h5" />
-    </svg>
-  );
-}
-
-function ChevronIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" {...props}>
-      <path d="m14 7-5 5 5 5" />
-    </svg>
+    </>
   );
 }
 

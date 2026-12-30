@@ -4,11 +4,11 @@
  */
 
 html[data-theme='soc-dark'] {
-  --yb-primary: #35d883;
-  --yb-primary-hover: #62e59a;
-  --yb-primary-deep: #18a058;
-  --yb-violet: #9b7cff;
-  --yb-bg: #070a09;
+  --yb-primary: #3b82f6;
+  --yb-primary-hover: #60a5fa;
+  --yb-primary-deep: #1d4ed8;
+  --yb-violet: #818cf8;
+  --yb-bg: #0b0f17;
   --yb-surface: rgba(255, 255, 255, 0.035);
   --yb-surface-raised: rgba(255, 255, 255, 0.055);
   --yb-surface-muted: rgba(255, 255, 255, 0.026);
@@ -19,18 +19,18 @@ html[data-theme='soc-dark'] {
   --yb-text-soft: rgba(255, 255, 255, 0.58);
   --yb-text-muted: rgba(255, 255, 255, 0.34);
   --yb-overlay: rgba(0, 0, 0, 0.68);
-  --yb-success: #35d883;
-  --yb-warning: #f0a020;
-  --yb-danger: #ff6871;
-  --yb-info: #63b3ff;
-  --yb-focus-ring: rgba(53, 216, 131, 0.48);
+  --yb-success: #3b82f6;
+  --yb-warning: #fbbf24;
+  --yb-danger: #f87171;
+  --yb-info: #38bdf8;
+  --yb-focus-ring: rgba(59, 130, 246, 0.48);
   --yb-paper-bg: #ffffff;
   --yb-paper-text: #1c2536;
   --yb-shadow-xs: 0 2px 8px rgba(0, 0, 0, 0.22);
   --yb-shadow-sm: 0 10px 24px rgba(0, 0, 0, 0.28);
   --yb-shadow: inset 0 1px rgba(255, 255, 255, 0.05), 0 22px 52px rgba(0, 0, 0, 0.28);
   --yb-shadow-lg: inset 0 1px rgba(255, 255, 255, 0.07), 0 30px 72px rgba(0, 0, 0, 0.44);
-  --yb-shadow-hover: inset 0 1px rgba(255, 255, 255, 0.09), 0 26px 58px rgba(0, 0, 0, 0.38), 0 0 34px rgba(53, 216, 131, 0.07);
+  --yb-shadow-hover: inset 0 1px rgba(255, 255, 255, 0.09), 0 26px 58px rgba(0, 0, 0, 0.38), 0 0 34px rgba(59, 130, 246, 0.07);
   color: var(--yb-text);
   background: var(--yb-bg);
 }
@@ -38,12 +38,12 @@ html[data-theme='soc-dark'] {
 html[data-theme='soc-dark'] body,
 html[data-theme='soc-dark'] #root {
   color: var(--yb-text);
-  background: #070a09;
+  background: #0b0f17;
 }
 
 html[data-theme='soc-dark'] ::selection {
   color: #effff6;
-  background: rgba(53, 216, 131, 0.34);
+  background: rgba(59, 130, 246, 0.34);
 }
 
 html[data-theme='soc-dark'] ::-webkit-scrollbar {
@@ -61,7 +61,7 @@ html[data-theme='soc-dark'] ::-webkit-scrollbar-thumb {
 }
 
 html[data-theme='soc-dark'] ::-webkit-scrollbar-thumb:hover {
-  background: rgba(53, 216, 131, 0.42);
+  background: rgba(59, 130, 246, 0.42);
 }
 
 html[data-theme='soc-dark'] :focus-visible {
@@ -81,8 +81,8 @@ html[data-theme='soc-dark'] :where(input, textarea)::placeholder {
 
 html[data-theme='soc-dark'] :where(input, select, textarea):focus {
   background-color: rgba(0, 0, 0, 0.3);
-  border-color: rgba(53, 216, 131, 0.46);
-  box-shadow: 0 0 0 3px rgba(53, 216, 131, 0.08);
+  border-color: rgba(59, 130, 246, 0.46);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.08);
 }
 
 html[data-theme='soc-dark'] select {
@@ -92,42 +92,16 @@ html[data-theme='soc-dark'] select {
 /* 应用壳：近黑绿灰、点阵、低对比轨迹线和 SOC 同款玻璃导航。 */
 html[data-theme='soc-dark'] .app-shell {
   color: var(--yb-text);
-  background: #070a09;
+  background: #0b0f17;
 }
 
 html[data-theme='soc-dark'] .main-area {
   isolation: isolate;
-  background: #070a09;
+  background: #0b0f17;
 }
 
 html[data-theme='soc-dark'] .content-shell {
-  background:
-    radial-gradient(circle at 52% 7%, rgba(24, 160, 88, 0.07), transparent 26%),
-    radial-gradient(circle at 86% 42%, rgba(35, 108, 76, 0.055), transparent 22%),
-    #070a09;
-}
-
-html[data-theme='soc-dark'] .content-shell::before,
-html[data-theme='soc-dark'] .content-shell::after {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  content: '';
-  pointer-events: none;
-}
-
-html[data-theme='soc-dark'] .content-shell::before {
-  opacity: 0.38;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.17) 0.65px, transparent 0.65px);
-  background-size: 18px 18px;
-  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.72) 76%, transparent 100%);
-}
-
-html[data-theme='soc-dark'] .content-shell::after {
-  inset: 8% -12% 43% 24%;
-  border: 1px solid rgba(53, 216, 131, 0.07);
-  border-radius: 50%;
-  transform: rotate(-8deg);
+  background: #0b0f17;
 }
 
 html[data-theme='soc-dark'] .content-shell > * {
@@ -137,14 +111,14 @@ html[data-theme='soc-dark'] .content-shell > * {
 
 html[data-theme='soc-dark'] .sidebar {
   color: var(--yb-text);
-  background: rgba(13, 17, 15, 0.98);
+  background: rgba(15, 23, 42, 0.98);
   border-right-color: rgba(255, 255, 255, 0.085);
   box-shadow: 18px 0 50px rgba(0, 0, 0, 0.2);
 }
 
 html[data-theme='soc-dark'] .sidebar-surface {
   background:
-    radial-gradient(circle at 50% 0%, rgba(53, 216, 131, 0.055), transparent 28%),
+    radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.055), transparent 28%),
     linear-gradient(145deg, rgba(255, 255, 255, 0.025), transparent 36%);
 }
 
@@ -170,24 +144,24 @@ html[data-theme='soc-dark'] .project-switcher-menu {
 }
 
 html[data-theme='soc-dark'] .project-switcher-trigger:hover {
-  border-color: rgba(53, 216, 131, 0.35);
-  box-shadow: 0 0 0 3px rgba(53, 216, 131, 0.07);
+  border-color: rgba(59, 130, 246, 0.35);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.07);
 }
 
 html[data-theme='soc-dark'] .project-switcher-label::before {
-  background: #35d883;
-  box-shadow: 0 0 10px rgba(53, 216, 131, 0.55);
+  background: #3b82f6;
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.55);
 }
 
 html[data-theme='soc-dark'] .project-switcher-option:hover,
 html[data-theme='soc-dark'] .project-switcher-option[aria-selected='true'],
 html[data-theme='soc-dark'] .project-switcher-create:hover {
-  background: rgba(53, 216, 131, 0.075);
+  background: rgba(59, 130, 246, 0.075);
 }
 
 html[data-theme='soc-dark'] .project-switcher-option[aria-selected='true'] .project-switcher-option-name,
 html[data-theme='soc-dark'] .project-switcher-create {
-  color: #62e59a;
+  color: #60a5fa;
 }
 
 html[data-theme='soc-dark'] .collapse-button {
@@ -210,21 +184,21 @@ html[data-theme='soc-dark'] :where(.nav-item, .settings-trigger):hover {
 
 html[data-theme='soc-dark'] :where(.nav-item, .settings-trigger).is-active {
   color: rgba(255, 255, 255, 0.94);
-  background: linear-gradient(90deg, rgba(53, 216, 131, 0.14), rgba(255, 255, 255, 0.035));
-  border-color: rgba(53, 216, 131, 0.22);
-  box-shadow: inset 3px 0 #35d883, 0 8px 22px rgba(0, 0, 0, 0.12);
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.14), rgba(255, 255, 255, 0.035));
+  border-color: rgba(59, 130, 246, 0.22);
+  box-shadow: inset 3px 0 #3b82f6, 0 8px 22px rgba(0, 0, 0, 0.12);
 }
 
 html[data-theme='soc-dark'] .nav-icon {
   color: inherit;
-  background: rgba(53, 216, 131, 0.055);
-  border-color: rgba(53, 216, 131, 0.1);
+  background: rgba(59, 130, 246, 0.055);
+  border-color: rgba(59, 130, 246, 0.1);
   border-radius: 10px;
 }
 
 html[data-theme='soc-dark'] :where(.nav-item, .settings-trigger).is-active .nav-icon {
-  background: rgba(53, 216, 131, 0.1);
-  border-color: rgba(53, 216, 131, 0.24);
+  background: rgba(59, 130, 246, 0.1);
+  border-color: rgba(59, 130, 246, 0.24);
 }
 
 html[data-theme='soc-dark'] .app-topbar {
@@ -240,9 +214,9 @@ html[data-theme='soc-dark'] .topbar-user-meta strong {
 }
 
 html[data-theme='soc-dark'] .topbar-avatar {
-  color: #35d883;
-  background: rgba(53, 216, 131, 0.1);
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.1), 0 0 18px rgba(53, 216, 131, 0.09);
+  color: #3b82f6;
+  background: rgba(59, 130, 246, 0.1);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.1), 0 0 18px rgba(59, 130, 246, 0.09);
 }
 
 html[data-theme='soc-dark'] :where(.topbar-logout, .topbar-theme-toggle) {
@@ -252,19 +226,19 @@ html[data-theme='soc-dark'] :where(.topbar-logout, .topbar-theme-toggle) {
 }
 
 html[data-theme='soc-dark'] :where(.topbar-logout, .topbar-theme-toggle):hover {
-  color: #62e59a;
-  background: rgba(53, 216, 131, 0.08);
-  border-color: rgba(53, 216, 131, 0.32);
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(59, 130, 246, 0.32);
 }
 
 html[data-theme='soc-dark'] .topbar-theme-toggle[aria-pressed='true'] {
   color: #eafff3;
-  background: rgba(24, 160, 88, 0.18);
-  border-color: rgba(53, 216, 131, 0.42);
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(59, 130, 246, 0.42);
 }
 
 html[data-theme='soc-dark'] .section-kicker {
-  color: #35d883;
+  color: #3b82f6;
 }
 
 /* 通用表面与控件。:where 保持低特异性，业务状态类仍可表达 warning/error/success。 */
@@ -312,9 +286,9 @@ html[data-theme='soc-dark'] :where(
   .floating-toolbar-button.is-primary
 ) {
   color: #eafff3;
-  background: rgba(24, 160, 88, 0.22);
-  border-color: rgba(53, 216, 131, 0.5);
-  box-shadow: 0 10px 28px rgba(24, 160, 88, 0.14);
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(59, 130, 246, 0.5);
+  box-shadow: 0 10px 28px rgba(59, 130, 246, 0.14);
 }
 
 html[data-theme='soc-dark'] :where(
@@ -322,8 +296,8 @@ html[data-theme='soc-dark'] :where(
   .floating-toolbar-button.is-primary
 ):hover:not(:disabled) {
   color: #ffffff;
-  background: rgba(24, 160, 88, 0.32);
-  box-shadow: 0 14px 34px rgba(24, 160, 88, 0.2), 0 0 24px rgba(53, 216, 131, 0.08);
+  background: rgba(59, 130, 246, 0.32);
+  box-shadow: 0 14px 34px rgba(59, 130, 246, 0.2), 0 0 24px rgba(59, 130, 246, 0.08);
 }
 
 html[data-theme='soc-dark'] :where(.secondary-action, .floating-toolbar) {
@@ -335,13 +309,13 @@ html[data-theme='soc-dark'] :where(.secondary-action, .floating-toolbar) {
 }
 
 html[data-theme='soc-dark'] .secondary-action:hover:not(:disabled) {
-  color: #62e59a;
-  background: rgba(53, 216, 131, 0.08);
-  border-color: rgba(53, 216, 131, 0.32);
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(59, 130, 246, 0.32);
 }
 
 html[data-theme='soc-dark'] :where(.danger-action, .text-button.is-danger) {
-  color: #ff8189;
+  color: #fca5a5;
 }
 
 html[data-theme='soc-dark'] :where(.floating-toolbar-button, .text-button) {
@@ -349,9 +323,9 @@ html[data-theme='soc-dark'] :where(.floating-toolbar-button, .text-button) {
 }
 
 html[data-theme='soc-dark'] :where(.floating-toolbar-button, .text-button):hover:not(:disabled) {
-  color: #62e59a;
-  background: rgba(53, 216, 131, 0.07);
-  border-color: rgba(53, 216, 131, 0.16);
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.07);
+  border-color: rgba(59, 130, 246, 0.16);
 }
 
 html[data-theme='soc-dark'] :where(table, [role='table']) {
@@ -374,8 +348,8 @@ html[data-theme='soc-dark'] :where(tbody tr, [role='row']):hover {
 
 html[data-theme='soc-dark'] :where(code, kbd) {
   color: #8ce9b4;
-  background: rgba(53, 216, 131, 0.08);
-  border-color: rgba(53, 216, 131, 0.16);
+  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(59, 130, 246, 0.16);
 }
 
 html[data-theme='soc-dark'] :where(.progress-track, [class$='-progress-track']) {
@@ -383,16 +357,16 @@ html[data-theme='soc-dark'] :where(.progress-track, [class$='-progress-track']) 
 }
 
 html[data-theme='soc-dark'] :where(.progress-track span, [class$='-progress-fill']) {
-  background: linear-gradient(90deg, #18a058, #35d883);
-  box-shadow: 0 0 10px rgba(53, 216, 131, 0.28);
+  background: linear-gradient(90deg, #1d4ed8, #3b82f6);
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.28);
 }
 
 /* 登录页在认证守卫外继承同一主题。 */
 html[data-theme='soc-dark'] .login-page {
   background:
-    radial-gradient(circle at 50% 0%, rgba(53, 216, 131, 0.09), transparent 42%),
+    radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.09), transparent 42%),
     radial-gradient(rgba(255, 255, 255, 0.12) 0.65px, transparent 0.65px),
-    #070a09;
+    #0b0f17;
   background-size: auto, 18px 18px, auto;
 }
 
@@ -400,7 +374,7 @@ html[data-theme='soc-dark'] .login-card {
   color: var(--yb-text);
   background: linear-gradient(150deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.025));
   border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.08), 0 30px 72px rgba(0, 0, 0, 0.44), 0 0 44px rgba(53, 216, 131, 0.04);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.08), 0 30px 72px rgba(0, 0, 0, 0.44), 0 0 44px rgba(59, 130, 246, 0.04);
   backdrop-filter: blur(20px) saturate(115%);
 }
 
@@ -409,8 +383,8 @@ html[data-theme='soc-dark'] .login-tabs {
 }
 
 html[data-theme='soc-dark'] .login-tab.is-active {
-  color: #62e59a;
-  border-bottom-color: #35d883;
+  color: #60a5fa;
+  border-bottom-color: #3b82f6;
 }
 
 html[data-theme='soc-dark'] .login-field input {
@@ -421,8 +395,8 @@ html[data-theme='soc-dark'] .login-field input {
 
 html[data-theme='soc-dark'] .login-field input:focus {
   background: rgba(0, 0, 0, 0.3);
-  border-color: rgba(53, 216, 131, 0.46);
-  box-shadow: 0 0 0 3px rgba(53, 216, 131, 0.08);
+  border-color: rgba(59, 130, 246, 0.46);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.08);
 }
 
 /* Radix Portal、共享弹窗、Toast、Tooltip 与 Popover。 */
@@ -463,7 +437,7 @@ html[data-theme='soc-dark'] :where(
 html[data-theme='soc-dark'] :where(.tooltip-content, [role='tooltip']) {
   color: rgba(255, 255, 255, 0.86);
   background: rgba(18, 24, 20, 0.98);
-  border-color: rgba(53, 216, 131, 0.2);
+  border-color: rgba(59, 130, 246, 0.2);
   box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42);
 }
 
@@ -480,11 +454,11 @@ html[data-theme='soc-dark'] .app-toast {
 }
 
 html[data-theme='soc-dark'] .app-toast.is-success {
-  border-color: rgba(53, 216, 131, 0.38);
+  border-color: rgba(59, 130, 246, 0.38);
 }
 
 html[data-theme='soc-dark'] .app-toast.is-error {
-  border-color: rgba(255, 104, 113, 0.4);
+  border-color: rgba(239, 68, 68, 0.4);
 }
 
 html[data-theme='soc-dark'] .app-toast-action {
@@ -495,8 +469,8 @@ html[data-theme='soc-dark'] .app-toast-action {
 
 html[data-theme='soc-dark'] .app-toast-action.is-primary {
   color: #eafff3;
-  background: rgba(24, 160, 88, 0.22);
-  border-color: rgba(53, 216, 131, 0.38);
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(59, 130, 246, 0.38);
 }
 
 /* Markdown 外壳深色；导出/纸张预览在文件末尾恢复白纸。 */
@@ -530,7 +504,7 @@ html[data-theme='soc-dark'] :where(.markdown-viewer, .remote-notice-content) :wh
 }
 
 html[data-theme='soc-dark'] :where(.markdown-viewer, .remote-notice-content) a {
-  color: #62e59a;
+  color: #60a5fa;
 }
 
 html[data-theme='soc-dark'] :where(.markdown-viewer, .remote-notice-content) :where(blockquote, pre, code, table) {
@@ -539,7 +513,7 @@ html[data-theme='soc-dark'] :where(.markdown-viewer, .remote-notice-content) :wh
 
 html[data-theme='soc-dark'] :where(.markdown-viewer, .remote-notice-content) blockquote {
   color: rgba(255, 255, 255, 0.56);
-  background: rgba(53, 216, 131, 0.045);
+  background: rgba(59, 130, 246, 0.045);
 }
 
 html[data-theme='soc-dark'] :where(.markdown-viewer, .remote-notice-content) pre {
@@ -548,14 +522,14 @@ html[data-theme='soc-dark'] :where(.markdown-viewer, .remote-notice-content) pre
 }
 
 html[data-theme='soc-dark'] .markdown-editor-toolbar button:hover:not(:disabled) {
-  color: #62e59a;
-  background: rgba(53, 216, 131, 0.08);
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.08);
 }
 
 html[data-theme='soc-dark'] :where(.markdown-fullscreen-trigger, .markdown-fullscreen-close) {
-  color: #62e59a;
+  color: #60a5fa;
   background: rgba(14, 19, 16, 0.94);
-  border-color: rgba(53, 216, 131, 0.24);
+  border-color: rgba(59, 130, 246, 0.24);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.3);
 }
 
@@ -658,8 +632,8 @@ html[data-theme='soc-dark'] :where(
 html[data-theme='soc-dark'] .input-with-action:focus-within {
   background: rgba(0, 0, 0, 0.3) !important;
   background-color: rgba(0, 0, 0, 0.3) !important;
-  border-color: rgba(53, 216, 131, 0.46) !important;
-  box-shadow: 0 0 0 3px rgba(53, 216, 131, 0.08) !important;
+  border-color: rgba(59, 130, 246, 0.46) !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.08) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -764,7 +738,7 @@ html[data-theme='soc-dark'] :where(
   .bid-analysis-config-item:hover:not(.is-required)
 ) {
   background: rgba(255, 255, 255, 0.055) !important;
-  border-color: rgba(53, 216, 131, 0.18) !important;
+  border-color: rgba(59, 130, 246, 0.18) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -800,9 +774,9 @@ html[data-theme='soc-dark'] :where(
   .ai-diagnostic-row.is-active
 ) {
   color: rgba(255, 255, 255, 0.92) !important;
-  background: linear-gradient(90deg, rgba(53, 216, 131, 0.12), rgba(255, 255, 255, 0.035)) !important;
-  border-color: rgba(53, 216, 131, 0.2) !important;
-  box-shadow: inset 2px 0 #35d883;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.12), rgba(255, 255, 255, 0.035)) !important;
+  border-color: rgba(59, 130, 246, 0.2) !important;
+  box-shadow: inset 2px 0 #3b82f6;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -830,14 +804,14 @@ html[data-theme='soc-dark'] :where(
 /* 使用文档是应用内阅读器，不属于 Word 白纸预览；深色主题下保持可读的玻璃表面。 */
 html[data-theme='soc-dark'] :where(.docs-sidebar, .docs-article) {
   color: var(--yb-text) !important;
-  background: linear-gradient(155deg, rgba(20, 27, 23, 0.94), rgba(10, 14, 12, 0.9)) !important;
+  background: linear-gradient(155deg, rgba(17, 24, 39, 0.94), rgba(10, 14, 12, 0.9)) !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] .docs-nav-item.is-active {
-  color: #72eca9 !important;
-  background: rgba(53, 216, 131, 0.12) !important;
+  color: #93c5fd !important;
+  background: rgba(59, 130, 246, 0.12) !important;
 }
 
 html[data-theme='soc-dark'] .docs-nav-item:hover {
@@ -853,7 +827,7 @@ html[data-theme='soc-dark'] :where(
   .feedback-reply-form
 ) {
   color: var(--yb-text) !important;
-  background: linear-gradient(150deg, rgba(20, 27, 23, 0.95), rgba(9, 13, 11, 0.92)) !important;
+  background: linear-gradient(150deg, rgba(17, 24, 39, 0.95), rgba(11, 15, 23, 0.92)) !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.22) !important;
 }
@@ -866,9 +840,9 @@ html[data-theme='soc-dark'] .feedback-image-add {
 
 html[data-theme='soc-dark'] .template-library-card.is-active {
   color: var(--yb-text) !important;
-  background: linear-gradient(135deg, rgba(53, 216, 131, 0.14), rgba(255, 255, 255, 0.035)) !important;
-  border-color: rgba(53, 216, 131, 0.3) !important;
-  box-shadow: inset 3px 0 #35d883, 0 16px 34px rgba(0, 0, 0, 0.18) !important;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), rgba(255, 255, 255, 0.035)) !important;
+  border-color: rgba(59, 130, 246, 0.3) !important;
+  box-shadow: inset 3px 0 #3b82f6, 0 16px 34px rgba(0, 0, 0, 0.18) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -881,7 +855,7 @@ html[data-theme='soc-dark'] :where(
   .content-dev-stats-panel
 ) {
   color: var(--yb-text) !important;
-  background: linear-gradient(150deg, rgba(20, 27, 23, 0.96), rgba(9, 13, 11, 0.93)) !important;
+  background: linear-gradient(150deg, rgba(17, 24, 39, 0.96), rgba(11, 15, 23, 0.93)) !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.045), 0 22px 48px rgba(0, 0, 0, 0.23) !important;
 }
@@ -891,9 +865,9 @@ html[data-theme='soc-dark'] :where(
   .content-outline-item.is-active
 ) {
   color: var(--yb-text) !important;
-  background: rgba(53, 216, 131, 0.1) !important;
-  border-color: rgba(53, 216, 131, 0.24) !important;
-  box-shadow: inset 2px 0 #35d883 !important;
+  background: rgba(59, 130, 246, 0.1) !important;
+  border-color: rgba(59, 130, 246, 0.24) !important;
+  box-shadow: inset 2px 0 #3b82f6 !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -906,7 +880,7 @@ html[data-theme='soc-dark'] :where(
   .rd-validation-dialog
 ) {
   color: var(--yb-text) !important;
-  background: linear-gradient(150deg, rgba(20, 27, 23, 0.96), rgba(9, 13, 11, 0.93)) !important;
+  background: linear-gradient(150deg, rgba(17, 24, 39, 0.96), rgba(11, 15, 23, 0.93)) !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.045), 0 22px 48px rgba(0, 0, 0, 0.23) !important;
 }
@@ -959,7 +933,7 @@ html[data-theme='soc-dark'] .rd-table-card th {
 }
 
 html[data-theme='soc-dark'] .rd-table-card tr.is-selected td {
-  background: rgba(53, 216, 131, 0.08) !important;
+  background: rgba(59, 130, 246, 0.08) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -981,16 +955,16 @@ html[data-theme='soc-dark'] :where(
   .knowledge-viewer-panel
 ) {
   color: var(--yb-text) !important;
-  background: linear-gradient(150deg, rgba(20, 27, 23, 0.96), rgba(9, 13, 11, 0.93)) !important;
+  background: linear-gradient(150deg, rgba(17, 24, 39, 0.96), rgba(11, 15, 23, 0.93)) !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.045), 0 18px 40px rgba(0, 0, 0, 0.2) !important;
 }
 
 html[data-theme='soc-dark'] .knowledge-folder-card.is-active {
   color: var(--yb-text) !important;
-  background: rgba(53, 216, 131, 0.1) !important;
-  border-color: rgba(53, 216, 131, 0.26) !important;
-  box-shadow: inset 2px 0 #35d883 !important;
+  background: rgba(59, 130, 246, 0.1) !important;
+  border-color: rgba(59, 130, 246, 0.26) !important;
+  box-shadow: inset 2px 0 #3b82f6 !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -1009,7 +983,7 @@ html[data-theme='soc-dark'] :where(
 ) {
   color: var(--yb-text) !important;
   background: rgba(255, 255, 255, 0.055) !important;
-  border-color: rgba(53, 216, 131, 0.18) !important;
+  border-color: rgba(59, 130, 246, 0.18) !important;
 }
 
 /* 生产子页面覆盖：技术方案 STEP 01-05、已有方案扩写与知识库体系。 */
@@ -1036,7 +1010,7 @@ html[data-theme='soc-dark'] :where(
   .personnel-detail-card
 ) {
   color: var(--yb-text) !important;
-  background: linear-gradient(150deg, rgba(20, 27, 23, 0.96), rgba(9, 13, 11, 0.93)) !important;
+  background: linear-gradient(150deg, rgba(17, 24, 39, 0.96), rgba(11, 15, 23, 0.93)) !important;
   background-color: #0e1411 !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.05), 0 20px 46px rgba(0, 0, 0, 0.22) !important;
@@ -1106,16 +1080,16 @@ html[data-theme='soc-dark'] :where(
   .outline-agent-debug-option:hover
 ) {
   color: var(--yb-text) !important;
-  background: rgba(53, 216, 131, 0.08) !important;
-  border-color: rgba(53, 216, 131, 0.22) !important;
+  background: rgba(59, 130, 246, 0.08) !important;
+  border-color: rgba(59, 130, 246, 0.22) !important;
 }
 
 html[data-theme='soc-dark'] .subject-identity-evidence-item.needs-review,
 html[data-theme='soc-dark'] .outline-coverage-status-pill.is-partial,
 html[data-theme='soc-dark'] .outline-detail-coverage-row.is-partial span {
-  color: #ffc35f !important;
-  background: rgba(240, 160, 32, 0.11) !important;
-  border-color: rgba(240, 160, 32, 0.24) !important;
+  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.11) !important;
+  border-color: rgba(245, 158, 11, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -1126,9 +1100,9 @@ html[data-theme='soc-dark'] :where(
   .outline-detail-coverage-row.is-covered span,
   .outline-detail-coverage-row.is-repaired span
 ) {
-  color: #72eca9 !important;
-  background: rgba(53, 216, 131, 0.11) !important;
-  border-color: rgba(53, 216, 131, 0.24) !important;
+  color: #93c5fd !important;
+  background: rgba(59, 130, 246, 0.11) !important;
+  border-color: rgba(59, 130, 246, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -1136,15 +1110,15 @@ html[data-theme='soc-dark'] :where(
   .outline-tree-coverage-badge.is-missing,
   .outline-detail-coverage-row.is-missing span
 ) {
-  color: #ff8189 !important;
+  color: #fca5a5 !important;
   background: rgba(208, 48, 80, 0.11) !important;
-  border-color: rgba(255, 104, 113, 0.24) !important;
+  border-color: rgba(239, 68, 68, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] .outline-tree-coverage-badge.is-partial {
-  color: #ffc35f !important;
-  background: rgba(240, 160, 32, 0.11) !important;
-  border-color: rgba(240, 160, 32, 0.24) !important;
+  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.11) !important;
+  border-color: rgba(245, 158, 11, 0.24) !important;
 }
 
 /* 生产子页面覆盖：查重、废标、格式、资源、文档、设置与管理页面。 */
@@ -1178,7 +1152,7 @@ html[data-theme='soc-dark'] :where(
   .mermaid-preview-card
 ) {
   color: var(--yb-text) !important;
-  background: linear-gradient(150deg, rgba(20, 27, 23, 0.96), rgba(9, 13, 11, 0.93)) !important;
+  background: linear-gradient(150deg, rgba(17, 24, 39, 0.96), rgba(11, 15, 23, 0.93)) !important;
   background-color: #0e1411 !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.05), 0 20px 46px rgba(0, 0, 0, 0.22) !important;
@@ -1264,9 +1238,9 @@ html[data-theme='soc-dark'] :where(
   .rejection-check-result-tab.is-active,
   .feedback-subtab.is-active
 ) {
-  color: #72eca9 !important;
-  background: rgba(53, 216, 131, 0.12) !important;
-  border-color: rgba(53, 216, 131, 0.26) !important;
+  color: #93c5fd !important;
+  background: rgba(59, 130, 246, 0.12) !important;
+  border-color: rgba(59, 130, 246, 0.26) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -1277,9 +1251,9 @@ html[data-theme='soc-dark'] :where(
   .rd-issue-error,
   .ai-diagnostic-status.is-danger
 ) {
-  color: #ff8189 !important;
+  color: #fca5a5 !important;
   background: rgba(208, 48, 80, 0.11) !important;
-  border-color: rgba(255, 104, 113, 0.24) !important;
+  border-color: rgba(239, 68, 68, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -1288,9 +1262,9 @@ html[data-theme='soc-dark'] :where(
   .rd-retention-row .is-ok,
   .ai-diagnostic-status.is-success
 ) {
-  color: #72eca9 !important;
-  background: rgba(53, 216, 131, 0.11) !important;
-  border-color: rgba(53, 216, 131, 0.24) !important;
+  color: #93c5fd !important;
+  background: rgba(59, 130, 246, 0.11) !important;
+  border-color: rgba(59, 130, 246, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -1300,9 +1274,9 @@ html[data-theme='soc-dark'] :where(
   .rd-issue-warning,
   .ai-diagnostic-status.is-warning
 ) {
-  color: #ffc35f !important;
-  background: rgba(240, 160, 32, 0.11) !important;
-  border-color: rgba(240, 160, 32, 0.24) !important;
+  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.11) !important;
+  border-color: rgba(245, 158, 11, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -1342,7 +1316,7 @@ html[data-theme='soc-dark'] :where(
   .settings-page-section
 ) {
   color: var(--yb-text) !important;
-  background: linear-gradient(150deg, rgba(20, 27, 23, 0.96), rgba(9, 13, 11, 0.93)) !important;
+  background: linear-gradient(150deg, rgba(17, 24, 39, 0.96), rgba(11, 15, 23, 0.93)) !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.045), 0 20px 46px rgba(0, 0, 0, 0.22) !important;
 }
@@ -1352,9 +1326,9 @@ html[data-theme='soc-dark'] .settings-tab {
 }
 
 html[data-theme='soc-dark'] .settings-tab.is-active {
-  color: #72eca9 !important;
-  background: rgba(53, 216, 131, 0.12) !important;
-  box-shadow: inset 0 0 0 1px rgba(53, 216, 131, 0.18) !important;
+  color: #93c5fd !important;
+  background: rgba(59, 130, 246, 0.12) !important;
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.18) !important;
 }
 
 html[data-theme='soc-dark'] .settings-tab:hover:not(.is-active) {
@@ -1368,9 +1342,9 @@ html[data-theme='soc-dark'] :where(
   .rd-warning,
   .required-online-services-offline-note
 ) {
-  color: #ffc35f !important;
-  background: rgba(240, 160, 32, 0.1) !important;
-  border-color: rgba(240, 160, 32, 0.24) !important;
+  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.1) !important;
+  border-color: rgba(245, 158, 11, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] :where(
@@ -1378,9 +1352,9 @@ html[data-theme='soc-dark'] :where(
   .rd-error,
   .ai-http-error-description
 ) {
-  color: #ff8189 !important;
+  color: #fca5a5 !important;
   background: rgba(208, 48, 80, 0.1) !important;
-  border-color: rgba(255, 104, 113, 0.24) !important;
+  border-color: rgba(239, 68, 68, 0.24) !important;
 }
 
 /* 二级功能菜单必须显式覆盖历史浅色渐变，避免 SOC 深色下出现浅底白字。 */
@@ -1392,14 +1366,14 @@ html[data-theme='soc-dark'] .secondary-menu-list-panel {
   box-shadow:
     inset 0 1px rgba(255, 255, 255, 0.055),
     0 24px 58px rgba(0, 0, 0, 0.34),
-    0 0 44px rgba(53, 216, 131, 0.035);
+    0 0 44px rgba(59, 130, 246, 0.035);
 }
 
 html[data-theme='soc-dark'] .secondary-menu-list-head {
   color: var(--yb-text);
   background:
     radial-gradient(circle at 88% 0%, rgba(99, 179, 255, 0.13), transparent 34%),
-    radial-gradient(circle at 10% 100%, rgba(53, 216, 131, 0.1), transparent 36%),
+    radial-gradient(circle at 10% 100%, rgba(59, 130, 246, 0.1), transparent 36%),
     linear-gradient(135deg, rgba(28, 36, 31, 0.96), rgba(12, 17, 14, 0.94)) !important;
   background-color: #101713 !important;
   border-color: rgba(255, 255, 255, 0.12);
@@ -1407,7 +1381,7 @@ html[data-theme='soc-dark'] .secondary-menu-list-head {
 }
 
 html[data-theme='soc-dark'] .secondary-menu-list-head::before {
-  box-shadow: 0 0 18px rgba(53, 216, 131, 0.32);
+  box-shadow: 0 0 18px rgba(59, 130, 246, 0.32);
 }
 
 html[data-theme='soc-dark'] .secondary-menu-list-head::after {
@@ -1436,13 +1410,13 @@ html[data-theme='soc-dark'] .secondary-menu-row {
 
 html[data-theme='soc-dark'] .secondary-menu-row:hover,
 html[data-theme='soc-dark'] .secondary-menu-row:focus-visible {
-  background: linear-gradient(90deg, rgba(53, 216, 131, 0.085), rgba(255, 255, 255, 0.025));
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.085), rgba(255, 255, 255, 0.025));
 }
 
 html[data-theme='soc-dark'] .secondary-menu-row-icon {
   color: #4de193;
-  background: linear-gradient(150deg, rgba(53, 216, 131, 0.1), rgba(99, 179, 255, 0.065));
-  border-color: rgba(53, 216, 131, 0.17);
+  background: linear-gradient(150deg, rgba(59, 130, 246, 0.1), rgba(99, 179, 255, 0.065));
+  border-color: rgba(59, 130, 246, 0.17);
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.045);
 }
 
@@ -1452,8 +1426,8 @@ html[data-theme='soc-dark'] .secondary-menu-row-arrow {
 
 html[data-theme='soc-dark'] .secondary-menu-row:hover .secondary-menu-row-arrow,
 html[data-theme='soc-dark'] .secondary-menu-row:focus-visible .secondary-menu-row-arrow {
-  color: #62e59a;
-  background: rgba(53, 216, 131, 0.08);
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.08);
 }
 
 /* 分层动态：一级表面低频呼吸，列表卡片只入场，避免正文和密集数据持续晃动。 */
@@ -1616,11 +1590,11 @@ html[data-theme='soc-dark'] :where(
   .template-library-card:not(.is-active),
   .feedback-row
 ):hover {
-  border-color: rgba(53, 216, 131, 0.24) !important;
+  border-color: rgba(59, 130, 246, 0.24) !important;
   box-shadow:
     inset 0 1px rgba(255, 255, 255, 0.075),
     0 20px 44px rgba(0, 0, 0, 0.26),
-    0 0 28px rgba(53, 216, 131, 0.075) !important;
+    0 0 28px rgba(59, 130, 246, 0.075) !important;
   transform: translate3d(0, -3px, 0);
 }
 
@@ -1633,11 +1607,6 @@ html[data-theme='soc-dark'] :where(
   .feedback-row
 ):hover::after {
   animation: socCardShine 460ms ease-out 1;
-}
-
-html[data-theme='soc-dark'] .content-shell::after {
-  transform-origin: 52% 46%;
-  animation: socOrbitDrift 24s ease-in-out infinite;
 }
 
 html[data-theme='soc-dark'] .project-switcher-label::before {
@@ -1658,10 +1627,10 @@ html[data-theme='soc-dark'] .project-switcher-label::before {
 @keyframes socSurfaceBreath {
   0%,
   100% {
-    filter: drop-shadow(0 0 0 rgba(53, 216, 131, 0));
+    filter: drop-shadow(0 0 0 rgba(59, 130, 246, 0));
   }
   50% {
-    filter: drop-shadow(0 0 13px rgba(53, 216, 131, 0.11));
+    filter: drop-shadow(0 0 13px rgba(59, 130, 246, 0.11));
   }
 }
 
@@ -1695,11 +1664,11 @@ html[data-theme='soc-dark'] .project-switcher-label::before {
   0%,
   100% {
     opacity: 0.72;
-    box-shadow: 0 0 7px rgba(53, 216, 131, 0.36);
+    box-shadow: 0 0 7px rgba(59, 130, 246, 0.36);
   }
   50% {
     opacity: 1;
-    box-shadow: 0 0 14px rgba(53, 216, 131, 0.72);
+    box-shadow: 0 0 14px rgba(59, 130, 246, 0.72);
   }
 }
 
@@ -1842,19 +1811,19 @@ html[data-theme='soc-dark'] :where(.expansion-side-tab, .expansion-task-metrics 
 
 html[data-theme='soc-dark'] .expansion-side-tab.is-active {
   color: var(--yb-primary) !important;
-  background: rgba(53, 216, 131, 0.12) !important;
-  border-color: rgba(53, 216, 131, 0.26) !important;
+  background: rgba(59, 130, 246, 0.12) !important;
+  border-color: rgba(59, 130, 246, 0.26) !important;
 }
 
 html[data-theme='soc-dark'] .expansion-outline-mode:has(input:checked) {
-  background: rgba(53, 216, 131, 0.08) !important;
-  border-color: rgba(53, 216, 131, 0.3) !important;
+  background: rgba(59, 130, 246, 0.08) !important;
+  border-color: rgba(59, 130, 246, 0.3) !important;
 }
 
 html[data-theme='soc-dark'] .expansion-hint {
   color: #f0c36b !important;
-  background: rgba(240, 160, 32, 0.1) !important;
-  border-color: rgba(240, 160, 32, 0.24) !important;
+  background: rgba(245, 158, 11, 0.1) !important;
+  border-color: rgba(245, 158, 11, 0.24) !important;
 }
 
 html[data-theme='soc-dark'] .expansion-task-error {

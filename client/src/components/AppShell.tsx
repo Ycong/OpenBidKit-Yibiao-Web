@@ -14,7 +14,6 @@ interface AppShellProps {
 }
 
 function AppShell({ activeSection, children, developerMode, onSectionChange }: AppShellProps) {
-  const isMac = navigator.platform.toLowerCase().includes('mac');
   const { user, refreshUser } = useAuth();
 
   // 权限即时生效：窗口聚焦 + 可见性恢复 + 60s 定时拉 /me 刷新本地用户快照。
@@ -36,16 +35,16 @@ function AppShell({ activeSection, children, developerMode, onSectionChange }: A
 
   return (
     <Tooltip.Provider delayDuration={120} skipDelayDuration={80}>
-      <div className={`app-shell${isMac ? ' is-mac' : ''}`}>
+      <div className="app-shell flex h-full w-full overflow-hidden bg-canvas text-ink">
         <Sidebar activeSection={activeSection} developerMode={developerMode} onSectionChange={onSectionChange} />
 
-        <main className="main-area">
-          <AppTopbar showThemeToggle />
-          <section className="content-shell" aria-label="主内容">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+          <AppTopbar showThemeToggle developerMode={developerMode} />
+          <section className="min-h-0 flex-1 overflow-y-auto px-6 py-5" aria-label="主内容">
             {children}
           </section>
+          <OpenSourceNotice />
         </main>
-        <OpenSourceNotice />
       </div>
     </Tooltip.Provider>
   );

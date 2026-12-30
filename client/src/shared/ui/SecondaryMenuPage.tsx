@@ -1,10 +1,6 @@
-import { useState } from 'react';
 import type { AppMenuItem, AppSubMenuItem, SectionId } from '../types/navigation';
 import { useToast } from './ToastProvider';
-import { useProject } from '../../app/ProjectContext';
-import { useQueryClient } from '@tanstack/react-query';
-import ConfirmDialog from '../../components/ConfirmDialog';
-import CreateProjectModal from '../../components/CreateProjectModal';
+import { useProjectNavigationGuard } from '../../app/routes/useProjectNavigationGuard';
 import { useRemoteContentUnread } from '../api/useRemoteContentUnread';
 
 interface SecondaryMenuPageProps {
@@ -12,58 +8,11 @@ interface SecondaryMenuPageProps {
   onNavigate: (section: SectionId) => void;
 }
 
-function SecondaryMenuPage({ menuItem, onNavigate }: SecondaryMenuPageProps) {
+function SecondaryMenuPage({ menuItem }: SecondaryMenuPageProps) {
   const children = menuItem.children ?? [];
   const { showToast } = useToast();
-  const { projects, activeProjectId, switchTo, createAndSwitch } = useProject();
-  const qc = useQueryClient();
   const { noticeUnread, changelogUnread } = useRemoteContentUnread(menuItem.id === 'service-center');
-  const [needCreateConfirm, setNeedCreateConfirm] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
-
-  // 第4点：点「生成技术方案」时按完成度分支。存在未完成项目 → 切到最近更新的未完成项目并进入流程；
-  // 全部完成或无项目 → 弹确认 → 新建并进入。「已有方案扩写」「投标计算器」不经过此守卫。
-  const guardTechnicalPlan = async () => {
-    const incomplete = [...projects]
-      .filter((p) => p.isComplete === false)
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
-    if (incomplete) {
-      if (activeProjectId !== incomplete.id) {
-        try {
-          await switchTo(incomplete.id);
-          showToast(`已切换到未完成的项目 ${incomplete.projectCode}，请继续完成`, 'info');
-        } catch (err) {
-          showToast(`切换失败：${err instanceof Error ? err.message : String(err)}`, 'error');
-          return;
-        }
-      }
-      onNavigate('technical-plan');
-      return;
-    }
-    setNeedCreateConfirm(true);
-  };
-
-  // 标书查重/废标项检查按项目隔离：进入前确保有活跃项目。
-  // 已有活跃项目 → 直接进入；有项目但未选 → 切到最近更新的项目再进入；无项目 → 提示先创建。
-  const guardProjectScoped = async (section: SectionId) => {
-    if (activeProjectId != null) {
-      onNavigate(section);
-      return;
-    }
-    const recent = [...projects]
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
-    if (recent) {
-      try {
-        await switchTo(recent.id);
-        showToast(`已切换到项目 ${recent.projectCode}`, 'info');
-        onNavigate(section);
-      } catch (err) {
-        showToast(`切换失败：${err instanceof Error ? err.message : String(err)}`, 'error');
-      }
-      return;
-    }
-    showToast('请先创建或选择一个项目后再进入', 'info');
-  };
+  const { navigateToSection, guardDialogs } = useProjectNavigationGuard();
 
   const handleItemClick = (item: AppSubMenuItem) => {
     if (item.notice) {
@@ -80,17 +29,7 @@ function SecondaryMenuPage({ menuItem, onNavigate }: SecondaryMenuPageProps) {
       return;
     }
 
-    if (item.id === 'technical-plan') {
-      void guardTechnicalPlan();
-      return;
-    }
-
-    if (item.id === 'duplicate-check' || item.id === 'rejection-check') {
-      void guardProjectScoped(item.id);
-      return;
-    }
-
-    onNavigate(item.id);
+    void navigateToSection(item.id);
   };
 
   return (
@@ -134,28 +73,7 @@ function SecondaryMenuPage({ menuItem, onNavigate }: SecondaryMenuPageProps) {
         )}
       </section>
 
-      <ConfirmDialog
-        open={needCreateConfirm}
-        title="需要先新建项目"
-        description="生成技术方案需要先创建一个项目。是否现在新建？"
-        confirmText="新建项目"
-        cancelText="取消"
-        onConfirm={() => { setNeedCreateConfirm(false); setShowCreate(true); }}
-        onCancel={() => setNeedCreateConfirm(false)}
-      />
-
-      <CreateProjectModal
-        open={showCreate}
-        onOpenChange={setShowCreate}
-        onCreate={async (name, description) => {
-          await createAndSwitch(name, description);
-          await qc.invalidateQueries({ queryKey: ['projects', 'stats'] });
-          setShowCreate(false);
-          showToast('项目已创建', 'success');
-          onNavigate('technical-plan');
-        }}
-        onError={(msg) => showToast(msg, 'error')}
-      />
+      {guardDialogs}
     </div>
   );
 }
