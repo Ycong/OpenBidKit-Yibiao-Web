@@ -96,6 +96,7 @@ const TASK_DEFINITIONS: Record<string, TaskDefinition> = {
   'bid-analysis': { label: '招标文件解析', group: 'technical-plan', groupLabel: '技术方案', step: 2, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidAnalysisTask' },
   'bid-template-extraction': { label: '商务模板抽取', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidTemplateExtractionTask' },
   'bid-template-rule-tables': { label: '规则表编制', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidTemplateRuleTablesTask' },
+  'bid-template-auto-fill': { label: '商务模板字段 AI 预填', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidTemplateAutoFillTask' },
   'business-tables-generation': { label: '商务表格生成', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'businessTablesGenerationTask' },
   'outline-generation': { label: '目录生成', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'outlineGenerationTask' },
   'global-facts-generation': { label: '全局事实设定', group: 'technical-plan', groupLabel: '技术方案', step: 4, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'globalFactsTask' },
@@ -830,6 +831,10 @@ export class TaskService {
 
   startBidTemplateRuleTables(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return this.startTyped(projectId, 'bid-template-rule-tables', payload, {});
+  }
+
+  startBidTemplateAutoFill(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return this.startTyped(projectId, 'bid-template-auto-fill', payload, {});
   }
 
   startBusinessTablesGeneration(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {

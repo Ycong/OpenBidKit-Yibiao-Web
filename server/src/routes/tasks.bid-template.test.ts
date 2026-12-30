@@ -63,6 +63,9 @@ function buildApp() {
   taskService.registerRunner('bid-template-rule-tables', async (ctx) => {
     await ctx.updateTask({ status: 'success', progress: 100, logs: ['规则表编制完成'] }, true);
   });
+  taskService.registerRunner('bid-template-auto-fill', async (ctx) => {
+    await ctx.updateTask({ status: 'success', progress: 100, logs: ['普通字段预填完成'] }, true);
+  });
   taskService.registerRunner('business-tables-generation', async (ctx) => {
     await ctx.updateTask({ status: 'success', progress: 100, logs: ['商务表格生成完成'] }, true);
   });
@@ -106,6 +109,12 @@ test('任务化路由：新建三个 start-* 路由，登记 runner 后返回任
     assert.equal(response.json().type, 'bid-template-rule-tables');
     assert.ok(state().bidTemplateRuleTablesTask);
     await waitFor(() => state().bidTemplateRuleTablesTask?.status === 'success', '规则表编制任务完成');
+
+    response = await app.inject({ method: 'POST', url: '/api/tasks/start-bid-template-auto-fill', payload: {} });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().type, 'bid-template-auto-fill');
+    assert.ok(state().bidTemplateAutoFillTask);
+    await waitFor(() => state().bidTemplateAutoFillTask?.status === 'success', '普通字段预填任务完成');
   } finally {
     await app.close();
   }

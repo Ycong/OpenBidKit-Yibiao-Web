@@ -7,6 +7,7 @@ import { runRejectionCheckTask } from './rejection-check-run';
 import { runBidAnalysisTask } from './bid-analysis';
 import { runBidTemplateExtractionTask } from './bid-template-extraction';
 import { runBidTemplateRuleTablesTask } from './bid-template-rule-tables';
+import { runBidTemplateAutoFillTask } from './bid-template-auto-fill';
 import { runBusinessTablesGenerationTask } from './business-tables-generation';
 import { runGlobalFactsGenerationTask } from './global-facts-generation';
 import { runDuplicateAnalysisTask } from './duplicate-analysis';
@@ -22,6 +23,7 @@ export function registerTaskRunners(taskService: TaskService): void {
   taskService.registerRunner('bid-analysis', runBidAnalysisTask);
   taskService.registerRunner('bid-template-extraction', runBidTemplateExtractionTask);
   taskService.registerRunner('bid-template-rule-tables', runBidTemplateRuleTablesTask);
+  taskService.registerRunner('bid-template-auto-fill', runBidTemplateAutoFillTask);
   taskService.registerRunner('business-tables-generation', runBusinessTablesGenerationTask);
   taskService.registerRunner('global-facts-generation', runGlobalFactsGenerationTask);
   taskService.registerRunner('duplicate-analysis', runDuplicateAnalysisTask);

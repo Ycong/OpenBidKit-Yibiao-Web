@@ -14,6 +14,7 @@ export type TaskType =
   | 'bid-analysis'
   | 'bid-template-extraction'
   | 'bid-template-rule-tables'
+  | 'bid-template-auto-fill'
   | 'business-tables-generation'
   | 'outline-generation'
   | 'global-facts-generation'

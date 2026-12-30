@@ -134,6 +134,7 @@ export interface TechnicalPlanState {
   bidAnalysisTask?: BackgroundTaskState;
   bidTemplateExtractionTask?: BackgroundTaskState;
   bidTemplateRuleTablesTask?: BackgroundTaskState;
+  bidTemplateAutoFillTask?: BackgroundTaskState;
   businessTablesGenerationTask?: BackgroundTaskState;
   outlineGenerationTask?: BackgroundTaskState;
   globalFactsTask?: BackgroundTaskState;
@@ -272,6 +273,7 @@ const TASK_FIELD_TYPES: Record<string, string> = {
   bidAnalysisTask: 'bid-analysis',
   bidTemplateExtractionTask: 'bid-template-extraction',
   bidTemplateRuleTablesTask: 'bid-template-rule-tables',
+  bidTemplateAutoFillTask: 'bid-template-auto-fill',
   businessTablesGenerationTask: 'business-tables-generation',
   outlineGenerationTask: 'outline-generation',
   globalFactsTask: 'global-facts-generation',
