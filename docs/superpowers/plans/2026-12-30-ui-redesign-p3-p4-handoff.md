@@ -1,6 +1,6 @@
 # 企业级 UI 重设计 P3/P4 交接文档（2026-12-30）
 
-> **状态：已闭环（2026-12-30）**。P3-A、P3-B、P4-A、P4-B 全部完成，`typecheck` 零错误、`build` 通过、46 项单测全绿；旧业务 CSS 已全部退役，深色主题完成语义令牌化。下方内容作为历史交接记录保留。
+> **状态：已闭环（2026-12-30）**。P3-A、P3-B、P4-A、P4-B 及后续 U2–U4 全部完成；最终客户端 `typecheck` 零错误、`build` 通过、11 个测试文件 39 项测试全绿；旧业务 CSS 已全部退役，深色主题完成语义令牌化。下方内容作为历史交接记录保留。
 
 | 阶段 | 提交 | 关键产出 |
 | --- | --- | --- |
@@ -9,8 +9,11 @@
 | P4-A | `1530ff8` | `SettingsPage` Tab 入 URL `/settings/:tab`；`DocsPage` 文章 ID 入 URL `/docs/:section/:articleId?`；管理/服务/developer 页迁移；`SecondaryMenuPage` 自动跳转首个可进入子项；禁用术语修正为「文本并发上限」 |
 | P4-B1 | `ddb88fd` | 清理 10 个既有 TypeScript 基准错误，`npm run typecheck` 归零 |
 | P4-B2 | `676c593` / `e3dcadf` | `InitialPasswordChangeDialog`、通用确认框、`DetailHelpLink` 与 22 处旧弹窗遮罩迁移原语；删除全部 `feature-*.css`、`shared-dialog.css`、`shared-components.css`、`shared-toast.css`、`theme-soc-dark.css`；引用规则按属性语义映射为设计令牌并集中到 `enterprise-p4-compat.css`（`legacy-bundle.css` 仅保留 `tokens.css` + `shared-markdown.css`） |
+| U2 | `067f4ad` | 设置页、技术方案 6 步/弹窗/共享组件、可研 6 步完成原语化；p4 compat 从 13,041 降到 4,686 行 |
+| U3 | `1b93b70` | 标书检查、响应偏离工作台、投标计算器、导出格式与 Paper 预览迁移；删除 `enterprise-p3-workbench-compat.css`；p4 compat 降到 4,343 行 |
+| U4 + Web 修复 | `1a6f58b` / `19ef111` / `3c4faa4` | 知识库/资信库、共享弹窗、双层 PDF、用户/提示词、开发者页面完成原语化；移除使用文档/FAQ/服务与资源；修复设置与项目导航等第 1–8 项；删除 `enterprise-p3-compat.css`、`enterprise-p4-compat.css`、`legacy-bundle.css`，`styles/` 仅剩 `design-tokens.css` 与 `shared-markdown.css` |
 
-**闭环验证**：`npm run typecheck`（0 错误）、`npm run build` 通过、9 + 37 = 46 项单测全绿；Playwright 深浅双主题截图核验（仪表盘/设置/知识库无亮色残留）、`/settings/basic → /settings/text-model` URL 化刷新与后退、深链直达与重定向均正常。
+**闭环验证**：`npm run typecheck`（0 错误）、`npm run build` 通过、11 个前端测试文件 39 项单测全绿、server `tsc` 通过；静态门禁确认无 compat 导入/类引用、`window.confirm` 与 `FloatingToolbar` 无实际调用、`styles/` 仅剩两个允许文件；Playwright 浅/深双主题抽查知识库、资信库、设置、双层 PDF、用户/提示词管理、开发者页、技术方案页、404 与弹窗开关交互均正常。
 
 ---
 
