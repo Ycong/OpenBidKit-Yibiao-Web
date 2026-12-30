@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import MarkdownRenderer from '../../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../../shared/ui';
+import { Button, ConfirmDialog, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell, panelCard, textAction, textActionDanger } from '../../../shared/ui/patterns';
 import { useAuth } from '../../../shared/api/auth';
-import ConfirmDialog from '../../../components/ConfirmDialog';
 import DocEditor from '../components/DocEditor';
 import {
   groupDocs,
@@ -15,20 +18,24 @@ import {
 type Editing = { mode: 'create' | 'edit'; id?: string };
 
 // 使用文档单 section 视图（由顶级菜单「使用文档」的子菜单 使用/配置 进入）。
-// 旧版 3-tab（使用/配置/反馈）已拆分：反馈独立为顶级「问题FAQ」模块。
+// 当前文章 ID 写入 URL /docs/:section/:articleId?，支持深链刷新与浏览器前进后退。
 export default function DocsPage({ section }: { section: 'usage' | 'config' }) {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const { showToast } = useToast();
+  const navigate = useNavigate();
+  const { articleId } = useParams<{ articleId?: string }>();
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
 
   const { data: list } = useDocs();
   const grouped = useMemo(() => groupDocs(list ?? []), [list]);
   const items = grouped[section];
-  const currentId = selectedId ?? items[0]?.id ?? null;
+  const currentId = articleId && items.some((item) => item.id === articleId)
+    ? articleId
+    : items[0]?.id ?? null;
+
   const deleteDoc = useDeleteDoc();
   const reorderDocs = useReorderDocs();
 
@@ -36,11 +43,11 @@ export default function DocsPage({ section }: { section: 'usage' | 'config' }) {
 
   const selectItem = (id: string) => {
     setEditing(null);
-    setSelectedId(id);
+    navigate(`/docs/${section}/${id}`);
   };
 
   const startEdit = (id: string) => {
-    setSelectedId(id);
+    navigate(`/docs/${section}/${id}`);
     setEditing({ mode: 'edit', id });
   };
 
@@ -67,7 +74,7 @@ export default function DocsPage({ section }: { section: 'usage' | 'config' }) {
     try {
       await deleteDoc.mutateAsync(deleting.id);
       showToast('已删除', 'success');
-      if (currentId === deleting.id) setSelectedId(null);
+      if (currentId === deleting.id) navigate(`/docs/${section}`);
       setDeleting(null);
     } catch {
       showToast('删除失败', 'error');
@@ -75,36 +82,42 @@ export default function DocsPage({ section }: { section: 'usage' | 'config' }) {
   };
 
   return (
-    <div className="docs-page">
-      <div className="docs-body">
-        <aside className="docs-sidebar">
+    <div className={pageShell}>
+      <PageHeader
+        title={section === 'usage' ? '使用文档' : '配置文档'}
+        subtitle="查阅系统使用与配置说明；文章 ID 已同步至地址栏，支持深链分享。"
+        actions={isAdmin ? <Button size="sm" onClick={startCreate}><Plus className="h-3.5 w-3.5" />新增文章</Button> : undefined}
+      />
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className={`${panelCard} flex flex-col p-2`}>
           {items.length === 0 ? (
-            <div className="docs-nav-empty">{isAdmin ? '暂无文章，点击下方新增' : '暂无文章'}</div>
+            <div className="py-10 text-center text-[13px] text-ink-muted">{isAdmin ? '暂无文章，点击右上角新增' : '暂无文章'}</div>
           ) : (
-            items.map((item, idx) => (
-              <div
-                key={item.id}
-                className={`docs-nav-item ${item.id === currentId && !editing ? 'is-active' : ''}`}
-                onClick={() => selectItem(item.id)}
-              >
-                <span className="docs-nav-item-title">{item.title}</span>
-                {isAdmin && (
-                  <div className="docs-nav-item-admin">
-                    <button type="button" title="上移" disabled={idx === 0} onClick={(e) => { e.stopPropagation(); void move(item.id, -1); }}>↑</button>
-                    <button type="button" title="下移" disabled={idx === items.length - 1} onClick={(e) => { e.stopPropagation(); void move(item.id, 1); }}>↓</button>
-                    <button type="button" title="编辑" onClick={(e) => { e.stopPropagation(); startEdit(item.id); }}>✎</button>
-                    <button type="button" title="删除" className="docs-nav-item-del" onClick={(e) => { e.stopPropagation(); setDeleting({ id: item.id, title: item.title }); }}>✕</button>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
-          {isAdmin && (
-            <button type="button" className="docs-nav-add" onClick={startCreate}>＋ 新增文章</button>
+            <nav className="flex flex-col gap-1" aria-label="文档目录">
+              {items.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className={`flex items-center justify-between gap-2 rounded-md px-3 py-2 transition-colors ${item.id === currentId && !editing ? 'bg-brand-subtle text-brand' : 'text-ink hover:bg-surface-subtle'}`}
+                >
+                  <button type="button" className="min-w-0 flex-1 truncate text-left text-[13px] font-medium" onClick={() => selectItem(item.id)}>
+                    {item.title}
+                  </button>
+                  {isAdmin && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button type="button" className="text-xs text-ink-muted hover:text-ink" title="上移" disabled={idx === 0} onClick={() => void move(item.id, -1)}>↑</button>
+                      <button type="button" className="text-xs text-ink-muted hover:text-ink" title="下移" disabled={idx === items.length - 1} onClick={() => void move(item.id, 1)}>↓</button>
+                      <button type="button" className={textAction} title="编辑" onClick={() => startEdit(item.id)}>✎</button>
+                      <button type="button" className={textActionDanger} title="删除" onClick={() => setDeleting({ id: item.id, title: item.title })}>✕</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </nav>
           )}
         </aside>
 
-        <div className="docs-content" key={editing ? `edit-${editing.id ?? 'new'}` : currentId ?? 'empty'}>
+        <div key={editing ? `edit-${editing.id ?? 'new'}` : currentId ?? 'empty'} className={`${panelCard} min-h-[60vh] overflow-auto p-6`}>
           {editing ? (
             <DocEditor
               mode={editing.mode}
@@ -112,7 +125,7 @@ export default function DocsPage({ section }: { section: 'usage' | 'config' }) {
               section={section}
               onSaved={(id) => {
                 setEditing(null);
-                if (id) setSelectedId(id);
+                if (id) navigate(`/docs/${section}/${id}`);
               }}
               onCancel={() => setEditing(null)}
             />
@@ -121,9 +134,9 @@ export default function DocsPage({ section }: { section: 'usage' | 'config' }) {
               <MarkdownRenderer>{selectedDetail.content}</MarkdownRenderer>
             </div>
           ) : detailLoading ? (
-            <div className="docs-article docs-article--loading">加载中…</div>
+            <div className="text-center text-[13px] text-ink-muted">加载中…</div>
           ) : (
-            <div className="docs-article docs-article--error">暂无内容</div>
+            <div className="text-center text-[13px] text-ink-secondary">暂无内容</div>
           )}
         </div>
       </div>
@@ -133,6 +146,7 @@ export default function DocsPage({ section }: { section: 'usage' | 'config' }) {
         title="确认删除文章"
         description={deleting ? `删除「${deleting.title}」？此操作不可撤销。` : undefined}
         confirmText="删除"
+        danger
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}
         busy={deleteDoc.isPending}

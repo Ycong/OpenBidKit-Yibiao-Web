@@ -2,6 +2,8 @@ import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '../../../shared/ui';
+import { Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import { useAuth } from '../../../shared/api/auth';
 import { compressImageFile, MAX_FEEDBACK_IMAGES } from '../compressImage';
 import {
@@ -339,18 +341,12 @@ export default function FaqPage() {
   });
 
   return (
-    <div className="feedback-page faq-page">
-      <div className="faq-page-head">
-        <div>
-          <h2>问题FAQ</h2>
-          <p>浏览所有用户的问题与解答，遇到问题可直接发起提问，管理员会在此回复。</p>
-        </div>
-        {!selectedId && !showForm && (
-          <button type="button" className="primary-action" onClick={() => setShowForm(true)}>
-            ＋ 提交问题
-          </button>
-        )}
-      </div>
+    <div className={`${pageShell} feedback-page faq-page`}>
+      <PageHeader
+        title="问题FAQ"
+        subtitle="浏览所有用户的问题与解答，遇到问题可直接发起提问，管理员会在此回复。"
+        actions={!selectedId && !showForm ? <Button onClick={() => setShowForm(true)}>＋ 提交问题</Button> : undefined}
+      />
 
       {selectedId ? (
         <FeedbackDetail id={selectedId} onBack={() => setSelectedId(null)} />

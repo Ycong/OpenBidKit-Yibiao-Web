@@ -1,4 +1,6 @@
 import type { SectionId } from '../../../shared/types/navigation';
+import { PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 
 interface PluginGuidePageProps {
   onSectionChange?: (section: SectionId) => void;
@@ -59,14 +61,11 @@ const alternativeRows: AlternativeRow[] = [
 
 export default function PluginGuidePage({ onSectionChange }: PluginGuidePageProps) {
   return (
-    <div className="remote-content-page remote-plugin-page">
-      <header className="remote-content-head">
-        <div>
-          <span className="section-kicker">服务与资源</span>
-          <h2>插件说明</h2>
-          <p>桌面客户端的插件市场不移植到 Web 版；以下说明差异与 Web 版保留的替代入口。</p>
-        </div>
-      </header>
+    <div className={`${pageShell} remote-content-page remote-plugin-page`}>
+      <PageHeader
+        title="插件说明"
+        subtitle="桌面客户端的插件市场不移植到 Web 版；以下说明差异与 Web 版保留的替代入口。"
+      />
 
       <div className="remote-content-scroll">
         <section className="remote-plugin-hero">

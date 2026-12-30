@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import MarkdownRenderer from '../../../shared/ui/MarkdownRenderer';
+import { AlertBanner, Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import { fetchRemoteNotices, getRemoteContentErrorMessage, type RemoteNotice, type RemoteNoticeMedia } from '../../../shared/api/remote-content';
 import {
   NOTICE_SEEN_STORAGE_KEY,
@@ -71,22 +73,19 @@ export default function NoticesPage() {
   }, [data]);
 
   return (
-    <div className="remote-content-page">
-      <header className="remote-content-head">
-        <div>
-          <span className="section-kicker">服务与资源</span>
-          <h2>公告</h2>
-          <p>查看产品公告、维护通知与活动信息；公告由已登录用户读取，不执行公告中的脚本或代码。</p>
-        </div>
-        <button type="button" className="secondary-action" onClick={() => void refetch()} disabled={isFetching}>
-          {isFetching ? '刷新中…' : '刷新'}
-        </button>
-      </header>
+    <div className={`${pageShell} remote-content-page`}>
+      <PageHeader
+        title="公告"
+        subtitle="查看产品公告、维护通知与活动信息；公告由已登录用户读取，不执行公告中的脚本或代码。"
+        actions={
+          <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
+            {isFetching ? '刷新中…' : '刷新'}
+          </Button>
+        }
+      />
 
       {data?.stale ? (
-        <div className="remote-content-stale-banner" role="status">
-          远端服务暂时不可用，当前显示最近一次成功获取的缓存内容（{formatFetchedAt(data.fetchedAt)}）。
-        </div>
+        <AlertBanner tone="warning">远端服务暂时不可用，当前显示最近一次成功获取的缓存内容（{formatFetchedAt(data.fetchedAt)}）。</AlertBanner>
       ) : null}
 
       {isLoading ? (

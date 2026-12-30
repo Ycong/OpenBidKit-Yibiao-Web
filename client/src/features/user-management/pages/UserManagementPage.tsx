@@ -16,6 +16,8 @@ import {
 import { useAuth } from '../../../shared/api/auth';
 import { useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
+import { Badge, DataTable, PageHeader, Tabs, type DataTableColumn } from '../../../shared/ui/primitives';
+import { pageShell, textAction, textActionDanger } from '../../../shared/ui/patterns';
 import { ASSIGNABLE_MODULES, GRANTABLE_MODULE_IDS } from '../../../shared/permissions';
 
 type TabKey = 'all' | 'pending' | 'active' | 'disabled';
@@ -83,106 +85,67 @@ function UserManagementPage() {
     await wrap('删除', () => deleteUser(u.id));
   };
 
-  return (
-    <div className="user-mgmt-page">
-      <div className="user-mgmt-shell">
-        <header className="user-mgmt-head">
-          <div className="user-mgmt-head-text">
-            <span className="section-kicker">用户管理</span>
-            <h2>账号审批与权限</h2>
-            <p>审批手机号注册申请，管理账号状态、角色与模板/格式权限。</p>
+  const columns: DataTableColumn<SystemUser>[] = [
+    { key: 'phone', header: '手机号', render: (u) => <span className="tabular-nums">{u.phone || u.username}</span> },
+    { key: 'name', header: '姓名', render: (u) => u.displayName || '—' },
+    { key: 'department', header: '部门', render: (u) => u.department || '—' },
+    { key: 'role', header: '角色', render: (u) => ROLE_LABEL[u.role] ?? u.role },
+    {
+      key: 'modules',
+      header: '权限',
+      render: (u) => u.role === 'admin' ? '全部' : u.modules.length === 0 ? '默认' : u.modules.map((m) => MODULE_LABEL[m] ?? m).join('、'),
+    },
+    {
+      key: 'status',
+      header: '状态',
+      render: (u) => {
+        const tone = u.status === 'active' ? 'success' : u.status === 'pending' ? 'warning' : 'neutral';
+        return <Badge tone={tone}>{(STATUS_META[u.status] ?? STATUS_META.disabled).label}</Badge>;
+      },
+    },
+    { key: 'createdAt', header: '创建时间', render: (u) => <span className="tabular-nums">{formatDate(u.createdAt)}</span> },
+    {
+      key: 'actions',
+      header: '操作',
+      align: 'right',
+      render: (u) => {
+        const isSelf = me?.id === u.id;
+        return (
+          <div className="flex items-center justify-end gap-3 whitespace-nowrap">
+            {u.status === 'pending' && <button type="button" className={textAction} onClick={() => void wrap('审批', () => approveUser(u.id))}>审批</button>}
+            {u.status === 'active' && !isSelf && <button type="button" className={textAction} onClick={() => void wrap('停用', () => disableUser(u.id))}>停用</button>}
+            {u.status === 'disabled' && <button type="button" className={textAction} onClick={() => void wrap('启用', () => enableUser(u.id))}>启用</button>}
+            <button type="button" className={textAction} onClick={() => setEditing(u)}>编辑</button>
+            {!isSelf && <button type="button" className={textActionDanger} onClick={() => void handleDelete(u)}>删除</button>}
           </div>
-          {data?.pendingCount ? (
-            <span className="user-mgmt-pending-badge">{data.pendingCount} 个账号待审批</span>
-          ) : null}
-        </header>
+        );
+      },
+    },
+  ];
 
-        {/* Tabs */}
-        <div className="user-mgmt-tabs">
-          {TABS.map((t) => {
-            const badge = t.key === 'pending' && data?.pendingCount ? ` (${data.pendingCount})` : '';
-            return (
-              <button
-                key={t.key}
-                type="button"
-                className={`user-mgmt-tab${tab === t.key ? ' is-active' : ''}`}
-                onClick={() => setTab(t.key)}
-              >
-                {t.label}{badge}
-              </button>
-            );
-          })}
-        </div>
+  return (
+    <div className={pageShell}>
+      <PageHeader
+        title="账号审批与权限"
+        subtitle="审批手机号注册申请，管理账号状态、角色与模板/格式权限。"
+        actions={data?.pendingCount ? <Badge tone="warning">{data.pendingCount} 个账号待审批</Badge> : undefined}
+      />
 
-        {/* 表 */}
-        <table className="user-mgmt-table">
-          <thead>
-            <tr>
-              <th>手机号</th>
-              <th>姓名</th>
-              <th>部门</th>
-              <th>角色</th>
-              <th>权限</th>
-              <th>状态</th>
-              <th>创建时间</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading && (
-              <tr><td colSpan={8} className="user-mgmt-empty">加载中…</td></tr>
-            )}
-            {!isLoading && data?.users.length === 0 && (
-              <tr><td colSpan={8} className="user-mgmt-empty">暂无用户</td></tr>
-            )}
-            {data?.users.map((u) => {
-              const meta = STATUS_META[u.status] ?? STATUS_META.disabled;
-              const isSelf = me?.id === u.id;
-              return (
-                <tr key={u.id}>
-                  <td>{u.phone || u.username}</td>
-                  <td>{u.displayName || '—'}</td>
-                  <td>{u.department || '—'}</td>
-                  <td>{ROLE_LABEL[u.role] ?? u.role}</td>
-                  <td className="user-mgmt-perm">
-                    {u.role === 'admin'
-                      ? '全部'
-                      : u.modules.length === 0
-                        ? '默认'
-                        : u.modules.map((m) => MODULE_LABEL[m] ?? m).join('、')}
-                  </td>
-                  <td>
-                    <span
-                      className="user-mgmt-pill"
-                      style={{ color: meta.color, background: `${meta.color}1f` }}
-                    >
-                      {meta.label}
-                    </span>
-                  </td>
-                  <td>{formatDate(u.createdAt)}</td>
-                  <td>
-                    <div className="user-mgmt-row-actions">
-                      {u.status === 'pending' && (
-                        <button type="button" className="text-button is-success" onClick={() => void wrap('审批', () => approveUser(u.id))}>审批</button>
-                      )}
-                      {u.status === 'active' && !isSelf && (
-                        <button type="button" className="text-button" onClick={() => void wrap('停用', () => disableUser(u.id))}>停用</button>
-                      )}
-                      {u.status === 'disabled' && (
-                        <button type="button" className="text-button is-success" onClick={() => void wrap('启用', () => enableUser(u.id))}>启用</button>
-                      )}
-                      <button type="button" className="text-button" onClick={() => setEditing(u)}>编辑</button>
-                      {!isSelf && (
-                        <button type="button" className="text-button is-danger" onClick={() => void handleDelete(u)}>删除</button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Tabs
+        items={TABS.map((t) => ({ id: t.key, label: t.label, count: t.key === 'pending' ? data?.pendingCount : undefined }))}
+        value={tab}
+        onChange={(value) => setTab(value as TabKey)}
+        ariaLabel="用户状态筛选"
+      />
+
+      <DataTable
+        columns={columns}
+        rows={data?.users ?? []}
+        rowKey={(u) => u.id}
+        loading={isLoading}
+        empty="暂无用户"
+        ariaLabel="用户列表"
+      />
 
       <EditUserModal
         target={editing}

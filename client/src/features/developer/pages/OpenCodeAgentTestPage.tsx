@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentRunPayload, AgentRunResult, AgentRuntimeStatus } from '../../../shared/types';
+import { AlertBanner, Button, Card, CardBody, CardHeader, PageHeader, Textarea } from '../../../shared/ui/primitives';
+import { pageShell, panelCard } from '../../../shared/ui/patterns';
 
 type TestStepStatus = 'idle' | 'running' | 'success' | 'error';
 
@@ -233,125 +235,89 @@ function OpenCodeAgentTestPage() {
   };
 
   return (
-    <div style={{ padding: 24, maxWidth: 1120, margin: '0 auto' }}>
-      <header style={{ marginBottom: 24 }}>
-        <h1 style={{ margin: 0, fontSize: 26 }}>OpenCode Agent 开发者测试</h1>
-        <p style={{ marginTop: 8, color: '#64748b', lineHeight: 1.7 }}>
-          这个页面只用于验证常驻 OpenCode Server + OpenCode AI proxy + agentService 的完整链路。
-          它不会写入现有业务数据库，也不会接入技术方案、废标项检查或查重流程。
-        </p>
-      </header>
+    <div className={pageShell}>
+      <PageHeader
+        title="OpenCode Agent 开发者测试"
+        subtitle="这个页面只用于验证常驻 OpenCode Server + OpenCode AI proxy + agentService 的完整链路。它不会写入现有业务数据库，也不会接入技术方案、废标项检查或查重流程。"
+      />
 
-      <section style={{ display: 'grid', gap: 16 }}>
-        <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#fff' }}>
-          <h2 style={{ marginTop: 0, fontSize: 18 }}>常驻 Agent 状态</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-            <span>phase：<strong>{runtimeStatus?.phase || '-'}</strong></span>
-            <span>healthy：<strong>{runtimeStatus ? String(runtimeStatus.healthy) : '-'}</strong></span>
-            <span>pid：<strong>{runtimeStatus?.opencode?.pid || '-'}</strong></span>
-            <span>proxy：<strong>{runtimeStatus?.proxy ? `${runtimeStatus.proxy.active}/${runtimeStatus.proxy.queued}/${runtimeStatus.proxy.limit}` : '-'}</strong></span>
-            <span>restartPending：<strong>{String(Boolean(runtimeStatus?.restart_pending))}</strong></span>
-          </div>
-          <p style={{ margin: '10px 0 0', color: '#475569' }}>{runtimeStatus?.message || '尚未收到状态'}</p>
-          {runtimeStatus?.active_task && (
-            <p style={{ margin: '8px 0 0', color: '#475569' }}>
-              当前任务：{runtimeStatus.active_task.title}，{runtimeStatus.active_task.progress_text}，已运行 {runtimeStatus.active_task.elapsed_seconds}s，空闲 {runtimeStatus.active_task.idle_seconds}s
-            </p>
-          )}
-          {runtimeStatus?.last_health_error && <p style={{ color: '#b45309' }}>health：{runtimeStatus.last_health_error}</p>}
-          <button type="button" onClick={() => { void restartRuntime(); }} disabled={running} style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}>
-            手动重启 Agent 服务
-          </button>
-        </div>
-
-        <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#fff' }}>
-          <h2 style={{ marginTop: 0, fontSize: 18 }}>测试任务</h2>
-          <textarea
-            value={task}
-            onChange={(event) => setTask(event.target.value)}
-            disabled={running}
-            style={{
-              width: '100%',
-              minHeight: 180,
-              resize: 'vertical',
-              border: '1px solid #cbd5e1',
-              borderRadius: 8,
-              padding: 12,
-              fontFamily: 'monospace',
-              lineHeight: 1.6,
-            }}
+      <div className="flex flex-col gap-4">
+        <Card>
+          <CardHeader
+            title="常驻 Agent 状态"
+            actions={<Button variant="outline" size="sm" onClick={() => { void restartRuntime(); }} disabled={running}>手动重启 Agent 服务</Button>}
           />
-          <button
-            type="button"
-            onClick={() => { void runTest(); }}
-            disabled={running}
-            style={{
-              marginTop: 16,
-              padding: '10px 16px',
-              border: 0,
-              borderRadius: 8,
-              background: running ? '#94a3b8' : '#2563eb',
-              color: '#fff',
-              cursor: running ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {running ? '测试中...' : '运行完整链路测试'}
-          </button>
-          <button
-            type="button"
-            onClick={() => { void runBusyTest(); }}
-            disabled={running}
-            style={{
-              marginTop: 16,
-              marginLeft: 8,
-              padding: '10px 16px',
-              border: '1px solid #f59e0b',
-              borderRadius: 8,
-              background: '#fffbeb',
-              color: '#92400e',
-              cursor: running ? 'not-allowed' : 'pointer',
-            }}
-          >
-            并发 busy 测试
-          </button>
-        </div>
+          <CardBody className="flex flex-col gap-2 text-[13px] text-ink-secondary">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 tabular-nums">
+              <span>phase：<strong className="text-ink">{runtimeStatus?.phase || '-'}</strong></span>
+              <span>healthy：<strong className="text-ink">{runtimeStatus ? String(runtimeStatus.healthy) : '-'}</strong></span>
+              <span>pid：<strong className="text-ink">{runtimeStatus?.opencode?.pid || '-'}</strong></span>
+              <span>proxy：<strong className="text-ink">{runtimeStatus?.proxy ? `${runtimeStatus.proxy.active}/${runtimeStatus.proxy.queued}/${runtimeStatus.proxy.limit}` : '-'}</strong></span>
+              <span>restartPending：<strong className="text-ink">{String(Boolean(runtimeStatus?.restart_pending))}</strong></span>
+            </div>
+            <p>{runtimeStatus?.message || '尚未收到状态'}</p>
+            {runtimeStatus?.active_task && (
+              <p>
+                当前任务：{runtimeStatus.active_task.title}，{runtimeStatus.active_task.progress_text}，已运行 {runtimeStatus.active_task.elapsed_seconds}s，空闲 {runtimeStatus.active_task.idle_seconds}s
+              </p>
+            )}
+            {runtimeStatus?.last_health_error && <AlertBanner tone="warning">health：{runtimeStatus.last_health_error}</AlertBanner>}
+          </CardBody>
+        </Card>
 
-        <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#fff' }}>
-          <h2 style={{ marginTop: 0, fontSize: 18 }}>测试步骤</h2>
-          <div style={{ display: 'grid', gap: 10 }}>
-            {steps.map((step) => (
-              <div key={step.id} style={{ display: 'grid', gap: 4, padding: 12, borderRadius: 8, background: '#f8fafc' }}>
-                <strong>{step.label}：{step.status}</strong>
-                {step.detail && <span style={{ color: '#64748b', wordBreak: 'break-all' }}>{step.detail}</span>}
-              </div>
-            ))}
-          </div>
-          {error && (
-            <pre style={{ marginTop: 12, padding: 12, borderRadius: 8, background: '#fef2f2', color: '#991b1b', whiteSpace: 'pre-wrap' }}>
-              {error}
-            </pre>
-          )}
-          {busyMessage && (
-            <pre style={{ marginTop: 12, padding: 12, borderRadius: 8, background: '#fffbeb', color: '#92400e', whiteSpace: 'pre-wrap' }}>
-              {busyMessage}
-            </pre>
-          )}
-        </div>
+        <Card>
+          <CardHeader title="测试任务" />
+          <CardBody className="flex flex-col gap-3">
+            <Textarea
+              value={task}
+              onChange={(event) => setTask(event.target.value)}
+              disabled={running}
+              className="min-h-[180px] font-mono"
+              aria-label="测试任务内容"
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => { void runTest(); }} disabled={running}>
+                {running ? '测试中...' : '运行完整链路测试'}
+              </Button>
+              <Button variant="outline" onClick={() => { void runBusyTest(); }} disabled={running}>
+                并发 busy 测试
+              </Button>
+            </div>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader title="测试步骤" />
+          <CardBody className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2">
+              {steps.map((step) => (
+                <div key={step.id} className="rounded-md border border-line bg-surface-subtle px-3 py-2 text-[13px]">
+                  <strong className="text-ink">{step.label}：{step.status}</strong>
+                  {step.detail && <div className="mt-0.5 break-all text-xs text-ink-secondary">{step.detail}</div>}
+                </div>
+              ))}
+            </div>
+            {error && <AlertBanner tone="danger"><pre className="whitespace-pre-wrap">{error}</pre></AlertBanner>}
+            {busyMessage && <AlertBanner tone="warning"><pre className="whitespace-pre-wrap">{busyMessage}</pre></AlertBanner>}
+          </CardBody>
+        </Card>
 
         {result && (
-          <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#fff' }}>
-            <h2 style={{ marginTop: 0, fontSize: 18 }}>测试结果</h2>
-            <h3>agent-result.md</h3>
-            <pre style={{ padding: 12, borderRadius: 8, background: '#0f172a', color: '#e2e8f0', whiteSpace: 'pre-wrap' }}>
-              {result.output_content || result.assistant_text || '(无输出)'}
-            </pre>
-            <h3>原始返回</h3>
-            <pre style={{ padding: 12, borderRadius: 8, background: '#f8fafc', color: '#0f172a', whiteSpace: 'pre-wrap' }}>
-              {formatJson(result)}
-            </pre>
-          </div>
+          <Card>
+            <CardHeader title="测试结果" />
+            <CardBody className="flex flex-col gap-3">
+              <h3 className="text-sm font-semibold text-ink">agent-result.md</h3>
+              <pre className="rounded-md bg-[var(--paper-bg)] p-3 text-[13px] text-[var(--paper-text)] whitespace-pre-wrap">
+                {result.output_content || result.assistant_text || '(无输出)'}
+              </pre>
+              <h3 className="text-sm font-semibold text-ink">原始返回</h3>
+              <pre className={`${panelCard} overflow-x-auto text-[13px] text-ink-secondary whitespace-pre-wrap`}>
+                {formatJson(result)}
+              </pre>
+            </CardBody>
+          </Card>
         )}
-      </section>
+      </div>
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery } from '@tanstack/react-query';
 import MarkdownRenderer from '../../../shared/ui/MarkdownRenderer';
+import { AlertBanner, Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import { fetchRemoteResources, getRemoteContentErrorMessage, type RemoteResource } from '../../../shared/api/remote-content';
 
 const clickCountFormatter = new Intl.NumberFormat('zh-CN');
@@ -51,31 +53,28 @@ export default function FeaturedResourcesPage() {
   };
 
   return (
-    <div className="remote-content-page remote-resources-page">
-      <header className="remote-content-head">
-        <div>
-          <span className="section-kicker">服务与资源</span>
-          <h2>精选资源</h2>
-          <p>安装包、资料与工具入口；点击条目查看下载说明，外部链接将在新窗口打开。</p>
-        </div>
-        <form className="remote-resource-search" onSubmit={submitSearch}>
-          <input
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="搜索标题、标签或介绍"
-            aria-label="搜索精选资源"
-            maxLength={80}
-          />
-          <button type="submit" className="primary-action" disabled={isFetching}>
-            {isFetching ? '搜索中…' : '搜索'}
-          </button>
-        </form>
-      </header>
+    <div className={`${pageShell} remote-content-page remote-resources-page`}>
+      <PageHeader
+        title="精选资源"
+        subtitle="安装包、资料与工具入口；点击条目查看下载说明，外部链接将在新窗口打开。"
+        actions={
+          <form className="remote-resource-search" onSubmit={submitSearch}>
+            <input
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="搜索标题、标签或介绍"
+              aria-label="搜索精选资源"
+              maxLength={80}
+            />
+            <Button type="submit" disabled={isFetching}>
+              {isFetching ? '搜索中…' : '搜索'}
+            </Button>
+          </form>
+        }
+      />
 
       {data?.stale ? (
-        <div className="remote-content-stale-banner" role="status">
-          远端资源服务暂时不可用，当前显示最近一次成功获取的缓存内容。
-        </div>
+        <AlertBanner tone="warning">远端资源服务暂时不可用，当前显示最近一次成功获取的缓存内容。</AlertBanner>
       ) : null}
 
       {isLoading ? (

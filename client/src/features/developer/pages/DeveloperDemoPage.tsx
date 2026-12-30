@@ -1,4 +1,6 @@
 import type { SectionId } from '../../../shared/types/navigation';
+import { PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 
 type DeveloperDemoSectionId = 'developer-prompt-lab' | 'developer-parser-sandbox' | 'developer-export-preview';
 
@@ -78,13 +80,9 @@ function DeveloperDemoPage({ sectionId }: DeveloperDemoPageProps) {
   const config = demoConfigs[sectionId];
 
   return (
-    <div className="developer-secondary-demo-page">
+    <div className={`${pageShell} developer-secondary-demo-page`}>
+      <PageHeader title={config.title} subtitle={config.description} />
       <section className="panel developer-secondary-hero">
-        <div>
-          <span className="section-kicker">{config.kicker}</span>
-          <h2>{config.title}</h2>
-          <p>{config.description}</p>
-        </div>
         <div className="developer-secondary-accent-card">
           <span>演示入口</span>
           <strong>{config.accent}</strong>

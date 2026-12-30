@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { FloatingToolbar, InputWithAction, useToast } from '../../../shared/ui';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
 import { useSystemSettings, useSaveSystemSettings } from '../../../shared/api/system-settings';
@@ -498,8 +499,13 @@ interface SettingsPageProps {
 }
 
 function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
+  const { tab: tabParam } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
+  const activeTab: SettingsTab = settingsTabs.some((tab) => tab.id === tabParam)
+    ? tabParam as SettingsTab
+    : 'basic';
+  const setActiveTab = (tab: SettingsTab) => navigate(`/settings/${tab}`);
   const [state, setState] = useState<SettingsPageState>(initialState);
-  const [activeTab, setActiveTab] = useState<SettingsTab>('basic');
   const [savedConfig, setSavedConfig] = useState<ClientConfig | null>(null);
   const [textModels, setTextModels] = useState<string[]>([]);
   const [imageModels, setImageModels] = useState<string[]>([]);
@@ -1632,8 +1638,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
             </label>
             <label className="settings-row">
               <div className="settings-row-copy">
-                <strong>任务并发上限</strong>
-                <span>单个正文生成任务同时并发的章节数（任务级）</span>
+                <strong>文本并发上限</strong>
+                <span>单个正文生成任务同时并发的章节数（文本级）</span>
               </div>
               <input
                 type="number"

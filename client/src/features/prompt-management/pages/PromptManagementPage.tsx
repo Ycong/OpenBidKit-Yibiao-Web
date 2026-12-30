@@ -5,6 +5,8 @@ import { useMemo, useState } from 'react';
 import { usePromptCatalog, useUpdatePrompt, useResetAllPrompts, type PromptCatalogItem, type PromptRunnerKey } from '../api/prompts';
 import { useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
+import { Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import PromptEditDialog from '../components/PromptEditDialog';
 import CreatePromptDialog from '../components/CreatePromptDialog';
 
@@ -127,19 +129,18 @@ function PromptManagementPage() {
   const busy = updateMut.isPending || resetAllMut.isPending;
 
   return (
-    <div className="prompt-mgmt-page">
+    <div className={`${pageShell} prompt-mgmt-page`}>
+      <PageHeader
+        title="招标解析与废标检查提示词"
+        subtitle="编辑招标解析（18 项 + 系统提示词）与废标检查的提示词正文。内置项可恢复默认，可新增自定义项。解析管线不变。"
+        actions={(
+          <>
+            <Button variant="outline" onClick={() => void handleResetAll()} disabled={busy}>恢复全部默认</Button>
+            <Button onClick={() => { setCreateRunner('bid-analysis'); setCreateOpen(true); }}>新建自定义</Button>
+          </>
+        )}
+      />
       <div className="prompt-mgmt-shell">
-        <header className="prompt-mgmt-head">
-          <div className="prompt-mgmt-head-text">
-            <span className="section-kicker">提示词管理</span>
-            <h2>招标解析与废标检查提示词</h2>
-            <p>编辑招标解析（18 项 + 系统提示词）与废标检查的提示词正文。内置项可恢复默认，可新增自定义项。解析管线不变。</p>
-          </div>
-          <div className="prompt-mgmt-head-actions">
-            <button type="button" className="secondary-action" onClick={() => void handleResetAll()} disabled={busy}>恢复全部默认</button>
-            <button type="button" className="primary-action" onClick={() => { setCreateRunner('bid-analysis'); setCreateOpen(true); }}>新建自定义</button>
-          </div>
-        </header>
 
         {isLoading && <div className="prompt-mgmt-empty">加载中…</div>}
         {!isLoading && (items?.length ?? 0) === 0 && <div className="prompt-mgmt-empty">暂无提示词（未 seed？runner 将走硬编码兜底）。</div>}

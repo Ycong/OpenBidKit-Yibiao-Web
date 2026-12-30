@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '../../../shared/ui';
 import type { DeveloperExpansionReplaceTestResult, DeveloperExpansionReplaceTestStatus } from '../../../shared/types/ipc';
 import type { OutlineItem } from '../../../shared/types/outline';
+import { Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 
 interface DeveloperReplaceTestSection {
   id: string;
@@ -181,25 +183,21 @@ function ContentExpansionReplaceTestPage() {
   };
 
   return (
-    <div className="developer-expansion-replace-test-page">
-      <section className="panel developer-expansion-replace-hero">
-        <div>
-          <span className="section-kicker">Developer Patch Lab</span>
-          <h2>扩写替换测试</h2>
-          <p>
-            这是开发者专用局部测试页：直接复用当前正式正文扩写 patch 解析、校验、修复和 applyContentExpansionPatch 应用逻辑。
-            测试只做模拟应用，不保存正文，也不修改数据库。
-          </p>
-        </div>
-        <div className="developer-expansion-replace-actions">
-          <button type="button" className="secondary-action" onClick={loadTechnicalPlanState} disabled={loadingState || running}>
-            {loadingState ? '读取中...' : '重新读取正文'}
-          </button>
-          <button type="button" className="primary-action" onClick={runReplaceTest} disabled={loadingState || running || !selectedSection}>
-            {running ? '正式逻辑测试中...' : '运行正式替换逻辑测试'}
-          </button>
-        </div>
-      </section>
+    <div className={`${pageShell} developer-expansion-replace-test-page`}>
+      <PageHeader
+        title="扩写替换测试"
+        subtitle="这是开发者专用局部测试页：直接复用当前正式正文扩写 patch 解析、校验、修复和 applyContentExpansionPatch 应用逻辑。测试只做模拟应用，不保存正文，也不修改数据库。"
+        actions={
+          <div className="developer-expansion-replace-actions">
+            <Button variant="outline" onClick={loadTechnicalPlanState} disabled={loadingState || running}>
+              {loadingState ? '读取中...' : '重新读取正文'}
+            </Button>
+            <Button onClick={runReplaceTest} disabled={loadingState || running || !selectedSection}>
+              {running ? '正式逻辑测试中...' : '运行正式替换逻辑测试'}
+            </Button>
+          </div>
+        }
+      />
 
       <div className="developer-expansion-replace-grid">
         <section className="panel developer-expansion-replace-panel developer-expansion-replace-config">

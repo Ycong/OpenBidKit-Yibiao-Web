@@ -3,6 +3,8 @@ import { useProject } from '../../../app/ProjectContext';
 import { useAuth } from '../../../shared/api/auth';
 import { sseManager } from '../../../shared/api/sse';
 import { useToast } from '../../../shared/ui';
+import { AlertBanner, Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import { dualLayerPdfApi, dualLayerPdfError } from '../api';
 import type {
   DualLayerPdfEnvironment,
@@ -272,23 +274,24 @@ function DualLayerPdfPage() {
   }
 
   return (
-    <div className="dual-layer-pdf-page">
+    <div className={`${pageShell} dual-layer-pdf-page`}>
       <div className="dual-layer-pdf-scroll">
-        <header className="dual-layer-pdf-hero">
-          <span className="dual-layer-pdf-kicker">其他功能</span>
-          <h2>双层 PDF 与离线 OCR</h2>
-          <p>
-            把 PDF 或 Word（需服务端安装 LibreOffice）转换为可搜索的双层 PDF：页面图片上叠加位置对齐的不可见文字层，
-            保留正文文字与书签；扫描件、图片中的文字由服务端 Chromium 加载离线 OCR 模型识别。
-          </p>
-        </header>
+        <PageHeader
+          title="双层 PDF 与离线 OCR"
+          subtitle="把 PDF 或 Word（需服务端安装 LibreOffice）转换为可搜索的双层 PDF：页面图片上叠加位置对齐的不可见文字层，保留正文文字与书签；扫描件、图片中的文字由服务端 Chromium 加载离线 OCR 模型识别。"
+        />
 
         {loadError ? (
-          <section className="panel dual-layer-pdf-alert is-danger" role="alert">
-            <strong>加载失败</strong>
-            <span>{loadError}</span>
-            <button type="button" className="secondary-action" onClick={() => { setLoading(true); void loadAll().finally(() => setLoading(false)); }}>重试</button>
-          </section>
+          <AlertBanner
+            tone="danger"
+            action={
+              <Button size="sm" variant="outline" onClick={() => { setLoading(true); void loadAll().finally(() => setLoading(false)); }}>
+                重试
+              </Button>
+            }
+          >
+            加载失败：{loadError}
+          </AlertBanner>
         ) : null}
 
         <section className="panel dual-layer-pdf-card">
@@ -298,22 +301,22 @@ function DualLayerPdfPage() {
               <h3>上传 PDF / Word</h3>
             </div>
             <div className="dual-layer-pdf-head-actions">
-              <button
-                type="button"
-                className="secondary-action"
+              <Button
+                variant="outline"
+                size="sm"
                 disabled={uploading || running || loading}
                 onClick={() => fileInputRef.current?.click()}
               >
                 {uploading ? '正在上传…' : '添加文件'}
-              </button>
-              <button
-                type="button"
-                className="text-button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 disabled={!items.length || running || uploading}
                 onClick={() => void runAction('clear', () => dualLayerPdfApi.clear(), '清空列表失败', '列表已清空')}
               >
                 清空列表
-              </button>
+              </Button>
             </div>
           </div>
           <input
@@ -441,14 +444,14 @@ function DualLayerPdfPage() {
                   accept=".zip,application/zip"
                   onChange={(event) => void onPickOcrPackage(event)}
                 />
-                <button
-                  type="button"
-                  className="secondary-action"
+                <Button
+                  variant="outline"
+                  size="sm"
                   disabled={installingOcr || running || !ocr?.canUpload}
                   onClick={() => ocrInputRef.current?.click()}
                 >
                   {installingOcr ? '正在校验并安装…' : ocr?.available ? '更新 OCR 组件（zip）' : '上传 OCR 组件（zip）'}
-                </button>
+                </Button>
               </>
             ) : (
               <span className="dual-layer-pdf-readonly">仅管理员可以上传或更新文字识别组件</span>
@@ -501,34 +504,35 @@ function DualLayerPdfPage() {
                     </div>
                     <div className="dual-layer-pdf-item-actions">
                       {item.status === 'done' ? (
-                        <button
-                          type="button"
-                          className="primary-action dual-layer-pdf-download"
+                        <Button
+                          size="sm"
+                          className="dual-layer-pdf-download"
                           disabled={busyAction === `download-${item.id}`}
                           onClick={() => void runAction(`download-${item.id}`, () => dualLayerPdfApi.download(item.id, item.outputName), '下载失败')}
                         >
                           下载 PDF
-                        </button>
+                        </Button>
                       ) : null}
                       {item.status === 'error' || item.status === 'canceled' ? (
-                        <button
-                          type="button"
-                          className="text-button"
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           disabled={actionDisabled}
                           onClick={() => void runAction(`retry-${item.id}`, () => dualLayerPdfApi.retry(item.id), '重试失败')}
                         >
                           重试
-                        </button>
+                        </Button>
                       ) : null}
                       {!active ? (
-                        <button
-                          type="button"
-                          className="text-button is-danger"
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-[var(--status-danger)] hover:text-[var(--status-danger)]"
                           disabled={actionDisabled}
                           onClick={() => void runAction(`remove-${item.id}`, () => dualLayerPdfApi.remove(item.id), '移除失败')}
                         >
                           移除
-                        </button>
+                        </Button>
                       ) : null}
                     </div>
                   </li>
@@ -549,24 +553,21 @@ function DualLayerPdfPage() {
         </div>
         <div className="dual-layer-pdf-footer-actions">
           {state?.running ? (
-            <button
-              type="button"
-              className="danger-action"
+            <Button
+              variant="danger"
               disabled={canceling || busyAction === 'cancel'}
               onClick={() => void runAction('cancel', () => dualLayerPdfApi.cancel(), '取消失败')}
             >
               {canceling ? '正在取消…' : '取消任务'}
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              className="primary-action"
+            <Button
               disabled={!pendingCount || loading || busyAction === 'start' || (environment ? !environment.mutool.available : false)}
               title={environment && !environment.mutool.available ? 'PDF 渲染工具 mutool 不可用' : undefined}
               onClick={() => void runAction('start', () => dualLayerPdfApi.start(), '开始转换失败')}
             >
               {busyAction === 'start' ? '正在启动…' : '开始转换'}
-            </button>
+            </Button>
           )}
         </div>
       </footer>

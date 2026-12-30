@@ -6,6 +6,8 @@ import {
   type ImageAttachmentDraft,
 } from '../../../shared/ai/imageAttachments';
 import { ImageAttachmentPicker } from '../../../shared/ui';
+import { Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell } from '../../../shared/ui/patterns';
 import { requestOutlineGeneration } from '../../technical-plan/services/outlineWorkflow';
 
 type RunningMode = 'text' | 'json' | null;
@@ -146,22 +148,23 @@ function DeveloperTestPage() {
   const running = runningMode !== null;
 
   return (
-    <div className="page-stack developer-test-page">
+    <div className={`${pageShell} developer-test-page`}>
+      <PageHeader
+        title="Json请求测试"
+        subtitle="这里复用项目真实业务请求来复现 response_format 兼容问题：文本按钮使用招标文件解析任务，Json 按钮使用目录生成任务。"
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={runTextTest} disabled={running || !textTask}>
+              {runningMode === 'text' ? '文本请求中...' : '测试文本请求'}
+            </Button>
+            <Button onClick={runJsonTest} disabled={running}>
+              {runningMode === 'json' ? 'JSON 请求中...' : '测试 JSON 请求'}
+            </Button>
+          </div>
+        }
+      />
       <section className="panel developer-test-hero">
         <div className="hero-copy">
-          <span className="eyebrow">JSON Request Lab</span>
-          <h2>Json请求测试</h2>
-          <p>
-            这里复用项目真实业务请求来复现 response_format 兼容问题：文本按钮使用招标文件解析任务，Json 按钮使用目录生成任务。
-          </p>
-          <div className="developer-test-actions">
-            <button type="button" className="primary-action" onClick={runTextTest} disabled={running || !textTask}>
-              {runningMode === 'text' ? '文本请求中...' : '测试文本请求'}
-            </button>
-            <button type="button" className="primary-action" onClick={runJsonTest} disabled={running}>
-              {runningMode === 'json' ? 'JSON 请求中...' : '测试 JSON 请求'}
-            </button>
-          </div>
           <ImageAttachmentPicker drafts={attachments} onChange={setAttachments} />
         </div>
       </section>
