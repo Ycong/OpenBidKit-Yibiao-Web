@@ -30,7 +30,7 @@ function source() {
 
 test('确定性场景零 Pi 调用并保存一行项目原则', async () => {
   const updates: Record<string, unknown>[] = [];
-  let saved: Record<string, unknown> | null = null;
+  let saved = null as unknown as Record<string, unknown> | null;
   let agentCalls = 0;
   await runResponseDeviationGenerationTask({
     projectId: 10,
@@ -61,6 +61,7 @@ test('没有招标文件时明确失败', async () => {
     projectId: 10,
     prisma: {} as never,
     aiService: {} as never,
+    agentService: undefined,
     workspaceStore: { getTenderSourceSnapshot: async () => null },
     knowledgeBaseService: {},
     config: {},
@@ -91,7 +92,7 @@ test('多包项目用裁剪后的当前包来源生成偏离表行', async () =>
     '',
     '包1采购需求',
   ].join('\n');
-  let saved: Record<string, unknown> | null = null;
+  let saved = null as unknown as Record<string, unknown> | null;
 
   await runResponseDeviationGenerationTask({
     projectId: 10,

@@ -1,6 +1,6 @@
 import {
   AlignmentType, BorderStyle, CommentRangeEnd, CommentRangeStart, CommentReference, Document, Packer, Paragraph, Table, TableCell, TableRow,
-  TextRun, VerticalAlign, VerticalMergeType, WidthType, type ICommentsOptions, type ParagraphChild,
+  TextRun, VerticalAlign, VerticalMergeType, WidthType, type ICommentOptions, type ICommentsOptions, type ParagraphChild,
 } from 'docx';
 import { cleanFieldValue, unescapeMarkdownText, type ResponseDeviationTemplateSchema } from './metadata';
 
@@ -169,7 +169,7 @@ function paragraphsFromMarkdown(markdown: string): Paragraph[] {
 
 class ExportCommentRegistry {
   private nextId = 0;
-  private readonly comments: ICommentsOptions['children'] = [];
+  private readonly comments: ICommentOptions[] = [];
 
   add(text: string): number {
     const id = this.nextId;

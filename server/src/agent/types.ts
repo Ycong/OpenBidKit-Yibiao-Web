@@ -18,6 +18,10 @@ export interface AgentActivityEvent {
   stage?: string;
   message?: string;
   source?: string;
+  /** 活动时间戳（runtime 注入） */
+  at?: string;
+  /** 活动所属任务 id（runtime 注入） */
+  task_id?: string;
   /** visible=false 的活动只驱动看门狗（不展示给用户），如 http 层心跳 */
   visible?: boolean;
   /** activity=false 表示非"实质活动"（不重置 idle 计时） */

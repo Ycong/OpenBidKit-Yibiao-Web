@@ -53,7 +53,7 @@ interface DuplicateCheckWorkspaceStore {
   updateDuplicateCheck(partial: Record<string, any>): Promise<Record<string, any>>;
 }
 
-const developerLogger = { write() {} };
+const developerLogger = { write(_event: string, _payload?: unknown) {} };
 
 type SectionKey = 'metadataAnalysis' | 'outlineAnalysis' | 'contentAnalysis' | 'imageAnalysis';
 type Notify = (state: Record<string, any>) => Promise<void>;

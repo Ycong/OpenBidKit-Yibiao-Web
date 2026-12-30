@@ -40,6 +40,7 @@ export interface OutlineItem {
   id?: string;
   title?: string;
   description?: string;
+  mirrorSourceText?: string;
   source_requirement_id?: string;
   source_requirement_title?: string;
   content?: string;
@@ -2033,7 +2034,7 @@ export async function collectJson(aiService: OutlineAiService, options: CollectJ
 // ====================================================================
 
 /** Agent 修复上下文：FinalOutlineContext 的宽松超集（original-outline 抽取分支不带 groups 等）。 */
-interface AgentRecoveryContext extends Partial<FinalOutlineContext> {
+interface AgentRecoveryContext extends Omit<Partial<FinalOutlineContext>, 'outline'> {
   recoveryKind?: string;
   title?: string;
   outputFile?: string;
@@ -3129,7 +3130,7 @@ export async function alignedWorkflow(aiService: OutlineAiService, agentService:
       groups: [],
       finalReview,
       workflowKind: 'technical-plan',
-      outlineExpansionMode: (payload?.outlineExpansionMode as string) || 'ai-complement',
+      outlineExpansionMode: payload?.outlineExpansionMode === 'original-only' ? 'original-only' : 'ai-complement',
       recoveryReason: finalReview.suggestions.join('；'),
       startLogMessage: `技术评分大类提取失败，已切换到 Agent 直接生成评分大类和目录：${getErrorMessage(error)}`,
       startProgress: 24,
@@ -3154,7 +3155,7 @@ export async function alignedWorkflow(aiService: OutlineAiService, agentService:
       groups,
       finalReview,
       workflowKind: 'technical-plan',
-      outlineExpansionMode: (payload?.outlineExpansionMode as string) || 'ai-complement',
+      outlineExpansionMode: payload?.outlineExpansionMode === 'original-only' ? 'original-only' : 'ai-complement',
       recoveryReason: finalReview.suggestions.join('；'),
       startLogMessage: `评分项对齐目录生成失败，已切换到 Agent 补齐完整目录：${getErrorMessage(error)}`,
       startProgress: 82,

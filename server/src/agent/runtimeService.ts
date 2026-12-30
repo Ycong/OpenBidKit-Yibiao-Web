@@ -1180,7 +1180,8 @@ export function createOpenCodeRuntimeService(options: CreateAgentServiceOptions 
       taskActivity,
     });
     let stopOutputWatcher: (() => void) | null = null;
-    let stopOpenCodeEventWatcher: (() => void) | null = null;
+    // 赋值发生在 onSessionCreated 回调内，TS 控制流会把外层变量收窄为 null，这里显式放宽声明类型。
+    let stopOpenCodeEventWatcher = null as unknown as (() => void) | null;
     let mustRestartAfterTask = false;
 
     try {

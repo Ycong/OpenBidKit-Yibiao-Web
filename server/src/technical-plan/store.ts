@@ -696,7 +696,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     return acc;
   }
 
-  async function loadOutlineData(projectId: number, meta: { outlineProjectName: string | null; outlineProjectOverview: string | null }, client: Db = prisma): Promise<OutlineData | null> {
+  async function loadOutlineData(projectId: number, meta: { outlineProjectName: string | null; outlineProjectOverview: string | null; outlineWordControlOptionsJson?: unknown; outlineWordControlSnapshotJson?: unknown }, client: Db = prisma): Promise<OutlineData | null> {
     const rows = await client.technicalPlanOutlineNode.findMany({
       where: { projectId },
       orderBy: [{ level: 'asc' }, { parentNodeId: 'asc' }, { sortOrder: 'asc' }],

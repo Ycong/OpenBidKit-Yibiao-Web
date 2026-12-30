@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import type { JwtPayload } from '../auth/middleware';
-import type { AgentPendingQuestion, AgentService, AgentServiceStatus } from '../agent/types';
+import type { AgentPendingQuestion, AgentRunTaskPayload, AgentService, AgentServiceStatus, AgentTaskFile } from '../agent/types';
 
 // Agent sidecar 运维路由（平台级，非项目作用域）。
 // GET  /api/agent/status     — 登录用户可读：前端管理员状态卡轮询。
@@ -33,6 +33,50 @@ export async function agentRoutes(app: FastifyInstance, _opts: FastifyPluginOpti
   app.get('/agent/status', async () => {
     if (!agentService?.getStatus) return stoppedStatus('Agent sidecar 未初始化');
     return agentService.getStatus();
+  });
+
+  // POST /agent/run — admin-only：开发者测试页直连常驻 Agent 执行一次性任务（对应桌面 agent:run）。
+  // 请求体对齐 AgentRunTaskPayload（title/task/prompt/output_file/files/timeout_ms/max_retries/agent/project_id）。
+  app.post('/agent/run', async (req, reply) => {
+    const user = (req as FastifyRequest & { user: JwtPayload }).user;
+    if (user.role !== 'admin') {
+      reply.code(403);
+      return { success: false, message: '仅管理员可调用 Agent 运行接口' };
+    }
+    if (!agentService?.runTask) {
+      reply.code(503);
+      return { success: false, message: 'Agent sidecar 未初始化，无法运行任务' };
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const files = Array.isArray(body.files)
+      ? body.files
+          .filter((file): file is AgentTaskFile =>
+            !!file && typeof file === 'object'
+            && typeof (file as { path?: unknown }).path === 'string'
+            && typeof (file as { content?: unknown }).content === 'string')
+          .map((file) => ({ path: file.path, content: file.content }))
+      : undefined;
+    const payload: AgentRunTaskPayload = {
+      title: typeof body.title === 'string' ? body.title : undefined,
+      task: typeof body.task === 'string' ? body.task : undefined,
+      prompt: typeof body.prompt === 'string' ? body.prompt : undefined,
+      output_file: typeof body.output_file === 'string' ? body.output_file : undefined,
+      timeout_ms: typeof body.timeout_ms === 'number' ? body.timeout_ms : undefined,
+      max_retries: typeof body.max_retries === 'number' ? body.max_retries : undefined,
+      agent: typeof body.agent === 'string' ? body.agent : undefined,
+      project_id: typeof body.project_id === 'number' ? body.project_id : undefined,
+      files,
+    };
+    if (!payload.task && !payload.prompt) {
+      reply.code(400);
+      return { success: false, message: '缺少 task 或 prompt' };
+    }
+    try {
+      return await agentService.runTask(payload);
+    } catch (err) {
+      reply.code(500);
+      return { success: false, message: err instanceof Error ? err.message : String(err) };
+    }
   });
 
   app.post('/agent/self-check', async (req, reply) => {

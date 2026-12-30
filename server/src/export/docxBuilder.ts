@@ -39,9 +39,15 @@ import {
   VerticalAlignTable,
   VerticalPositionRelativeFrom,
   WidthType,
+  type ICommentOptions,
   type ICommentsOptions,
   type ParagraphChild,
 } from 'docx';
+
+// docx 将枚举导出为运行时常量对象，类型需用值联合类型
+type AlignmentValue = (typeof AlignmentType)[keyof typeof AlignmentType];
+type BorderStyleValue = (typeof BorderStyle)[keyof typeof BorderStyle];
+type PageOrientationValue = (typeof PageOrientation)[keyof typeof PageOrientation];
 import type { CheerioAPI } from 'cheerio';
 import { renderMarkdownHtml } from './markdown';
 import { renderChromePngs, type RenderedChrome, type RenderedChromePng } from './chromeAssets';
@@ -139,12 +145,12 @@ interface ExportContext {
   bodyListStyle?: string;
   bodyOrderedListStyle?: string;
   bodyListIndentChars?: number;
-  bodyAlignment?: AlignmentType;
+  bodyAlignment?: AlignmentValue;
   bodyIndent?: Record<string, number>;
   bodyBeforeSpacing?: number;
 }
 
-interface BuildProgress {
+export interface BuildProgress {
   phase: string;
   progress: number;
   message: string;
@@ -190,7 +196,7 @@ function reportProgress(context: ExportContext, progress: number, message: strin
 
 class ExportCommentRegistry {
   private nextId = 0;
-  private readonly comments: ICommentsOptions['children'] = [];
+  private readonly comments: ICommentOptions[] = [];
 
   add(text: string): number {
     const id = this.nextId;
@@ -307,7 +313,7 @@ interface RunOptions {
 interface ParagraphOptions {
   heading?: (typeof HeadingLevel)[keyof typeof HeadingLevel];
   pageBreakBefore?: boolean;
-  alignment?: AlignmentType;
+  alignment?: AlignmentValue;
   bullet?: { level: number };
   numbering?: { reference: string; level: number };
   before?: number;
@@ -940,7 +946,7 @@ function tableBorderSize(context: ExportContext): number {
   return Math.max(1, Math.round(width * 6));
 }
 
-function tableBorders(context: ExportContext): Record<string, { style: BorderStyle; size: number; color: string }> {
+function tableBorders(context: ExportContext): Record<string, { style: BorderStyleValue; size: number; color: string }> {
   const size = tableBorderSize(context);
   const none = { style: BorderStyle.NIL, size: 0, color: 'FFFFFF' };
   if (size <= 0) {
@@ -964,7 +970,7 @@ function tableCellRunMarks(style: Record<string, unknown>): RunOptions {
   };
 }
 
-function tableCellParagraphOptions(style: Record<string, unknown>): { after: number; alignment: AlignmentType } {
+function tableCellParagraphOptions(style: Record<string, unknown>): { after: number; alignment: AlignmentValue } {
   return { after: 80, alignment: alignmentToWordType((style?.alignment as string) || DEFAULT_TABLE_STYLE.body_cell.alignment) };
 }
 
@@ -1008,8 +1014,8 @@ function createDocxTable(rows: TableRow[], columnCount: number, context: ExportC
     width: fullWidth ? { size: 100, type: WidthType.PERCENTAGE } : { size: 0, type: WidthType.AUTO },
     layout: fullWidth ? TableLayoutType.FIXED : TableLayoutType.AUTOFIT,
     borders: tableBorders(context) as never,
+    ...(fullWidth ? { columnWidths: tableColumnWidths(columnCount) } : {}),
   };
-  if (fullWidth) options.columnWidths = tableColumnWidths(columnCount);
   return new Table(options);
 }
 
@@ -1339,7 +1345,7 @@ interface ImageNode {
   alt?: string;
 }
 
-async function imageRunFromNode(node: ImageNode, context: ExportContext, options: { loadRetry?: { retryAttempts?: number; retryDelayMs?: number; onRetry?: (a: number, e: unknown) => void }; loadedImage?: LoadedImage | null } = {}): Promise<TextRun> {
+async function imageRunFromNode(node: ImageNode, context: ExportContext, options: { loadRetry?: { retryAttempts?: number; retryDelayMs?: number; onRetry?: (a: number, e: unknown) => void }; loadedImage?: LoadedImage | null } = {}): Promise<TextRun | ImageRun> {
   let loaded: LoadedImage | null = null;
   const imageLabel = compactText(node.alt || node.url || '未知图片');
   const imageIndex = (context.imageCount || 0) + 1;
@@ -2051,7 +2057,7 @@ export async function buildDocxResult(
   const pageMargin = resolveWordPageMargins(pageSetup);
   const firstPageDifferent = pageSetup ? pageSetup.first_page_different === true : false;
 
-  const pageSizeConfig: { size?: { width: number; height: number; orientation: PageOrientation } } = {};
+  const pageSizeConfig: { size?: { width: number; height: number; orientation: PageOrientationValue } } = {};
   if (pageSetup && pageSetup.paper_size) {
     const dims = PAPER_DIMENSIONS_MM[pageSetup.paper_size as string];
     if (dims) {
@@ -2083,7 +2089,7 @@ export async function buildDocxResult(
   };
   const doc = new Document({
     ...(comments ? { comments } : {}),
-    ...(numbering ? { numbering } : {}),
+    ...(numbering ? { numbering: numbering as never } : {}),
     styles: {
       default: {
         document: {
