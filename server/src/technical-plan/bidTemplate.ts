@@ -199,6 +199,8 @@ export interface BidTemplateOutlineLeaf {
   description?: string;
   contentMode?: string;
   ruleBasis?: string;
+  /** v2 格式抽取得到的原文位置：Word 原件相对路径（可选）与块号区间 [start, end)。 */
+  source?: { source?: string; start: number; end: number };
 }
 
 // extract-chapters 请求字段：StartBlock/EndBlock/Source/SourceTitle 走默认 camelCase，
@@ -330,6 +332,69 @@ interface BlockCandidate {
   /** 块在 source.blocks 数组中的位置（与 C# BlockIndex 一致）。 */
   blockIndex: number;
   score: number;
+  /** source 区间显式给出的结束位置（blocks 数组下标）；未提供时按标题层级推算。 */
+  explicitEndBlock?: number;
+}
+
+function normalizedTemplatePath(value: unknown): string {
+  return String(value || '').trim().replace(/\\/g, '/');
+}
+
+function blockPositionForIndex(blocks: ListBlocksSource['blocks'], target: number): number {
+  let fallback = -1;
+  for (let position = 0; position < blocks.length; position += 1) {
+    const index = Number(blocks[position]?.index);
+    if (index === target) return position;
+    if (index >= target && fallback < 0) fallback = position;
+  }
+  return fallback;
+}
+
+/** 按 v2 目录的 source 精确块区间定位章节；无法可靠解析时返回 null，由调用方回退标题匹配。 */
+function locateBySourceRange(leaf: BidTemplateOutlineLeaf, sources: ListBlocksSource[]): {
+  hit: BlockCandidate;
+  sourceCandidates: string[];
+  warning?: string;
+} | null {
+  const anchor = leaf.source;
+  if (!anchor || !Number.isFinite(Number(anchor.start)) || !Number.isFinite(Number(anchor.end))) return null;
+  const requestedSource = normalizedTemplatePath(anchor.source);
+  const sourceIndex = requestedSource
+    ? sources.findIndex((item) => normalizedTemplatePath(item.path) === requestedSource)
+    : sources.length === 1 ? 0 : -1;
+  if (sourceIndex < 0) {
+    return {
+      hit: { sourceIndex: 0, blockIndex: -1, score: 0 },
+      sourceCandidates: [],
+      warning: requestedSource
+        ? `章节《${leaf.title}》的 source 原件《${requestedSource}》不在招标原件列表中，已回退标题定位`
+        : `章节《${leaf.title}》的 source 未指定原件且存在多份原件，已回退标题定位`,
+    };
+  }
+  const source = sources[sourceIndex];
+  const blocks = source?.blocks || [];
+  const start = Number(anchor.start);
+  const end = Number(anchor.end);
+  const startPosition = blockPositionForIndex(blocks, start);
+  if (startPosition < 0 || end <= start) {
+    return {
+      hit: { sourceIndex, blockIndex: -1, score: 0 },
+      sourceCandidates: [source.path],
+      warning: `章节《${leaf.title}》的 source 区间 [${start}, ${end}) 无效，已回退标题定位`,
+    };
+  }
+  let endPosition = blocks.length;
+  for (let position = startPosition; position < blocks.length; position += 1) {
+    if (Number(blocks[position]?.index) >= end) {
+      endPosition = position;
+      break;
+    }
+  }
+  if (endPosition <= startPosition) endPosition = Math.min(blocks.length, startPosition + 1);
+  return {
+    hit: { sourceIndex, blockIndex: startPosition, score: 100, explicitEndBlock: endPosition },
+    sourceCandidates: [source.path],
+  };
 }
 
 function findBestBlocks(leaf: BidTemplateOutlineLeaf, sources: ListBlocksSource[]): BlockCandidate[] {
@@ -379,8 +444,24 @@ export function locateChaptersInBlocks(
   const hits: Array<{ leaf: BidTemplateOutlineLeaf; hit: BlockCandidate; sourceCandidates: string[] }> = [];
   const usedStarts = new Map<string, string>();
   for (const leaf of leaves) {
-    const matches = findBestBlocks(leaf, sources);
     const selectedSource = String(sourceSelections[leaf.id] || '').trim().replace(/\\/g, '/');
+    // 人工选源优先级最高；否则优先使用 v2 已确认目录的 source 精确区间，再回退标题匹配。
+    if (!selectedSource) {
+      const direct = locateBySourceRange(leaf, sources);
+      if (direct?.warning) warnings.push(direct.warning);
+      if (direct && direct.hit.blockIndex >= 0) {
+        const sourcePath = sources[direct.hit.sourceIndex].path;
+        const key = `${sourcePath}#${direct.hit.blockIndex}`;
+        if (usedStarts.has(key)) {
+          warnings.push(`章节《${leaf.title}》与《${usedStarts.get(key)}》命中同一原文位置，已跳过`);
+          continue;
+        }
+        usedStarts.set(key, leaf.title);
+        hits.push({ leaf, hit: direct.hit, sourceCandidates: direct.sourceCandidates });
+        continue;
+      }
+    }
+    const matches = findBestBlocks(leaf, sources);
     const hit = (selectedSource
       ? matches.find((item) => String(sources[item.sourceIndex]?.path || '').trim().replace(/\\/g, '/') === selectedSource)
       : matches[0]) || null;
@@ -419,15 +500,17 @@ export function locateChaptersInBlocks(
     if (!startBlock) continue;
     const startLevel = startBlock.heading ? (Number(startBlock.outline_level || 0) || 1) : 0;
     const starts = allStarts.get(source.path) || new Set<number>();
-    let endBlock = blocks.length;
-    for (let index = hit.blockIndex + 1; index < blocks.length; index += 1) {
-      if (starts.has(index) && index !== hit.blockIndex) {
-        endBlock = index;
-        break;
-      }
-      if (startLevel > 0 && isHeadingBefore(blocks, index, startLevel)) {
-        endBlock = index;
-        break;
+    let endBlock = hit.explicitEndBlock ?? blocks.length;
+    if (hit.explicitEndBlock === undefined) {
+      for (let index = hit.blockIndex + 1; index < blocks.length; index += 1) {
+        if (starts.has(index) && index !== hit.blockIndex) {
+          endBlock = index;
+          break;
+        }
+        if (startLevel > 0 && isHeadingBefore(blocks, index, startLevel)) {
+          endBlock = index;
+          break;
+        }
       }
     }
     if (endBlock <= hit.blockIndex) endBlock = Math.min(blocks.length, hit.blockIndex + 1);
@@ -568,6 +651,10 @@ export interface ExtractBidTemplateOptions {
   shouldCancel?: () => boolean;
   /** 人工选源：章节节点 id → 指定的招标原件路径（须为 sources 中的原件）。不传时沿用自动定位。 */
   sourceSelections?: Record<string, string>;
+  /** v2 等流程传入当前目录，避免再从 plan.outlineData 读取旧目录。 */
+  outlineOverride?: unknown[];
+  /** v2 等流程传入已按桌面口径筛选好的模板章节；传入后不再按 Web 的 TEMPLATE_EXTRACTABLE 重新筛选。 */
+  templateItems?: BidTemplateOutlineLeaf[];
 }
 
 export interface GenerateRuleTablesOptions {
@@ -595,7 +682,12 @@ export interface ExtractBidTemplateResult {
 }
 
 /** 从技术方案状态提取 AI 分类所需的项目背景（概述、响应文件要求、全局事实、目录）。 */
-function buildPromptContext(plan: unknown, outline: unknown[], credentialFacts?: string): BidTemplatePromptContext {
+function buildPromptContext(
+  plan: unknown,
+  outline: unknown[],
+  credentialFacts?: string,
+  outlineLeaves?: BidTemplateOutlineLeaf[],
+): BidTemplatePromptContext {
   const state = (plan || {}) as Record<string, unknown>;
   const tasks = (state.bidAnalysisTasks || {}) as Record<string, unknown>;
   const responseRequirements = tasks.responseFileRequirements as unknown;
@@ -620,7 +712,7 @@ function buildPromptContext(plan: unknown, outline: unknown[], credentialFacts?:
     responseFileRequirements: responseText,
     globalFacts: globalFactsText,
     ...(credentialFacts ? { credentialFacts } : {}),
-    outline: collectTemplateOutlineLeaves(outline).map((leaf) => ({
+    outline: (outlineLeaves || collectTemplateOutlineLeaves(outline)).map((leaf) => ({
       id: leaf.id,
       title: leaf.title,
       contentMode: leaf.contentMode,
@@ -691,8 +783,12 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     reportProgress('开始抽取商务模板', 5);
     checkCancelled();
     const plan = await store.loadTechnicalPlan(projectId);
-    const outline = (plan.outlineData as { outline?: unknown[] } | null)?.outline || [];
-    const leaves = collectTemplateOutlineLeaves(outline);
+    const outline = Array.isArray(options.outlineOverride)
+      ? options.outlineOverride
+      : (plan.outlineData as { outline?: unknown[] } | null)?.outline || [];
+    const leaves = Array.isArray(options.templateItems) && options.templateItems.length
+      ? options.templateItems
+      : collectTemplateOutlineLeaves(outline);
     if (!leaves.length) {
       throw new Error('当前大纲中没有可抽取到商务模板的章节（请先按完整投标文件或商务标独立成册模式生成目录）。');
     }
@@ -815,7 +911,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     checkCancelled();
 
     const credentialFactsText = await readCredentialFactText();
-    const promptContext = buildPromptContext(plan, outline, credentialFactsText);
+    const promptContext = buildPromptContext(plan, outline, credentialFactsText, leaves);
     const classified = await classifyBidTemplate({
       templateText,
       candidates,
