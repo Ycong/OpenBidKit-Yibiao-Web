@@ -1,15 +1,18 @@
 // 仪表盘：资质到期聚合卡片。跨公司/工具库（资产级）+ 人员库（证书级）列出最近到期/已过期项。
 // 两源归一为 {label, sub, section, daysUntil}，按 daysUntil 排序取前 6。行可点击跳转到对应库。
+import { useEffect } from 'react';
 import {
   useExpiringAssets,
   type AssetLibraryId,
   type AssetExpiringItem,
 } from '../../asset-library/api/assetLibrary';
 import { useExpiringPersonnel } from '../../personnel/api/personnel';
+import { Badge, Card, CardBody, CardHeader, EmptyState } from '../../../shared/ui/primitives';
 import type { SectionId } from '../../../shared/types/navigation';
 
 interface AssetExpiryWidgetProps {
   onSectionChange: (section: SectionId) => void;
+  onCountChange?: (count: number) => void;
 }
 
 const LIBRARY_LABEL: Record<AssetLibraryId, string> = {
@@ -32,7 +35,7 @@ interface NormalizedItem {
   daysUntil: number;
 }
 
-function AssetExpiryWidget({ onSectionChange }: AssetExpiryWidgetProps) {
+function AssetExpiryWidget({ onSectionChange, onCountChange }: AssetExpiryWidgetProps) {
   const { data: assetData, isLoading: assetLoading } = useExpiringAssets(30);
   const { data: personnelData, isLoading: personnelLoading } = useExpiringPersonnel(30);
 
@@ -58,41 +61,56 @@ function AssetExpiryWidget({ onSectionChange }: AssetExpiryWidgetProps) {
   const merged = [...assetItems, ...personnelItems].sort((a, b) => a.daysUntil - b.daysUntil);
   const items = merged.slice(0, 6);
   const isLoading = assetLoading || personnelLoading;
-  if (!isLoading && items.length === 0) return null;
-
   const expiredCount = merged.filter((i) => i.daysUntil < 0).length;
   const expiringCount = merged.length - expiredCount;
 
+  useEffect(() => {
+    onCountChange?.(merged.length);
+  }, [merged.length, onCountChange]);
+
   return (
-    <section className="asset-expiry-widget">
-      <header className="asset-expiry-head">
-        <h3>资质到期提醒</h3>
-        <span className="asset-expiry-summary">
-          {expiringCount > 0 && <span className="asset-expiry-chip is-expiring">临期 {expiringCount}</span>}
-          {expiredCount > 0 && <span className="asset-expiry-chip is-expired">已过期 {expiredCount}</span>}
-          {expiringCount === 0 && expiredCount === 0 && <span className="asset-expiry-chip is-ok">暂无临期</span>}
-        </span>
-      </header>
-      <ul className="asset-expiry-list">
-        {items.map((item) => {
-          const tone = item.daysUntil < 0 ? 'is-expired' : 'is-expiring';
-          const text = item.daysUntil < 0
-            ? `已过期 ${Math.abs(item.daysUntil)} 天`
-            : item.daysUntil === 0
-              ? '今日到期'
-              : `${item.daysUntil} 天后到期`;
-          return (
-            <li key={item.key}>
-              <button type="button" className="asset-expiry-row" onClick={() => onSectionChange(item.section)}>
-                <span className="asset-expiry-name" title={item.label}>{item.label}</span>
-                <span className="asset-expiry-lib">{item.sub}</span>
-                <span className={`asset-expiry-badge ${tone}`}>{text}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <Card>
+      <CardHeader
+        title="资质到期预警"
+        actions={(
+          <div className="flex gap-1">
+            {expiringCount > 0 ? <Badge tone="warning">临期 {expiringCount}</Badge> : null}
+            {expiredCount > 0 ? <Badge tone="danger">已过期 {expiredCount}</Badge> : null}
+          </div>
+        )}
+      />
+      <CardBody className="p-2">
+        {!isLoading && merged.length === 0 ? (
+          <EmptyState title="暂无临期资质" description="30 天内到期的公司、工具与人员资质会显示在这里。" />
+        ) : (
+          <ul className="flex flex-col gap-0.5">
+            {items.map((item) => {
+              const tone = item.daysUntil < 0 ? 'danger' : 'warning';
+              const text = item.daysUntil < 0
+                ? `已过期 ${Math.abs(item.daysUntil)} 天`
+                : item.daysUntil === 0
+                  ? '今日到期'
+                  : `${item.daysUntil} 天后到期`;
+              return (
+                <li key={item.key}>
+                  <button
+                    type="button"
+                    onClick={() => onSectionChange(item.section)}
+                    className="flex w-full flex-col gap-1 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-surface-subtle"
+                  >
+                    <span className="truncate text-[13px] font-medium text-ink" title={item.label}>{item.label}</span>
+                    <span className="flex items-center justify-between gap-2">
+                      <small className="truncate text-xs text-ink-muted">{item.sub}</small>
+                      <Badge tone={tone} className="shrink-0">{text}</Badge>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </CardBody>
+    </Card>
   );
 }
 

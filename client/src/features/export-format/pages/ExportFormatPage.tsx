@@ -1868,7 +1868,7 @@ export function TemplatePreview({ config, previewStyle }: { config: ExportFormat
           <div className="export-template-preview-page-stack">
             {previewPages.map((page, pageIndex) => (
               <div key={pageIndex} className="export-template-preview-page-shell" style={pageShellStyle}>
-                <div className="export-format-paper export-format-preview-content export-template-preview-paper" style={paperStyle}>
+                <div className="yb-paper-scope export-format-paper export-format-preview-content export-template-preview-paper" style={paperStyle}>
                   {renderChromeLayer(pageIndex)}
                   {renderPageHeader()}
                   <div className="export-template-page-body">
@@ -1882,7 +1882,7 @@ export function TemplatePreview({ config, previewStyle }: { config: ExportFormat
         </div>
       </div>
       <div className="export-template-preview-measure" ref={measureRef} aria-hidden="true">
-        <div className="export-format-paper export-format-preview-content export-template-preview-paper" style={previewStyle}>
+        <div className="yb-paper-scope export-format-paper export-format-preview-content export-template-preview-paper" style={previewStyle}>
           {renderPageHeader()}
           <div className="export-template-page-body" data-preview-measure-body="true">
             {previewBlocks.map((block) => renderPreviewBlock(block, true))}

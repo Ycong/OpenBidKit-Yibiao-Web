@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import FloatingToolbar, { type FloatingToolbarGroup } from '../../../shared/ui/FloatingToolbar';
+import { type FloatingToolbarGroup } from '../../../shared/ui/FloatingToolbar';
+import { Stepper, WorkflowActionBar, type StepperProps } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui';
 import { feasibilityReportApi, feasibilityErrorMessage } from '../../../shared/api/feasibility-report';
 import { sseManager } from '../../../shared/api/sse';
@@ -505,8 +506,21 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
     },
   ];
 
+  const stepperItems: StepperProps['steps'] = FEASIBILITY_STEPS.map((step) => ({
+    id: step,
+    label: FEASIBILITY_STEP_LABELS[step],
+    status: FEASIBILITY_STEPS.indexOf(step) < activeIndex ? 'completed' : step === state.step ? 'current' : 'locked',
+  }));
+
   return (
     <div className="page-stack technical-workbench">
+      <Stepper
+        steps={stepperItems}
+        activeId={state.step}
+        onSelect={(step) => { void switchStep(step as FeasibilityReportStep); }}
+        className="mb-4 rounded-lg border border-line"
+        ariaLabel="可研报告流程步骤"
+      />
       {state.step === 'materials' && (
         <MaterialsPage projectInfo={draftProjectInfo} onProjectInfoChange={setDraftProjectInfo} />
       )}
@@ -591,7 +605,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
         />
       )}
 
-      <FloatingToolbar groups={toolbarGroups} label="可行性研究报告工具条" />
+      <WorkflowActionBar groups={toolbarGroups} label="可行性研究报告工具条" />
 
       <Dialog.Root open={resetOpen} onOpenChange={setResetOpen}>
         <Dialog.Portal>

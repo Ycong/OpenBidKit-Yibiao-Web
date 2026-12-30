@@ -1,25 +1,30 @@
-// 仪表盘：项目统计卡片 + 项目列表（搜索/筛选/新建/查看/删除）。对标 92 Dashboard.vue。
-// 视觉沿用应用设计令牌与既有面板/表格/弹窗词汇，不再使用内联深色样式。
+// 仪表盘：项目工作台（KPI 统计 + 项目 DataTable + 资质到期预警侧栏）。
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FolderKanban, ListChecks, ShieldAlert, TrendingUp } from 'lucide-react';
 import { fetchProjectStats, deleteProject, updateProject, type Project } from '../../../shared/api/projects';
 import { useProject } from '../../../app/ProjectContext';
 import { useAuth } from '../../../shared/api/auth';
 import { useToast } from '../../../shared/ui';
+import {
+  Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable,
+  EmptyState, Input, PageHeader, Tabs,
+} from '../../../shared/ui/primitives';
+import type { DataTableColumn } from '../../../shared/ui/primitives';
 import CreateProjectModal from '../../../components/CreateProjectModal';
 import BlockCreateProjectDialog from '../../../components/BlockCreateProjectDialog';
 import AssetExpiryWidget from '../components/AssetExpiryWidget';
 import type { SectionId } from '../../../shared/types/navigation';
 
 interface DashboardPageProps {
-  onSectionChange: (section: SectionId) => void;
+  onSectionChange: (section: SectionId, params?: { projectId?: string | number }) => void;
 }
 
-const STATUS_META: Record<string, { label: string; color: string }> = {
-  draft: { label: '草稿', color: '#98a2b3' },
-  active: { label: '进行中', color: '#2174fd' },
-  submitted: { label: '已提交', color: '#5b54d3' },
-  completed: { label: '已完成', color: '#168a4a' },
+const STATUS_META: Record<string, { label: string; tone: 'neutral' | 'info' | 'warning' | 'success' }> = {
+  draft: { label: '草稿', tone: 'neutral' },
+  active: { label: '进行中', tone: 'info' },
+  submitted: { label: '已提交', tone: 'warning' },
+  completed: { label: '已完成', tone: 'success' },
 };
 
 function formatDate(iso: string): string {
@@ -29,7 +34,7 @@ function formatDate(iso: string): string {
 }
 
 function DashboardPage({ onSectionChange }: DashboardPageProps) {
-  const { projects, switchTo, createAndSwitch } = useProject();
+  const { projects, activeProjectId, switchTo, createAndSwitch } = useProject();
   const { user } = useAuth();
   const { showToast } = useToast();
   const qc = useQueryClient();
@@ -38,10 +43,13 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [showCreate, setShowCreate] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [blockProject, setBlockProject] = useState<Project | null>(null);
   const [blockBusy, setBlockBusy] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
+  const [expiringCount, setExpiringCount] = useState(0);
 
   const filtered = useMemo(() => {
     const kw = search.trim().toLowerCase();
@@ -55,19 +63,15 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
   const handleOpen = async (p: Project) => {
     try {
       await switchTo(p.id);
-      onSectionChange(p.isComplete ? 'project-summary' : 'technical-plan');
+      onSectionChange(p.isComplete ? 'project-summary' : 'technical-plan', { projectId: p.id });
     } catch (err) {
       showToast(`切换失败：${err instanceof Error ? err.message : String(err)}`, 'error');
     }
   };
 
-  // 第5点：普通用户存在未完成项目时禁止新建。选取最近更新的未完成项目（与后端 POST 守卫一致）。
-  const firstIncomplete = () => {
-    const sorted = [...projects]
-      .filter((p) => p.isComplete === false)
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    return sorted[0] ?? null;
-  };
+  const firstIncomplete = () => [...projects]
+    .filter((p) => p.isComplete === false)
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0] ?? null;
 
   const handleNewClick = () => {
     if (user?.role !== 'admin') {
@@ -85,7 +89,7 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
     try {
       await switchTo(blockProject.id);
       setBlockProject(null);
-      onSectionChange('technical-plan');
+      onSectionChange('technical-plan', { projectId: blockProject.id });
     } catch (err) {
       showToast(`切换失败：${err instanceof Error ? err.message : String(err)}`, 'error');
     }
@@ -108,26 +112,20 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
     }
   };
 
-  const handleDelete = async (p: Project) => {
-    if (!window.confirm(`确认删除项目「${p.name}」？其工作区数据将被清空，此操作不可撤销。`)) return;
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await deleteProject(p.id);
+      await deleteProject(deleteTarget.id);
       await qc.invalidateQueries({ queryKey: ['projects'] });
       await qc.invalidateQueries({ queryKey: ['projects', 'stats'] });
       showToast('项目已删除', 'success');
+      setDeleteTarget(null);
     } catch (err) {
       showToast(`删除失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      setDeleting(false);
     }
-  };
-
-  const startRename = (p: Project) => {
-    setEditingId(p.id);
-    setEditingName(p.name);
-  };
-
-  const cancelRename = () => {
-    setEditingId(null);
-    setEditingName('');
   };
 
   const commitRename = async (p: Project) => {
@@ -156,141 +154,168 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
     }
   };
 
-  const cards = [
-    { label: '项目总数', value: stats?.total ?? 0, hint: '全部项目' },
-    { label: '进行中任务', value: stats?.runningTasks ?? 0, hint: '当前运行中的生成任务' },
-    { label: '本月新增', value: stats?.thisMonth ?? 0, hint: '本月新建项目' },
-    { label: '完成率', value: `${stats?.completionRate ?? 0}%`, hint: '已完成项目占比' },
+  const columns: DataTableColumn<Project>[] = [
+    {
+      key: 'code',
+      header: '编号',
+      width: '140px',
+      render: (p) => <code className="text-xs text-ink-secondary">{p.projectCode}</code>,
+    },
+    {
+      key: 'name',
+      header: '项目名称',
+      render: (p) => (
+        <div className="min-w-0">
+          {editingId === p.id ? (
+            <Input
+              compact
+              value={editingName}
+              autoFocus
+              onChange={(e) => setEditingName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); void commitRename(p); }
+                else if (e.key === 'Escape') { e.preventDefault(); setEditingId(null); setEditingName(''); }
+              }}
+              onBlur={() => void commitRename(p)}
+            />
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <strong
+                className="truncate font-medium text-ink"
+                onDoubleClick={() => { setEditingId(p.id); setEditingName(p.name); }}
+                title="双击编辑"
+              >
+                {p.name}
+              </strong>
+              {p.id === activeProjectId ? <Badge tone="brand" className="px-1.5 py-0 text-[11px]">当前</Badge> : null}
+            </div>
+          )}
+          {p.description ? <small className="block truncate text-xs text-ink-muted">{p.description}</small> : null}
+        </div>
+      ),
+    },
+    { key: 'owner', header: '创建人', width: '100px', render: (p) => p.ownerName || '—' },
+    {
+      key: 'status',
+      header: '状态',
+      width: '100px',
+      render: (p) => {
+        const meta = STATUS_META[p.status] ?? STATUS_META.draft;
+        return <Badge tone={meta.tone}>{meta.label}</Badge>;
+      },
+    },
+    {
+      key: 'progress',
+      header: '进度',
+      width: '130px',
+      render: (p) => (
+        <div className="flex items-center gap-2">
+          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-subtle">
+            <div className="h-full rounded-full bg-brand" style={{ width: `${p.progress ?? 0}%` }} />
+          </div>
+          <span className="text-xs text-ink-secondary tabular-nums">{p.progress ?? 0}%</span>
+        </div>
+      ),
+    },
+    { key: 'updated', header: '更新时间', width: '115px', render: (p) => <span className="text-xs text-ink-secondary">{formatDate(p.updatedAt)}</span> },
+    {
+      key: 'actions',
+      header: '操作',
+      width: '110px',
+      align: 'right',
+      render: (p) => (
+        <div className="flex items-center justify-end gap-1">
+          <Button variant="ghost" size="sm" onClick={() => void handleOpen(p)}>查看</Button>
+          <Button variant="ghost" size="sm" className="text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]" onClick={() => setDeleteTarget(p)}>
+            删除
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const kpis = [
+    { label: '项目总数', value: stats?.total ?? projects.length, hint: '全部项目', icon: FolderKanban },
+    { label: '进行中项目', value: projects.filter((p) => p.status === 'active').length, hint: '正在编制中', icon: TrendingUp },
+    { label: '已完成项目', value: projects.filter((p) => p.status === 'completed' || p.isComplete).length, hint: '已走通全流程', icon: ListChecks },
+    { label: '资质到期预警', value: expiringCount, hint: '30 天内到期或已过期', icon: ShieldAlert, alert: expiringCount > 0 },
   ];
 
   return (
-    <div className="dashboard-page">
-      <div className="dashboard-shell">
-        <header className="dashboard-head">
-          <div className="dashboard-head-text">
-            <span className="section-kicker">项目仪表盘</span>
-            <h2>项目总览与统计</h2>
-            <p>查看全部项目、运行中的生成任务与完成进度，新建或进入项目工作区。</p>
-          </div>
-          <button type="button" className="primary-action" onClick={handleNewClick}>
-            + 新建项目
-          </button>
-        </header>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="项目工作台"
+        subtitle="查看全部项目、运行中的生成任务与完成进度，新建或进入项目工作区。"
+        actions={<Button onClick={handleNewClick}>+ 新建项目</Button>}
+      />
 
-        {/* 统计卡片 */}
-        <div className="dashboard-stats">
-          {cards.map((c) => (
-            <article key={c.label} className="dashboard-stat">
-              <span className="dashboard-stat-label">{c.label}</span>
-              <span className="dashboard-stat-value">{c.value}</span>
-              <span className="dashboard-stat-hint">{c.hint}</span>
-            </article>
-          ))}
-        </div>
-
-        {/* 资质到期提醒（无临期/已到期时不渲染） */}
-        <AssetExpiryWidget onSectionChange={onSectionChange} />
-
-        {/* 工具栏 */}
-        <div className="dashboard-toolbar">
-          <input
-            type="text"
-            className="dashboard-input"
-            placeholder="搜索项目编号或名称"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <select
-            className="dashboard-select"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="all">全部状态</option>
-            <option value="draft">草稿</option>
-            <option value="active">进行中</option>
-            <option value="submitted">已提交</option>
-            <option value="completed">已完成</option>
-          </select>
-        </div>
-
-        {/* 项目表 */}
-        <table className="dashboard-table">
-          <thead>
-            <tr>
-              <th>编号</th>
-              <th>项目名称</th>
-              <th>创建人</th>
-              <th>状态</th>
-              <th>进度</th>
-              <th>更新时间</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 && (
-              <tr>
-                <td colSpan={7} className="dashboard-empty">
-                  {projects.length === 0 ? '暂无项目，点击右上角「新建项目」开始' : '无匹配项目'}
-                </td>
-              </tr>
-            )}
-            {filtered.map((p) => {
-              const meta = STATUS_META[p.status] ?? STATUS_META.draft;
-              return (
-                <tr key={p.id}>
-                  <td><code>{p.projectCode}</code></td>
-                  <td className="col-name">
-                    {editingId === p.id ? (
-                      <input
-                        type="text"
-                        className="dashboard-rename-input"
-                        value={editingName}
-                        autoFocus
-                        onChange={(e) => setEditingName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') { e.preventDefault(); void commitRename(p); }
-                          else if (e.key === 'Escape') { e.preventDefault(); cancelRename(); }
-                        }}
-                        onBlur={() => void commitRename(p)}
-                      />
-                    ) : (
-                      <strong onDoubleClick={() => startRename(p)} title="双击编辑">{p.name}</strong>
-                    )}
-                    {p.description ? <small>{p.description}</small> : null}
-                  </td>
-                  <td>{p.ownerName || '—'}</td>
-                  <td>
-                    <span
-                      className="dashboard-pill"
-                      style={{ color: meta.color, background: `${meta.color}1f` }}
-                    >
-                      {meta.label}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="dashboard-progress">
-                      <span className="dashboard-progress-track">
-                        <span
-                          className="dashboard-progress-fill"
-                          style={{ width: `${p.progress ?? 0}%` }}
-                        />
-                      </span>
-                      <span className="dashboard-progress-value">{p.progress ?? 0}%</span>
-                    </div>
-                  </td>
-                  <td>{formatDate(p.updatedAt)}</td>
-                  <td>
-                    <div className="dashboard-row-actions">
-                      <button type="button" className="text-button" onClick={() => void handleOpen(p)}>查看</button>
-                      <button type="button" className="text-button is-danger" onClick={() => void handleDelete(p)}>删除</button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {kpis.map(({ label, value, hint, icon: Icon, alert }) => (
+          <Card key={label} className="p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-ink-secondary">{label}</span>
+              <Icon className={`h-4 w-4 ${alert ? 'text-[var(--status-warning)]' : 'text-ink-muted'}`} aria-hidden="true" />
+            </div>
+            <div className={`mt-2 text-2xl font-semibold leading-8 tabular-nums ${alert ? 'text-[var(--status-warning)]' : 'text-ink'}`}>
+              {value}
+            </div>
+            <span className="text-xs text-ink-muted">{hint}</span>
+          </Card>
+        ))}
       </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-4 xl:col-span-9">
+          <Card>
+            <CardHeader title="项目列表" subtitle={`共 ${filtered.length} 个项目`} />
+            <CardBody className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="w-full max-w-[280px]">
+                  <Input compact placeholder="搜索项目编号或名称" value={search} onChange={(e) => setSearch(e.target.value)} />
+                </div>
+                <Tabs
+                  variant="segmented"
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  ariaLabel="项目状态筛选"
+                  items={[
+                    { id: 'all', label: '全部' },
+                    { id: 'active', label: '进行中' },
+                    { id: 'completed', label: '已完成' },
+                    { id: 'draft', label: '草稿' },
+                  ]}
+                />
+              </div>
+              <DataTable
+                columns={columns}
+                rows={filtered}
+                rowKey={(p) => p.id}
+                empty={
+                  <EmptyState
+                    title={projects.length === 0 ? '暂无项目' : '无匹配项目'}
+                    description={projects.length === 0 ? '点击右上角「新建项目」开始编制第一份标书。' : '试试调整搜索关键词或状态筛选。'}
+                  />
+                }
+              />
+            </CardBody>
+          </Card>
+        </div>
+
+        <div className="xl:col-span-3">
+          <AssetExpiryWidget onSectionChange={onSectionChange} onCountChange={setExpiringCount} />
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        danger
+        title="确认删除项目？"
+        description={`确认删除项目「${deleteTarget?.name ?? ''}」？其工作区数据将被清空，此操作不可撤销。`}
+        confirmText="删除项目"
+        busy={deleting}
+        onConfirm={() => void handleDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       <CreateProjectModal
         open={showCreate}
@@ -299,7 +324,6 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
           try {
             await createAndSwitch(name, description);
           } catch (err) {
-            // 后端守卫兜底：列表过期/竞态下 POST 仍可能 409，带冲突编号则弹阻断框。
             const ex = err as { response?: { status?: number; data?: { conflictingProjectCode?: string } } };
             if (ex.response?.status === 409 && ex.response.data?.conflictingProjectCode) {
               const conflicting = projects.find((p) => p.projectCode === ex.response!.data!.conflictingProjectCode);
@@ -330,7 +354,5 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
     </div>
   );
 }
-
-
 
 export default DashboardPage;

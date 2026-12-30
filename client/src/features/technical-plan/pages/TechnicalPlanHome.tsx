@@ -10,7 +10,8 @@ import AgentQuestionDialog from '../components/AgentQuestionDialog';
 import { TemplatePreview } from '../../export-format/pages/ExportFormatPage';
 import { useTechnicalPlanWorkflow } from '../hooks/useTechnicalPlanWorkflow';
 import { useBidAnalysisCatalog } from '../hooks/useBidAnalysisCatalog';
-import { FloatingToolbar, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useToast } from '../../../shared/ui';
+import { ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useToast } from '../../../shared/ui';
+import { Stepper, WorkflowActionBar, type StepperProps } from '../../../shared/ui/primitives';
 import { useProject } from '../../../app/ProjectContext';
 import { updateProject } from '../../../shared/api/projects';
 import { answerAgentQuestion, getPendingAgentQuestion, type AgentPendingQuestion } from '../../../shared/api/agent';
@@ -1131,8 +1132,23 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
     },
   ];
 
+  const stepperItems: StepperProps['steps'] = steps
+    .filter((step) => workflowKind === 'existing-plan-expansion' || step !== 'expand')
+    .map((step) => ({
+      id: step,
+      label: stepLabels[step],
+      status: steps.indexOf(step) < activeIndex ? 'completed' : step === state.step ? 'current' : 'locked',
+    }));
+
   return (
     <div className="page-stack technical-workbench">
+      <Stepper
+        steps={stepperItems}
+        activeId={state.step}
+        onSelect={(step) => { void switchStep(step as TechnicalPlanStep); }}
+        className="mb-4 rounded-lg border border-line"
+        ariaLabel="技术方案流程步骤"
+      />
       {state.step === 'document-analysis' && (
         <DocumentAnalysisPage
           workflowKind={workflowKind}
@@ -1439,7 +1455,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
         onDefer={deferAgentQuestion}
       />
 
-      <FloatingToolbar groups={toolbarGroups} label="技术方案工具条" />
+      <WorkflowActionBar groups={toolbarGroups} label="技术方案工具条" />
     </div>
   );
 }

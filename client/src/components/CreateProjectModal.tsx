@@ -1,7 +1,6 @@
-// 共享新建项目弹窗：仪表盘、侧栏项目切换器等多入口复用。白卡 Radix 弹窗，收集名称（必填）
-// 与描述（可选），提交时回调 onCreate。校验与提示通过 onError 上抛，由调用方决定 toast。
-import * as Dialog from '@radix-ui/react-dialog';
+// 共享新建项目弹窗：仪表盘、侧栏项目切换器等多入口复用。
 import { useState } from 'react';
+import { Button, DialogContent, Field, Input, Textarea } from '../shared/ui/primitives';
 
 interface CreateProjectModalProps {
   open: boolean;
@@ -32,44 +31,41 @@ function CreateProjectModal({ open, onOpenChange, onCreate, onError }: CreatePro
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={(o) => { onOpenChange(o); if (o) { setName(''); setDescription(''); } }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="content-regenerate-modal" />
-        <Dialog.Content className="create-project-dialog">
-          <Dialog.Title>新建项目</Dialog.Title>
-          <Dialog.Description className="sr-only">填写项目名称与可选描述以创建新项目。</Dialog.Description>
-          <div className="create-project-dialog-body">
-            <label className="dashboard-field">
-              项目名称
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoFocus
-                placeholder="例如：XX项目技术方案"
-              />
-            </label>
-            <label className="dashboard-field">
-              项目描述（可选）
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                placeholder="简要描述项目背景"
-              />
-            </label>
-          </div>
-          <div className="dashboard-dialog-actions">
-            <Dialog.Close asChild>
-              <button type="button" className="secondary-action">取消</button>
-            </Dialog.Close>
-            <button type="button" className="primary-action" onClick={() => void submit()} disabled={busy}>
-              {busy ? '创建中…' : '创建'}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <DialogContent
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (next) { setName(''); setDescription(''); }
+      }}
+      title="新建项目"
+      description="填写项目名称与可选描述以创建新项目。"
+      footer={(
+        <>
+          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>取消</Button>
+          <Button loading={busy} onClick={() => void submit()}>创建</Button>
+        </>
+      )}
+    >
+      <div className="flex flex-col gap-4">
+        <Field label="项目名称" required htmlFor="create-project-name">
+          <Input
+            id="create-project-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+            placeholder="例如：XX项目技术方案"
+          />
+        </Field>
+        <Field label="项目描述（可选）" htmlFor="create-project-desc">
+          <Textarea
+            id="create-project-desc"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="简要描述项目背景"
+          />
+        </Field>
+      </div>
+    </DialogContent>
   );
 }
 
