@@ -30,7 +30,7 @@ import { taskRoutes } from './routes/tasks';
 import { feedbackRoutes } from './routes/feedback';
 import { docsRoutes } from './routes/docs';
 import { promptReadRoutes, promptAdminRoutes } from './routes/prompts';
-import { remoteContentRoutes } from './routes/remote-content';
+import { remoteContentMediaRoutes, remoteContentRoutes } from './routes/remote-content';
 import { agentRoutes } from './routes/agent';
 import { verifyToken, createRequireAdmin, createRequireProject } from './auth/middleware';
 import { createRequireModule } from './auth/permissions';
@@ -145,6 +145,8 @@ await app.register(multipart, {
 // 公开路由
 await app.register(authRoutes, { prefix: '/api' });
 await app.register(systemSettingsPublicRoutes, { prefix: '/api' });
+// 公告图片代理：公开路由但要求公告接口签发的短期令牌，供浏览器 <img> 直接加载。
+await app.register(remoteContentMediaRoutes, { prefix: '/api' });
 
 // 受保护路由（统一 onRequest 鉴权）
 await app.register(

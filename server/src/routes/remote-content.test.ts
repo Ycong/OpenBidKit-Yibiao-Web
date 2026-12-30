@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import Fastify from 'fastify';
 
 process.env.JWT_SECRET = 'test-only-secret-that-is-at-least-32-characters';
 
-const { remoteContentRoutes } = await import('./remote-content');
+const { remoteContentMediaRoutes, remoteContentRoutes } = await import('./remote-content');
 const { verifyToken, signToken } = await import('../auth/middleware');
 const { resetRemoteContentCache } = await import('../remote-content/service');
+const { resetNoticeMediaInflight } = await import('../remote-content/mediaCache');
 
 const originalFetch = globalThis.fetch;
 
@@ -110,4 +114,85 @@ test('远端内容路由：上游不可用且无缓存时返回 502 可读错误
   });
   assert.equal(response.statusCode, 502);
   assert.equal(response.json().error, '远端内容服务暂不可用，请稍后重试');
+});
+
+test('远端内容路由：图片公告改写为带签名代理地址，代理端点缓存并返回图片字节', async (t) => {
+  resetRemoteContentCache();
+  resetNoticeMediaInflight();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'notice-route-'));
+  const previousDataDir = process.env.YIBIAO_DATA_DIR;
+  process.env.YIBIAO_DATA_DIR = dir;
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes('/notices')) {
+      return mockJsonResponse({
+        code: 0,
+        notices: [{
+          id: 'image-1',
+          title: '图片公告',
+          noticeType: 'image',
+          updatedAt: '2026-12-30 10:00:00',
+          media: { kind: 'image', url: 'https://img.example/a.png', linkUrl: '', closeDelaySeconds: 0, openLinkOnClose: false },
+        }],
+      });
+    }
+    if (url === 'https://img.example/a.png') {
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'image/png' }),
+        arrayBuffer: async () => Uint8Array.from([0x89, 0x50, 0x4e, 0x47]).buffer,
+      } as Response;
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  }) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    resetRemoteContentCache();
+    resetNoticeMediaInflight();
+    if (previousDataDir === undefined) delete process.env.YIBIAO_DATA_DIR;
+    else process.env.YIBIAO_DATA_DIR = previousDataDir;
+    void fs.rm(dir, { recursive: true, force: true });
+  });
+  const app = Fastify();
+  await app.register(remoteContentMediaRoutes, { prefix: '/api' });
+  await app.register(async (protectedApp) => {
+    protectedApp.addHook('onRequest', verifyToken);
+    await protectedApp.register(remoteContentRoutes, { prefix: '/api' });
+  });
+  t.after(() => app.close());
+
+  const token = signToken({ id: 7, username: 'normal', role: 'user' });
+  const notices = await app.inject({
+    method: 'GET',
+    url: '/api/remote-content/notices',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(notices.statusCode, 200);
+  const mediaUrl = String(notices.json().notices[0].media.url || '');
+  assert.match(mediaUrl, /^\/api\/remote-content\/notices\/image-1\/media\?token=/);
+
+  const unauthorized = await app.inject({ method: 'GET', url: mediaUrl });
+  assert.equal(unauthorized.statusCode, 200);
+  assert.equal(unauthorized.headers['content-type'], 'image/png');
+  assert.deepEqual([...unauthorized.rawPayload], [0x89, 0x50, 0x4e, 0x47]);
+  assert.equal(unauthorized.headers['x-notice-media-cache'], 'miss');
+
+  const cached = await app.inject({ method: 'GET', url: mediaUrl });
+  assert.equal(cached.statusCode, 200);
+  assert.equal(cached.headers['x-notice-media-cache'], 'hit');
+  assert.equal(calls.filter((url) => url === 'https://img.example/a.png').length, 1);
+
+  const badToken = await app.inject({
+    method: 'GET',
+    url: '/api/remote-content/notices/image-1/media?token=bad',
+  });
+  assert.equal(badToken.statusCode, 403);
+  const missing = await app.inject({
+    method: 'GET',
+    url: '/api/remote-content/notices/unknown/media?token=bad',
+  });
+  assert.equal(missing.statusCode, 403);
 });
