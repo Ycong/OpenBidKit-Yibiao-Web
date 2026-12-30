@@ -93,6 +93,7 @@ export type {
   OutlineExpansionMode,
   OutlineItem,
   OutlineMode,
+  OutlineWordControlOptions,
   ProposalStructureCoverage,
   ProposalStructureCoverageItem,
   ProposalStructureCoverageMatch,

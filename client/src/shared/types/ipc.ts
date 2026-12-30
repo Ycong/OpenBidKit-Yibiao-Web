@@ -416,6 +416,8 @@ export interface YibiaoBridge {
   config: {
     load: () => Promise<ClientConfig>;
     save: (config: ClientConfig) => Promise<ConfigSaveResult>;
+    savePlatform: (config: ClientConfig) => Promise<ConfigSaveResult>;
+    saveUser: (patch: Partial<ClientConfig>) => Promise<ConfigSaveResult>;
     listModels: (config?: ClientConfig) => Promise<ModelListResult>;
     openConfigFolder: () => Promise<{ success: boolean; path: string }>;
   };

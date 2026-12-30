@@ -118,7 +118,7 @@ function PromptManagementPage() {
       confirmText: '恢复默认',
     }))) return;
     try {
-      const res = await resetAllMut.mutateAsync();
+      const res = await resetAllMut.mutateAsync(undefined);
       showToast(`已恢复 ${res.count} 项默认正文`, 'success');
     } catch (err) {
       const anyErr = err as { response?: { data?: { error?: string } } };

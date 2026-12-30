@@ -290,7 +290,7 @@ export default function ResponseDeviationWorkbenchPage() {
       ) : null}
       {generating && task ? (
         <div className="rounded-lg border border-line bg-surface p-3">
-          <div className="flex items-center justify-between text-[13px] font-medium text-ink"><strong>{task.logs?.at(-1) || '正在识别'}</strong><span className="tabular-nums text-brand">{task.progress || 0}%</span></div>
+          <div className="flex items-center justify-between text-[13px] font-medium text-ink"><strong>{task.logs?.length ? task.logs[task.logs.length - 1] : '正在识别'}</strong><span className="tabular-nums text-brand">{task.progress || 0}%</span></div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-subtle"><div className="h-full bg-brand" style={{ width: `${task.progress || 0}%` }} /></div>
         </div>
       ) : null}

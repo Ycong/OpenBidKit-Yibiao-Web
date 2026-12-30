@@ -723,8 +723,8 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
   // 读 appConfigCache，只有 saveAppConfig 会刷新它）。
   const persistConfig = (config: ClientConfig) => {
     const bridge = window.yibiao?.config;
-    const saveFn = isAdmin ? bridge?.savePlatform : bridge?.save;
-    return saveFn?.(config);
+    const saveFn = isAdmin ? bridge?.savePlatform ?? bridge?.save : bridge?.save;
+    return saveFn ? saveFn(config) : Promise.resolve(undefined);
   };
 
   const saveClientConfig = async (config: ClientConfig) => {
