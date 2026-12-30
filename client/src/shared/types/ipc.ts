@@ -522,7 +522,7 @@ export interface YibiaoBridge {
     getLatestExportFailure: () => Promise<{ ok: boolean; failure: { id: string; at: string; errors: Array<{ message: string; code?: string; stack?: string }>; snapshot: Record<string, unknown>; details: Record<string, unknown>; dir?: string } | null }>;
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     getBidTemplate: () => Promise<BidTemplateState>;
-    extractBidTemplate: () => Promise<BidTemplateExtractResult>;
+    extractBidTemplate: (sourceSelections?: Record<string, string>) => Promise<BidTemplateExtractResult>;
     saveBidTemplateFields: (values: unknown[], ruleTables?: BidTemplateRuleTableFill[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }>;
     getBidTemplateLayout: () => Promise<{ ok: boolean; layout: BidTemplateLayout }>;
     checkBidTemplateLayout: () => Promise<{ ok: boolean; report: BidTemplateLayoutCheckReport }>;
@@ -561,12 +561,14 @@ export interface YibiaoBridge {
     delete: (templateId: string) => Promise<{ success: boolean; message: string }>;
     setShared: (templateId: string, isShared: boolean) => Promise<ExportTemplateRecord>;
     duplicate: (templateId: string) => Promise<ExportTemplateRecord>;
+    renderPreview?: (html: string, exportFormat: Record<string, unknown>) => Promise<{ bytes: Uint8Array; key: string; engine?: string; fallback?: string }>;
   };
   tasks: {
     startBidSectionExtraction: (payload?: unknown) => Promise<unknown>;
     startBidAnalysis: (payload: unknown) => Promise<StartBidAnalysisResult>;
     cancelPendingBidAnalysis: () => Promise<{ success: boolean }>;
     startOutlineGeneration: (payload: unknown) => Promise<unknown>;
+    startOutlineNodeClassification: (payload?: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload: unknown) => Promise<unknown>;
     startContentGeneration: (payload: unknown) => Promise<unknown>;
     startBidDocumentAdjustment: (payload?: unknown) => Promise<unknown>;

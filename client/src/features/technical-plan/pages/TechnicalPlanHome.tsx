@@ -723,6 +723,17 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           };
         }
 
+        if (taskType === 'outline-node-classification') {
+          return {
+            ...prev,
+            outlineNodeClassificationTask: trimTaskLogs(technicalPlan.outlineNodeClassificationTask) || latestTask,
+            outlineData: hasOwnField(technicalPlan, 'outlineData') ? (technicalPlan.outlineData || null) : prev.outlineData,
+            outlineGenerationTask: hasOwnField(technicalPlan, 'outlineGenerationTask')
+              ? trimTaskLogs(technicalPlan.outlineGenerationTask)
+              : prev.outlineGenerationTask,
+          };
+        }
+
         if (taskType === 'global-facts-generation') {
           const hasGlobalFacts = hasOwnField(technicalPlan, 'globalFacts');
           const globalFactsChanged = hasGlobalFacts && technicalPlan.globalFacts !== prev.globalFacts;
@@ -1208,6 +1219,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           referenceKnowledgeDocumentIds={state.referenceKnowledgeDocumentIds}
           outlineData={state.outlineData}
           task={state.outlineGenerationTask}
+          classificationTask={state.outlineNodeClassificationTask}
           contentTaskStatus={state.contentGenerationTask?.status}
           onOutlineConfigChange={({ referenceKnowledgeDocumentIds, outlineMode, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions }) => {
             setState((prev) => ({ ...prev, outlineMode, outlineExpansionMode, mirrorProcurementEnabled, outlineWordControlOptions, referenceKnowledgeDocumentIds }));
@@ -1218,6 +1230,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
             });
           }}
           onOutlineSaved={saveOutline}
+          onOutlineStatePatch={(patch) => setState((prev) => ({ ...prev, ...patch }))}
           onBusinessTablesGenerated={(nextState) => setState((prev) => ({ ...prev, ...nextState }))}
           onSortGuardChange={(guard) => {
             sortGuardRef.current = guard;

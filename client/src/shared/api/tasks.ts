@@ -37,6 +37,9 @@ export const tasksApi = {
   startOutlineGeneration(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/start-outline-generation', payload ?? {}).then((r) => r.data);
   },
+  startOutlineNodeClassification(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return http.post<BackgroundTaskState>('/tasks/start-outline-node-classification', payload ?? {}).then((r) => r.data);
+  },
   startGlobalFactsGeneration(payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return http.post<BackgroundTaskState>('/tasks/start-global-facts-generation', payload ?? {}).then((r) => r.data);
   },

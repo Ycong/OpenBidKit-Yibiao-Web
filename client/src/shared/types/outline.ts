@@ -35,6 +35,7 @@ export type OutlineContentMode =
   | 'directory-generate'
   | 'manual-fill'
   | 'point-to-point'
+  | 'unclassified'
   | 'other';
 
 export interface OutlineWordControlOptions {

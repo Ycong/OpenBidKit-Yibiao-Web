@@ -107,9 +107,13 @@ export const technicalPlanApi = {
   getBidTemplate(): Promise<BidTemplateState> {
     return http.get<BidTemplateState>('/technical-plan/bid-template').then((r) => r.data);
   },
-  extractBidTemplate(): Promise<BidTemplateExtractResult> {
+  extractBidTemplate(sourceSelections?: Record<string, string>): Promise<BidTemplateExtractResult> {
     // 含 AI 语义分类（通读模版正文），耗时可能超过默认 30s，单独放宽超时。
-    return http.post<BidTemplateExtractResult>('/technical-plan/bid-template/extract', {}, { timeout: 300000 }).then((r) => r.data);
+    return http.post<BidTemplateExtractResult>(
+      '/technical-plan/bid-template/extract',
+      sourceSelections && Object.keys(sourceSelections).length ? { sourceSelections } : {},
+      { timeout: 300000 },
+    ).then((r) => r.data);
   },
   saveBidTemplateFields(values: unknown[], ruleTables: BidTemplateRuleTableFill[] = []): Promise<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }> {
     return http.post<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }>('/technical-plan/bid-template/fields', { values, ruleTables }).then((r) => r.data);
@@ -180,7 +184,19 @@ export interface BidTemplateFieldsDefinition {
 }
 
 export interface BidTemplateMetaInfo {
-  chapters?: Array<{ id?: string; title?: string; auto_fill?: boolean; rule_page?: boolean; content_mode?: string; rule_basis?: string; source?: string; start_block?: number; end_block?: number }>;
+  chapters?: Array<{
+    id?: string;
+    title?: string;
+    auto_fill?: boolean;
+    rule_page?: boolean;
+    content_mode?: string;
+    rule_basis?: string;
+    source?: string;
+    start_block?: number;
+    end_block?: number;
+    /** 多份招标原件均命中该章节时的全部候选来源；首个为自动选用来源。 */
+    source_candidates?: string[];
+  }>;
   warnings?: string[];
   extractedAt?: string;
   fieldCount?: number;

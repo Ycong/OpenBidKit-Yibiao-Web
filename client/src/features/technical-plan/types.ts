@@ -351,6 +351,7 @@ export interface TechnicalPlanState {
   bidSectionExtractionTask?: BackgroundTaskState;
   bidAnalysisTask?: BackgroundTaskState;
   outlineGenerationTask?: BackgroundTaskState;
+  outlineNodeClassificationTask?: BackgroundTaskState;
   globalFactsTask?: BackgroundTaskState;
   globalFacts: GlobalFactGroupState[];
   contentGenerationTask?: BackgroundTaskState;
@@ -362,6 +363,7 @@ export interface TechnicalPlanState {
   contentIllustrationPlan?: ContentIllustrationPlanState;
   contentGenerationRuntime?: ContentGenerationRuntimeState;
   outlineData: OutlineData | null;
+  exportTemplateId?: string;
   darkBidMode?: 'bright' | 'dark' | null;
   darkBidSourceHash?: string | null;
 }

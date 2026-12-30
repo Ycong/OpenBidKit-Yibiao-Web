@@ -14,6 +14,8 @@ import ContentExpansionReplaceTestPage from '../features/developer/pages/Content
 import DeveloperDemoPage, { isDeveloperDemoSection } from '../features/developer/pages/DeveloperDemoPage';
 import OpenCodeAgentTestPage from '../features/developer/pages/OpenCodeAgentTestPage';
 import DeveloperTestPage from '../features/developer/pages/DeveloperTestPage';
+import DeveloperMultimodalTestPage from '../features/developer/pages/DeveloperMultimodalTestPage';
+import ContentLayoutBudgetTestPage from '../features/developer/pages/ContentLayoutBudgetTestPage';
 import ExportFormatPage from '../features/export-format/pages/ExportFormatPage';
 import MyTemplatesPage from '../features/export-format/pages/MyTemplatesPage';
 import DuplicateCheckPage from '../features/duplicate-check/pages/DuplicateCheckPage';
@@ -151,6 +153,10 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <ExportFormatPage mode="create" />;
     case 'developer-test':
       return null;
+    case 'developer-multimodal-test':
+      return <DeveloperMultimodalTestPage />;
+    case 'developer-layout-budget-test':
+      return <ContentLayoutBudgetTestPage />;
     case 'developer-json-test':
       return <DeveloperTestPage />;
     case 'developer-expansion-replace-test':

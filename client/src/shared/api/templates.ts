@@ -38,4 +38,14 @@ export const templatesApi = {
   duplicate(templateId: string): Promise<TemplateDto> {
     return http.post<TemplateDto>(`/templates/${encodeURIComponent(templateId)}/duplicate`).then((r) => r.data);
   },
+  renderPreview(html: string, exportFormat: Record<string, unknown>): Promise<{ bytes: Uint8Array; key: string; engine: string; fallback?: string }> {
+    return http
+      .post<ArrayBuffer>('/templates/render-preview', { html, export_format: exportFormat }, { responseType: 'arraybuffer', timeout: 120000 })
+      .then((r) => ({
+        bytes: new Uint8Array(r.data),
+        key: String(r.headers['x-preview-key'] || ''),
+        engine: String(r.headers['x-preview-engine'] || ''),
+        fallback: typeof r.headers['x-preview-fallback'] === 'string' ? r.headers['x-preview-fallback'] : undefined,
+      }));
+  },
 };

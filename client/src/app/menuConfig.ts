@@ -211,10 +211,22 @@ const developerMenuItems: AppMenuItem[] = [
     description: '开发者验证与问题复现',
     children: [
       {
+        id: 'developer-multimodal-test',
+        label: '多模态测试',
+        description: '使用真实 AI 文本接口验证图片理解与提示词效果。',
+        icon: 'file',
+      },
+      {
         id: 'developer-json-test',
         label: 'Json请求测试',
         description: '复用项目真实目录生成链路，验证模型 JSON 响应和修复流程。',
         icon: 'code',
+      },
+      {
+        id: 'developer-layout-budget-test',
+        label: '版面预算测试',
+        description: '按导出模板计算版面容量，验证骨架配额、受限 HTML 与 Word 分页。',
+        icon: 'document',
       },
       {
         id: 'developer-prompt-lab',

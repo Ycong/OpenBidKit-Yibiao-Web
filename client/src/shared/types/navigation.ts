@@ -24,6 +24,8 @@ export type SectionId =
   | 'new-template'
   | 'export-format'
   | 'developer-test'
+  | 'developer-multimodal-test'
+  | 'developer-layout-budget-test'
   | 'developer-json-test'
   | 'developer-prompt-lab'
   | 'developer-parser-sandbox'

@@ -2,7 +2,9 @@
 // 展示 apply-template-fields 生成的最终字段清单，按模板原句手工填写文字 / 勾选 / 择一 / 附件路径，
 // 保存后由服务端 fill-template-fields 回填生成 template-filled.docx，整本导出自动使用。
 import * as Dialog from '@radix-ui/react-dialog';
+import * as Switch from '@radix-ui/react-switch';
 import { useEffect, useMemo, useState } from 'react';
+import { useAutoConfirmation, useAutoConfirmationCountdown } from '../../../shared/ui';
 import type {
   BidTemplateAssetImage,
   BidTemplateAttachment,
@@ -76,6 +78,8 @@ export default function BusinessTemplateFieldsDialog({
 }: BusinessTemplateFieldsDialogProps) {
   const [drafts, setDrafts] = useState<Record<string, FieldDraft>>({});
   const [slotDrafts, setSlotDrafts] = useState<Record<string, TableSlotDraft>>({});
+  const [autoConfirmationSuppressed, setAutoConfirmationSuppressed] = useState(false);
+  const { enabled: autoConfirmationEnabled, setEnabled: setAutoConfirmationEnabled } = useAutoConfirmation();
   const [keyword, setKeyword] = useState('');
   const [view, setView] = useState<'form' | 'preview' | 'check'>('form');
   const [layout, setLayout] = useState<BidTemplateLayout | null>(null);
@@ -92,6 +96,10 @@ export default function BusinessTemplateFieldsDialog({
   const [credentialFactsSections, setCredentialFactsSections] = useState<string[]>([]);
   const [generatingRuleTables, setGeneratingRuleTables] = useState(false);
   const totalAmountLink = useMemo(() => findTotalAmountLink(fields), [fields]);
+
+  useEffect(() => {
+    if (open) setAutoConfirmationSuppressed(false);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -277,6 +285,7 @@ export default function BusinessTemplateFieldsDialog({
   );
 
   const updateDraft = (id: string, patch: Partial<FieldDraft>) => {
+    setAutoConfirmationSuppressed(true);
     if (patch.blank === true) {
       setEvidenceBindings((current) => {
         if (!current[id]) return current;
@@ -322,6 +331,7 @@ export default function BusinessTemplateFieldsDialog({
   };
 
   const toggleOption = (id: string, option: string) => {
+    setAutoConfirmationSuppressed(true);
     setDrafts((prev) => {
       const draft = prev[id] || { text: '', selected: [], option: '', image: '', blank: false };
       const selected = draft.selected.includes(option)
@@ -340,6 +350,25 @@ export default function BusinessTemplateFieldsDialog({
     if (!payload.length && !ruleFills.length) return;
     await onSave(payload, ruleFills);
   };
+
+  // 商务审阅自动确认：仅在首次审阅（尚未回填 Word）且已有可保存字段时倒计时；
+  // 任何人工修改都会停止当前这轮自动保存，避免覆盖正在编辑的值。
+  const autoConfirmActive = Boolean(
+    open
+    && autoConfirmationEnabled
+    && !autoConfirmationSuppressed
+    && !hasFilled
+    && !saving
+    && filledCount > 0,
+  );
+  const { seconds: autoConfirmSeconds } = useAutoConfirmationCountdown({
+    active: autoConfirmActive,
+    resetKey: open ? `business-fill-review:open:${fields.length}` : 'business-fill-review:closed',
+    onTimeout: () => {
+      setAutoConfirmationSuppressed(true);
+      void handleSave();
+    },
+  });
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -500,7 +529,10 @@ export default function BusinessTemplateFieldsDialog({
                   fields={tableSlotFields}
                   drafts={slotDrafts}
                   disabled={saving}
-                  onChange={(id, next) => setSlotDrafts((prev) => ({ ...prev, [id]: next }))}
+                  onChange={(id, next) => {
+                    setAutoConfirmationSuppressed(true);
+                    setSlotDrafts((prev) => ({ ...prev, [id]: next }));
+                  }}
                 />
               )}
               {editableFields.length > 0 && (
@@ -623,7 +655,32 @@ export default function BusinessTemplateFieldsDialog({
           )}
 
           <div className="outline-coverage-dialog-footer">
-            <p>保存会调用 Open XML 助手回填字段并覆盖上一次填写结果。</p>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <p>保存会调用 Open XML 助手回填字段并覆盖上一次填写结果。</p>
+              {filledCount > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+                  <label className="inline-flex items-center gap-2">
+                    <Switch.Root
+                      checked={autoConfirmationEnabled}
+                      disabled={saving}
+                      onCheckedChange={(checked) => setAutoConfirmationEnabled(checked)}
+                      aria-label="自动确认商务模板字段值"
+                      className="relative h-5 w-9 shrink-0 rounded-full border border-line-strong bg-surface-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] data-[state=checked]:border-brand data-[state=checked]:bg-brand disabled:opacity-50"
+                    >
+                      <Switch.Thumb className="block h-3.5 w-3.5 translate-x-[3px] rounded-full bg-surface shadow-sm transition-transform data-[state=checked]:translate-x-[19px]" />
+                    </Switch.Root>
+                    <span>自动确认</span>
+                  </label>
+                  {autoConfirmActive && (
+                    <span className="text-ink-muted" aria-live="polite">
+                      {autoConfirmSeconds > 0
+                        ? `${autoConfirmSeconds} 秒后自动采用当前字段值并回填 Word`
+                        : '即将自动采用当前字段值并回填 Word'}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
             <div>
               <Dialog.Close asChild>
                 <button type="button" className="secondary-action" disabled={saving}>取消</button>

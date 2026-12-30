@@ -86,6 +86,7 @@ interface WebBridge {
     delete: (templateId: string) => Promise<{ success: boolean; message: string }>;
     setShared: (templateId: string, isShared: boolean) => Promise<TemplateDto>;
     duplicate: (templateId: string) => Promise<TemplateDto>;
+    renderPreview: (html: string, exportFormat: Record<string, unknown>) => Promise<{ bytes: Uint8Array; key: string; engine: string; fallback?: string }>;
   };
   technicalPlan: {
     loadState: () => Promise<TechnicalPlanState>;
@@ -111,7 +112,7 @@ interface WebBridge {
     getLatestExportFailure: () => Promise<{ ok: boolean; failure: import('./technical-plan').ExportFailureRecord | null }>;
     clear: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     getBidTemplate: () => Promise<import('./technical-plan').BidTemplateState>;
-    extractBidTemplate: () => Promise<import('./technical-plan').BidTemplateExtractResult>;
+    extractBidTemplate: (sourceSelections?: Record<string, string>) => Promise<import('./technical-plan').BidTemplateExtractResult>;
     saveBidTemplateFields: (values: unknown[], ruleTables?: import('./technical-plan').BidTemplateRuleTableFill[]) => Promise<{ ok: boolean; filled: boolean; fieldCount: number; warnings?: string[] }>;
     getBidTemplateLayout: () => Promise<{ ok: boolean; layout: import('./technical-plan').BidTemplateLayout }>;
     checkBidTemplateLayout: () => Promise<{ ok: boolean; report: import('./technical-plan').BidTemplateLayoutCheckReport }>;
@@ -196,6 +197,7 @@ interface WebBridge {
     startBidAnalysis: (payload?: unknown) => Promise<unknown>;
     cancelPendingBidAnalysis: () => Promise<{ success: boolean }>;
     startOutlineGeneration: (payload?: unknown) => Promise<unknown>;
+    startOutlineNodeClassification: (payload?: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload?: unknown) => Promise<unknown>;
       startContentGeneration: (payload?: unknown) => Promise<unknown>;
       startBidDocumentAdjustment: (payload?: unknown) => Promise<unknown>;
@@ -322,6 +324,7 @@ export function installWebBridge(): void {
       delete: (templateId: string) => templatesApi.delete(templateId),
       setShared: (templateId: string, isShared: boolean) => templatesApi.setShared(templateId, isShared),
       duplicate: (templateId: string) => templatesApi.duplicate(templateId),
+      renderPreview: (html: string, exportFormat: Record<string, unknown>) => templatesApi.renderPreview(html, exportFormat),
     },
 
     // file 命名空间：桌面 file:select-duplicate-check-files 通道（标书查重选文件）。
@@ -356,6 +359,7 @@ export function installWebBridge(): void {
       startBidAnalysis: (payload?: unknown) => tasksApi.startBidAnalysis(payload as Record<string, unknown> | undefined),
       cancelPendingBidAnalysis: () => tasksApi.cancelPendingBidAnalysis(),
       startOutlineGeneration: (payload?: unknown) => tasksApi.startOutlineGeneration(payload as Record<string, unknown> | undefined),
+      startOutlineNodeClassification: (payload?: unknown) => tasksApi.startOutlineNodeClassification(payload as Record<string, unknown> | undefined),
       startGlobalFactsGeneration: (payload?: unknown) => tasksApi.startGlobalFactsGeneration(payload as Record<string, unknown> | undefined),
       startContentGeneration: (payload?: unknown) => tasksApi.startContentGeneration(payload as Record<string, unknown> | undefined),
       startBidDocumentAdjustment: (payload?: unknown) => tasksApi.startBidDocumentAdjustment(payload as Record<string, unknown> | undefined),
@@ -408,7 +412,7 @@ export function installWebBridge(): void {
       getLatestExportFailure: () => technicalPlanApi.getLatestExportFailure(),
       clear: () => technicalPlanApi.clear(),
       getBidTemplate: () => technicalPlanApi.getBidTemplate(),
-      extractBidTemplate: () => technicalPlanApi.extractBidTemplate(),
+      extractBidTemplate: (sourceSelections?: Record<string, string>) => technicalPlanApi.extractBidTemplate(sourceSelections),
       saveBidTemplateFields: (values, ruleTables) => technicalPlanApi.saveBidTemplateFields(values, ruleTables),
       getBidTemplateLayout: () => technicalPlanApi.getBidTemplateLayout(),
       checkBidTemplateLayout: () => technicalPlanApi.checkBidTemplateLayout(),

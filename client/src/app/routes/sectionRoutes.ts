@@ -69,6 +69,8 @@ export const SECTION_PATHS: Record<SectionId, string> = {
   'new-template': '/templates/new',
   'export-format': '/templates/new',
   'developer-test': '/developer-test',
+  'developer-multimodal-test': '/developer/multimodal-test',
+  'developer-layout-budget-test': '/developer/layout-budget-test',
   'developer-json-test': '/developer/json-test',
   'developer-prompt-lab': '/developer/prompt-lab',
   'developer-parser-sandbox': '/developer/parser-sandbox',

@@ -26,6 +26,7 @@ const initialState: TechnicalPlanState = {
   bidSectionExtractionTask: undefined,
   bidAnalysisTask: undefined,
   outlineGenerationTask: undefined,
+  outlineNodeClassificationTask: undefined,
   globalFactsTask: undefined,
   globalFacts: [],
   contentGenerationTask: undefined,

@@ -3,9 +3,11 @@ import { Settings as SettingsIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
 import { useToast } from '../../../shared/ui';
+import { Badge, Button } from '../../../shared/ui/primitives';
 import { useConfirmAction } from '../hooks/useConfirmAction';
 import { describeAgentV2State } from '../utils/agentV2';
 import BusinessTemplateFieldsDialog from '../components/BusinessTemplateFieldsDialog';
+import BidTemplateSourceDialog from '../components/BidTemplateSourceDialog';
 import type { BidTemplateFieldDefinition, BidTemplateMetaInfo, BidTemplateRuleTableFill, BidTemplateTenderSource } from '../../../shared/api/technical-plan';
 import type { BackgroundTaskState, SaveOutlineRequest, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
 import type { KnowledgeBaseIndex, KnowledgeDocument } from '../../knowledge-base/types';
@@ -44,6 +46,25 @@ function collectBusinessTableLeaves(items: OutlineItem[] | undefined): OutlineIt
   return leaves;
 }
 
+/** P1-7：只统计叶子节点中的待分类项，与服务端 buildClassificationTargets 的筛选口径一致。 */
+function collectUnclassifiedLeafCount(items: OutlineItem[] | undefined): number {
+  let count = 0;
+  const walk = (list: OutlineItem[] | undefined) => {
+    for (const item of list || []) {
+      const children = item.children || [];
+      if (children.length) {
+        walk(children);
+        continue;
+      }
+      const mode = String((item as { contentMode?: string; content_mode?: string }).contentMode
+        ?? (item as { content_mode?: string }).content_mode ?? '');
+      if (mode === 'unclassified') count += 1;
+    }
+  };
+  walk(items);
+  return count;
+}
+
 interface OutlineEditPageProps {
   workflowKind: TechnicalPlanWorkflowKind;
   projectOverview: string;
@@ -55,11 +76,13 @@ interface OutlineEditPageProps {
   outlineWordControlOptions?: OutlineWordControlOptions;
   outlineData: OutlineData | null;
   task?: BackgroundTaskState;
+  classificationTask?: BackgroundTaskState;
   contentTaskStatus?: BackgroundTaskState['status'];
   onOutlineConfigChange: (config: { referenceKnowledgeDocumentIds: string[]; outlineMode: OutlineMode; outlineExpansionMode: OutlineExpansionMode; mirrorProcurementEnabled: boolean; outlineWordControlOptions: OutlineWordControlOptions }) => void;
   onOutlineSaved: (request: SaveOutlineRequest) => Promise<void>;
   onSortGuardChange?: (guard: OutlineSortGuard | null) => void;
   onBusinessTablesGenerated?: (state: TechnicalPlanState) => void;
+  onOutlineStatePatch?: (patch: Partial<TechnicalPlanState>) => void;
 }
 
 interface OutlineSortGuard {
@@ -373,11 +396,13 @@ function OutlineEditPage({
   outlineWordControlOptions,
   outlineData,
   task,
+  classificationTask,
   contentTaskStatus,
   onOutlineConfigChange,
   onOutlineSaved,
   onSortGuardChange,
   onBusinessTablesGenerated,
+  onOutlineStatePatch,
 }: OutlineEditPageProps) {
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -385,6 +410,7 @@ function OutlineEditPage({
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [startingOutline, setStartingOutline] = useState(false);
+  const [classificationStarting, setClassificationStarting] = useState(false);
   const [cancellingOutline, setCancellingOutline] = useState(false);
   const [progressCollapsed, setProgressCollapsed] = useState(false);
   const [generationDialogOpen, setGenerationDialogOpen] = useState(false);
@@ -417,6 +443,7 @@ function OutlineEditPage({
   const [bidTemplateRuleTables, setBidTemplateRuleTables] = useState<BidTemplateRuleTableFill[]>([]);
   const [bidTemplateHasFilled, setBidTemplateHasFilled] = useState(false);
   const [bidTemplateFieldsOpen, setBidTemplateFieldsOpen] = useState(false);
+  const [bidTemplateSourceDialogOpen, setBidTemplateSourceDialogOpen] = useState(false);
   const [bidTemplateFieldsSaving, setBidTemplateFieldsSaving] = useState(false);
   const [bidTemplateTenderSources, setBidTemplateTenderSources] = useState<BidTemplateTenderSource[]>([]);
   const [businessTablesBusy, setBusinessTablesBusy] = useState(false);
@@ -428,6 +455,14 @@ function OutlineEditPage({
   const businessTableLeaves = useMemo(
     () => collectBusinessTableLeaves(activeOutlineData?.outline),
     [activeOutlineData],
+  );
+  const unclassifiedLeafCount = useMemo(
+    () => collectUnclassifiedLeafCount(outlineData?.outline),
+    [outlineData],
+  );
+  const ambiguousBidTemplateChapters = useMemo(
+    () => (bidTemplateMeta?.chapters || []).filter((chapter) => chapter.id && (chapter.source_candidates?.length || 0) > 1),
+    [bidTemplateMeta],
   );
   const businessTableLeafCount = businessTableLeaves.length;
   const selectedItem = activeOutlineData && selectedItemId ? findOutlineItem(activeOutlineData.outline, selectedItemId) : null;
@@ -442,10 +477,12 @@ function OutlineEditPage({
   const taskRunning = task?.status === 'running';
   const taskFailed = task?.status === 'error';
   const generating = startingOutline || taskRunning;
+  const classificationRunning = classificationStarting || classificationTask?.status === 'running';
+  const classificationFailed = !classificationRunning && classificationTask?.status === 'error';
   const isExpansionWorkflow = workflowKind === 'existing-plan-expansion';
   const knowledgePickingDisabled = generating;
   const contentMutationLocked = contentTaskStatus === 'running' || contentTaskStatus === 'pausing' || contentTaskStatus === 'paused';
-  const outlineMutationLocked = generating || contentMutationLocked || savingSort;
+  const outlineMutationLocked = generating || classificationRunning || contentMutationLocked || savingSort;
   const progressLogs = task?.logs || [];
   const latestLog = progressLogs[progressLogs.length - 1];
   const progress = generating
@@ -528,6 +565,12 @@ function OutlineEditPage({
   }, [task?.status]);
 
   useEffect(() => {
+    if (classificationTask?.status) {
+      setClassificationStarting(false);
+    }
+  }, [classificationTask?.status]);
+
+  useEffect(() => {
     if (!generating) {
       return;
     }
@@ -591,11 +634,11 @@ function OutlineEditPage({
     }
   };
 
-  const extractBidTemplate = async () => {
-    if (bidTemplateBusy || generating) return;
+  const extractBidTemplate = async (sourceSelections?: Record<string, string>) => {
+    if (bidTemplateBusy || generating || classificationRunning) return;
     try {
       setBidTemplateBusy(true);
-      const result = await window.yibiao?.technicalPlan.extractBidTemplate();
+      const result = await window.yibiao?.technicalPlan.extractBidTemplate(sourceSelections);
       setBidTemplateMeta(result?.meta || null);
       await loadBidTemplateState();
       const chapterCount = result?.meta?.chapters?.length || 0;
@@ -622,6 +665,29 @@ function OutlineEditPage({
       showToast(error instanceof Error ? error.message : '商务模板抽取失败', 'error');
     } finally {
       setBidTemplateBusy(false);
+    }
+  };
+
+  // P1-7：为目录中新增/调整出来的待分类叶子补一次独立分类任务；
+  // 完成后服务端会经 tasks SSE 推送新的 outlineData，本页随之刷新节点标签。
+  const classifyUnclassifiedNodes = async () => {
+    if (classificationRunning || generating || contentMutationLocked || sorting || unclassifiedLeafCount === 0) return;
+    const startClassification = window.yibiao?.tasks?.startOutlineNodeClassification;
+    if (!startClassification) {
+      showToast('当前环境不支持目录节点分类任务', 'error');
+      return;
+    }
+    setClassificationStarting(true);
+    try {
+      const started = await startClassification();
+      const task = started as BackgroundTaskState | undefined;
+      if (task?.task_id) {
+        onOutlineStatePatch?.({ outlineNodeClassificationTask: task });
+      }
+      showToast(`已开始识别 ${unclassifiedLeafCount} 个待分类节点`, 'info');
+    } catch (error) {
+      setClassificationStarting(false);
+      showToast(error instanceof Error ? error.message : '启动目录节点分类失败', 'error');
     }
   };
 
@@ -665,7 +731,7 @@ function OutlineEditPage({
   }, [outlineData]);
 
   const generateBusinessTables = async () => {
-    if (businessTablesBusy || generating || contentMutationLocked) return;
+    if (businessTablesBusy || generating || classificationRunning || contentMutationLocked) return;
     if (!businessTableLeaves.length) {
       showToast('当前目录没有可自动生成的商务表格章节（规则和页码 / 开标一览表 / 已标价工程量清单）', 'info');
       return;
@@ -845,6 +911,7 @@ function OutlineEditPage({
 
   const getMutationLockMessage = () => {
     if (generating) return '目录生成任务正在运行，当前目录暂不可编辑';
+    if (classificationRunning) return '目录节点分类任务正在运行，请等待完成后再调整目录';
     if (contentMutationLocked) return '正文生成任务正在运行或暂停中，请结束后再调整目录';
     return '';
   };
@@ -1189,6 +1256,9 @@ function OutlineEditPage({
             onDoubleClick={() => hasChildren && toggleExpanded(item.id)}
           >
             <strong>{formatOutlineTitle(item.id, item.title, exportFormat.headings[Math.min(item.id.split('.').length - 1, 5)])}</strong>
+            {(item.contentMode || (item as { content_mode?: string }).content_mode) === 'unclassified' && (
+              <Badge tone="warning">待分类</Badge>
+            )}
             {nodeCoverageItems.length > 0 && (
               <span className="outline-tree-coverage-badges" aria-label="响应方案覆盖要求">
                 {nodeCoverageItems.slice(0, 2).map((coverageItem) => (
@@ -1425,10 +1495,28 @@ function OutlineEditPage({
                         {chapter.rule_page && <span> · 规则表</span>}
                         {chapter.auto_fill === false && <span> · 人工填写</span>}
                         {chapter.source && <span> · 来源：{chapter.source.split('/').filter(Boolean).pop()}</span>}
+                        {(chapter.source_candidates?.length || 0) > 1 && (
+                          <span> · 候选原件 {chapter.source_candidates?.length} 份</span>
+                        )}
                       </li>
                     ))}
                   </ul>
                 ) : null}
+                {ambiguousBidTemplateChapters.length > 0 && (
+                  <div className="outline-bid-template-source-select mt-2 flex flex-wrap items-center gap-2">
+                    <p className="text-xs text-ink-secondary">
+                      有 {ambiguousBidTemplateChapters.length} 个商务章节同时命中多份 Word 原件，可人工指定来源后重新抽取。
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setBidTemplateSourceDialogOpen(true)}
+                      disabled={bidTemplateBusy || generating || classificationRunning}
+                    >
+                      人工选源重抽
+                    </Button>
+                  </div>
+                )}
                 {bidTemplateMeta?.warnings?.length ? (
                   <div className="outline-bid-template-warnings">
                     <strong>抽取提示（{bidTemplateMeta.warnings.length}）</strong>
@@ -1441,7 +1529,7 @@ function OutlineEditPage({
                 ) : null}
                 {bidTemplateMeta && (
                   <p className="outline-bid-template-note">
-                    抽取时按各章节 content_mode 注入专项指南（规则和页码/通用模板填写/投标书/政策声明/产品配置/节能清单等）；多份 Word 原件按标题相似度选定来源并记录告警，可在“重新抽取商务模板”后再查看。
+                    抽取时按各章节 content_mode 注入专项指南（规则和页码/通用模板填写/投标书/政策声明/产品配置/节能清单等）；多份 Word 原件按标题相似度选定来源并记录告警，命中多份原件的章节可点“人工选源重抽”指定来源。
                   </p>
                 )}
               </div>
@@ -1454,7 +1542,7 @@ function OutlineEditPage({
               type="button"
               className="secondary-action"
               onClick={() => void extractBidTemplate()}
-              disabled={bidTemplateBusy || generating || !outlineData?.outline?.length}
+              disabled={bidTemplateBusy || generating || classificationRunning || !outlineData?.outline?.length}
               title="从招标原件 Word 抽取商务章节模板并扫描待填字段（整本导出时自动并入）"
             >
               {bidTemplateBusy ? '正在抽取商务模板' : bidTemplateMeta ? `重新抽取商务模板（${bidTemplateMeta.chapters?.length || 0} 章）` : '抽取商务模板'}
@@ -1465,7 +1553,7 @@ function OutlineEditPage({
               type="button"
               className="secondary-action"
               onClick={() => setBidTemplateFieldsOpen(true)}
-              disabled={bidTemplateBusy || generating}
+              disabled={bidTemplateBusy || generating || classificationRunning}
               title="填写商务模板字段并回填生成填写后的 Word 模板（整本导出自动使用）"
             >
               {bidTemplateHasFilled ? `修改商务模板字段（${bidTemplateFields.length}）` : `填写商务模板字段（${bidTemplateFields.length}）`}
@@ -1476,7 +1564,7 @@ function OutlineEditPage({
               type="button"
               className="secondary-action"
               onClick={() => void generateBusinessTables()}
-              disabled={businessTablesBusy || generating || contentMutationLocked || sorting}
+              disabled={businessTablesBusy || generating || classificationRunning || contentMutationLocked || sorting}
               title="按招标分析结果与全局事实，为规则和页码 / 开标一览表 / 已标价工程量清单等章节生成表格正文（缺失数据标记为【待填写】）"
             >
               {businessTablesBusy ? '正在生成商务表格' : `生成商务表格（${businessTableLeafCount} 节）`}
@@ -1486,13 +1574,13 @@ function OutlineEditPage({
             type="button"
             className="outline-config-action"
             onClick={openGenerationDialog}
-            disabled={generating || sorting || contentMutationLocked || !projectOverview || !techRequirements}
+            disabled={generating || classificationRunning || sorting || contentMutationLocked || !projectOverview || !techRequirements}
             aria-label="打开目录生成配置"
             title="目录生成配置"
           >
             <SettingsIcon aria-hidden="true" />
           </button>
-          <button type="button" className="primary-action" onClick={openGenerationDialog} disabled={generating || sorting || contentMutationLocked || !projectOverview || !techRequirements}>
+          <button type="button" className="primary-action" onClick={openGenerationDialog} disabled={generating || classificationRunning || sorting || contentMutationLocked || !projectOverview || !techRequirements}>
             {generating ? 'AI 正在生成目录' : outlineData ? '重新生成目录' : '生成目录'}
           </button>
           {generating && (
@@ -1561,7 +1649,17 @@ function OutlineEditPage({
           <div className="analysis-result-head outline-tree-head">
             <div>
               <strong>目录结构</strong>
-              <span>{activeOutlineData?.outline?.length || 0} 个一级目录{sorting ? ' · 排序中' : ''}</span>
+              <span>
+                {activeOutlineData?.outline?.length || 0} 个一级目录
+                {sorting ? ' · 排序中' : ''}
+                {classificationRunning
+                  ? ' · 正在识别待分类节点'
+                  : classificationFailed
+                    ? ' · 分类失败'
+                    : unclassifiedLeafCount > 0
+                      ? ` · ${unclassifiedLeafCount} 个待分类`
+                      : ''}
+              </span>
             </div>
             <div className="outline-tree-tools">
               {sorting ? (
@@ -1574,6 +1672,19 @@ function OutlineEditPage({
                 </>
               ) : (
                 <>
+                {unclassifiedLeafCount > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2"
+                    loading={classificationRunning}
+                    onClick={() => void classifyUnclassifiedNodes()}
+                    disabled={classificationRunning || generating || contentMutationLocked || sorting}
+                    title={classificationFailed ? classificationTask?.error || '上次分类失败，可重试' : '让 Agent 识别目录中待分类叶子的内容模式与规则依据'}
+                  >
+                    {classificationRunning ? '识别分类中...' : `识别待分类节点（${unclassifiedLeafCount}）`}
+                  </Button>
+                )}
                 {outlineData && (
                 <button type="button" className="outline-add-root-action" onClick={() => { void addRootItem(); }} disabled={outlineMutationLocked}>
                   添加一级目录
@@ -1926,6 +2037,16 @@ function OutlineEditPage({
         saving={bidTemplateFieldsSaving}
         onSave={saveBidTemplateFields}
         onGenerateRuleTables={generateBidTemplateRuleTables}
+      />
+      <BidTemplateSourceDialog
+        open={bidTemplateSourceDialogOpen}
+        chapters={bidTemplateMeta?.chapters || []}
+        busy={bidTemplateBusy}
+        onCancel={() => { if (!bidTemplateBusy) setBidTemplateSourceDialogOpen(false); }}
+        onConfirm={(selections) => {
+          setBidTemplateSourceDialogOpen(false);
+          void extractBidTemplate(selections);
+        }}
       />
     </div>
   );

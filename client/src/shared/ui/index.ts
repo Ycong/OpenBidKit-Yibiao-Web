@@ -25,3 +25,11 @@ export {
   useDocumentParseNotice,
 } from './DocumentParseNoticeProvider';
 export { default as MarkdownRenderer } from './MarkdownRenderer';
+export {
+  AUTO_CONFIRMATION_DELAY_MS,
+  readAutoConfirmationEnabled,
+  useAutoConfirmation,
+  useAutoConfirmationCountdown,
+  writeAutoConfirmationEnabled,
+} from './useAutoConfirmation';
+export type { AutoConfirmationCountdownOptions } from './useAutoConfirmation';

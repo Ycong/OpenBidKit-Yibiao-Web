@@ -53,6 +53,8 @@ const navigationIcons: Record<SectionId, IconComponent> = {
   'new-template': FilePlus2,
   'export-format': FilePlus2,
   'developer-test': FlaskConical,
+  'developer-multimodal-test': FlaskConical,
+  'developer-layout-budget-test': FlaskConical,
   'developer-json-test': FlaskConical,
   'developer-prompt-lab': FlaskConical,
   'developer-parser-sandbox': FlaskConical,
