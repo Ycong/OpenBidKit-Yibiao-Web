@@ -6,6 +6,8 @@
 //    复用 Web 商务表格生成器（generateBusinessTableContent）；
 //  - flow:audit：普通（非 Agent）一致性审计 + 局部替换修复（复用 contentGenerationHelpers）；
 //  - flow:layout-check：Markdown 结构确定性自检（表格列数/代码围栏/空正文）；
+//    生成选项 layoutCheck=true 时额外试导出 docx 并做 Word 页栏留白检测（只提示，不自动补写）；
+//  - flow:table-cleanup：tableRequirement=none 时把 Markdown/HTML 表格改写为普通文字；
 //  - 配图：复用 illustration/stage（与旧 runner 同一引擎）；
 //  - flow:restore / word-convert / business-render：Web 导出阶段或旧 runner 负责，预检回退或跳过。
 //
@@ -13,7 +15,7 @@
 //  - 已有方案扩写工作流 / 目标小节局部重试 / 内容矫正 / 仅重新配图 / 失败局部重试；
 //  - 旧 v2 未保存 frameworkVersion 的暂停任务恢复；
 //  - 一致性修复模式为 agent；
-//  - 表格需求非 heavy（需要旧去表格流程）；
+//  - 表格需求为 light/moderate（需要旧 runner 的轻量表格处理流程）；
 //  - 目录字数控制（最小/最大/每节字数）启用（需要旧扩写与压缩流程）。
 import type { TaskRunner, TaskRunnerContext, DesktopAiService } from '../types';
 import {
@@ -46,6 +48,12 @@ import {
   updateOutlineItemContent,
   validateConsistencyAuditResponse,
   validateConsistencyRepairResponse,
+  extractContentTableBlocks,
+  createTableCleanupBatches,
+  buildTableCleanupMessages,
+  normalizeTableCleanupResponse,
+  validateTableCleanupResponse,
+  containsContentTable,
   validateContentPlan,
   countContentWords,
   collectLeafContexts,
@@ -60,6 +68,9 @@ import { buildFrameworkPlan, type FrameworkPlanTask } from './index';
 import { createWorkspacePaths } from '../../document/paths';
 import { runIllustrationStage } from '../../illustration/stage';
 import { parseHtmlImageTypes } from '../../illustration/plan';
+import { resolveImageLayoutOptions } from '../../illustration/imageLayout';
+import { buildDocxResult } from '../../export/docxBuilder';
+import { measureDocxLayoutGaps, type LayoutGap } from '../../export/layoutGaps';
 
 interface V2Store {
   loadTechnicalPlan(): Promise<Record<string, any>>;
@@ -117,7 +128,7 @@ export async function runContentFrameworkV2(
     if (payload.retryContentCorrection || payload.retryFailureSections || payload.retryFailedSections || payload.rerunIllustrations) return '局部重试/仅重新配图仍由旧 runner 承载';
     if (resume && plan.contentGenerationRuntime?.frameworkVersion !== 'v2') return '该暂停任务由旧 runner 创建，继续使用旧 runner';
     if (consistencyEnabled && consistencyRepairMode === 'agent') return '一致性 Agent 修复仍由旧 runner 承载';
-    if (tableRequirement !== 'heavy') return `表格需求为 ${tableRequirement}，去表格流程仍由旧 runner 承载`;
+    if (tableRequirement !== 'heavy' && tableRequirement !== 'none') return `表格需求为 ${tableRequirement}，去表格流程仍由旧 runner 承载`;
     if (wordControl.enabled && (wordControl.minimumWords > 0 || wordControl.maximumWords > 0 || wordControl.sectionWords > 0)) return '目录字数控制仍由旧 runner 承载';
     if (outlineLeavesRaw.some(({ item }: any) => item.isMirror === true)) return '镜像采购需求叶子仍由旧 runner 承载';
     return '';
@@ -396,6 +407,8 @@ export async function runContentFrameworkV2(
         await runConsistencyAudit();
       } else if (task.executorType === 'web-layout') {
         await runLayoutCheck();
+      } else if (task.executorType === 'web-table-cleanup') {
+        await runTableCleanup(task.targetNodeIds);
       } else {
         logs = [...logs, `v2 固定流程 ${task.taskId}（${task.label}）由 Web 导出/后续流程承担，本阶段跳过。`];
         await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
@@ -585,6 +598,102 @@ export async function runContentFrameworkV2(
     logs = [...logs, issues.length
       ? `格式自检完成：发现 ${issues.length} 项提示（不阻断导出）：${issues.slice(0, 5).join('；')}${issues.length > 5 ? '…' : ''}`
       : '格式自检完成：未发现 Markdown 表格列数/代码围栏/空正文问题。'];
+    const layoutGapCheckEnabled = Boolean((generationOptions as Record<string, any>).layoutCheck
+      ?? (generationOptions as Record<string, any>).layout_check);
+    if (layoutGapCheckEnabled) {
+      try {
+        const docx = await buildDocxResult({
+          project_name: String(plan.projectName || plan.project_name || '投标技术文件'),
+          outline: outlineData.outline as any,
+          export_format: (plan.exportFormat || plan.export_format || null) as any,
+          base_dir: createWorkspacePaths(ctx.projectId).workspaceDir,
+        });
+        const detector = (ctx as any).layoutGapDetector as
+          ((bytes: Buffer, options?: { signal?: AbortSignal }) => Promise<LayoutGap[]>) | undefined;
+        const gaps = await (detector || measureDocxLayoutGaps)(docx.buffer, { signal: ctx.taskControl.signal });
+        stats.content.layout_gap_check = { checked: true, gap_count: gaps.length, gaps: gaps.slice(0, 30) };
+        logs = [...logs, gaps.length
+          ? `留白检测完成：发现 ${gaps.length} 处页尾/栏尾大留白（仅提示，不自动补写）：${gaps.slice(0, 3).map((gap) => `第 ${gap.page} 页${gap.column ? `第 ${gap.column} 栏` : ''} ${gap.gap_cm}cm，可补约 ${gap.suggested_words} 字`).join('；')}${gaps.length > 3 ? '…' : ''}`
+          : '留白检测完成：未发现页尾/栏尾大留白。'];
+      } catch (error: any) {
+        const message = String(error?.message || error || '未知错误');
+        stats.content.layout_gap_check = { checked: false, error: message };
+        logs = [...logs, `留白检测跳过（不阻断正文生成）：${message}`];
+      }
+    }
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+  }
+
+  /** 去表格执行器：tableRequirement=none 时把成功小节里的 Markdown/HTML 表格改写为普通文字。 */
+  async function runTableCleanup(targetNodeIds: string[]): Promise<void> {
+    const wanted = new Set(targetNodeIds || []);
+    const targets = leavesAfterReset.filter((leaf: any) => {
+      if (wanted.size && !wanted.has(leaf.id)) return false;
+      const section = sections[leaf.id];
+      return section?.status === 'success' && extractContentTableBlocks(section.content).length > 0;
+    });
+    let rewrittenCount = 0;
+    let skippedCount = 0;
+    stats.content.phase = 'table-cleaning';
+    logs = [...logs, targets.length
+      ? `开始正文去表格：发现 ${targets.length} 个小节含表格。`
+      : '正文去表格检查完成：未发现需要转换的表格。'];
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+    for (const leaf of targets) {
+      await pauseIfRequested();
+      let currentContent = String(sections[leaf.id]?.content || '');
+      const originalTables = extractContentTableBlocks(currentContent);
+      if (!originalTables.length) continue;
+      // 与旧 runner 一致：按字符上限分批，从后往前替换，避免前面的修改影响后面表格的偏移。
+      const batches = createTableCleanupBatches(originalTables).reverse();
+      for (const batch of batches) {
+        await pauseIfRequested();
+        const allowedTableIds = new Set(batch.map((table) => table.id));
+        const tableById = new Map(batch.map((table) => [table.id, table]));
+        try {
+          const response: any = await ai.collectJsonResponse({
+            messages: buildTableCleanupMessages({ chapter: leaf.item, tables: batch }),
+            temperature: 0.2,
+            logTitle: `正文去表格-${leaf.id}-${leaf.title}`,
+            progressLabel: '正文去表格',
+            failureMessage: '模型返回的表格转换结果格式无效',
+            normalizer: (value: any) => normalizeTableCleanupResponse(value, allowedTableIds),
+            validator: validateTableCleanupResponse,
+            max_retries: 1,
+          });
+          const edits: Array<{ start: number; end: number; text: string }> = [];
+          const returnedIds = new Set<string>();
+          for (const replacement of response.replacements || []) {
+            const table = tableById.get(replacement.table_id);
+            returnedIds.add(replacement.table_id);
+            if (!table) continue;
+            if (containsContentTable(replacement.replacement_text)) {
+              skippedCount += 1;
+              continue;
+            }
+            edits.push({ start: table.start, end: table.end, text: replacement.replacement_text });
+          }
+          skippedCount += batch.filter((table) => !returnedIds.has(table.id)).length;
+          edits.sort((left, right) => right.start - left.start);
+          if (edits.length) {
+            for (const edit of edits) {
+              currentContent = `${currentContent.slice(0, edit.start)}${edit.text}${currentContent.slice(edit.end)}`;
+            }
+            rewrittenCount += edits.length;
+            await saveSection(leaf, applySubjectReplacement(currentContent, subjectReplacements), 'success');
+          }
+        } catch (error: any) {
+          if (isPauseLikeError(error)) throw error;
+          skippedCount += batch.length;
+          logs = [...logs, `正文去表格跳过：${leaf.id} ${leaf.title}，${error?.message || '模型返回无效'}。`];
+        }
+        stats.content.table_cleanup = { rewritten: rewrittenCount, skipped: skippedCount };
+        await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+      }
+    }
+    stats.content.table_cleanup = { rewritten: rewrittenCount, skipped: skippedCount };
+    stats.content.phase = 'generating';
+    logs = [...logs, `正文去表格完成：成功转换 ${rewrittenCount} 个表格，跳过 ${skippedCount} 个。`];
     await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
   }
 
@@ -612,6 +721,7 @@ export async function runContentFrameworkV2(
     await persist();
     await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
     try {
+      const imageLayout = resolveImageLayoutOptions(opts);
       const stageResult = await runIllustrationStage({
         workspaceDir: createWorkspacePaths(ctx.projectId).workspaceDir,
         ai: {
@@ -622,6 +732,7 @@ export async function runContentFrameworkV2(
         },
         sections: targetSections,
         maxFigures,
+        imageLayout,
         kindBudgets: { ai: aiMax, mermaid: svgMax, html: htmlMax },
         htmlImageTypes: parseHtmlImageTypes(opts.htmlImageTypes ?? opts.html_image_types),
         isPauseRequested: pauseRequested,
@@ -640,6 +751,7 @@ export async function runContentFrameworkV2(
       logs = [...logs, stageResult.ran
         ? `配图完成：规划 ${stageResult.planned} 张，成功 ${stageResult.generated} 张${stageResult.failed ? `，失败 ${stageResult.failed} 张` : ''}。`
         : '配图跳过：没有可配图小节。'];
+      if (stageResult.imageLayoutQuota) stats.content.image_layout_quota = stageResult.imageLayoutQuota;
     } catch (error: any) {
       if (isPauseLikeError(error) || pauseRequested()) throw error;
       logs = [...logs, `配图阶段失败（已保留正文）：${error?.message || '未知错误'}`];

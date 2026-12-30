@@ -38,9 +38,9 @@ RUN ./node_modules/.bin/prisma generate
 # ---------- 运行阶段：精简系统依赖 + 中文字体 + Chromium ----------
 FROM node:22-bookworm-slim AS runtime
 
-# 可选安装 LibreOffice Writer（Word→PDF 转换需要；仅处理 PDF 输入时无需安装）。
-# 构建时传 --build-arg INSTALL_LIBREOFFICE=true 开启，默认关闭以减小镜像体积。
-ARG INSTALL_LIBREOFFICE=false
+# 安装 LibreOffice Writer（Word→PDF 转换需要；默认开启以支持 docx/doc/wps 输入）。
+# 仅处理 PDF 输入、希望减小镜像体积时可传 --build-arg INSTALL_LIBREOFFICE=false 关闭。
+ARG INSTALL_LIBREOFFICE=true
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     YIBIAO_DATA_DIR=/app/data \

@@ -62,6 +62,7 @@ test('buildFrameworkPlan：原方案还原 / 去表格 / 商务回填按上下�
   assert.ok(byId.has('flow:restore'));
   assert.equal(byId.get('flow:restore')?.executorType, 'legacy-only');
   assert.ok(byId.has('flow:table-cleanup'));
+  assert.equal(byId.get('flow:table-cleanup')?.executorType, 'web-table-cleanup');
   assert.ok(!byId.has('flow:audit'));
   assert.ok(!byId.has('flow:layout-check'));
   assert.ok(byId.has('flow:business-render'));
@@ -171,4 +172,69 @@ test('runContentFrameworkV2：预检发现旧流程独有阶段时回退 legacy 
   await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
   assert.equal(legacyCalled, 1);
   assert.ok(updates.some((item) => String(item.logs?.[0] || '').includes('回退旧流程')));
+});
+
+test('runContentFrameworkV2：layoutCheck 开启时试导出并执行留白检测，结果写入 stats/logs', async () => {
+  const { ctx, updates } = buildV2Context();
+  ctx.payload.generationOptions.layoutCheck = true;
+  let detectorCalls = 0;
+  ctx.layoutGapDetector = async () => {
+    detectorCalls += 1;
+    return [{
+      page: 2,
+      column: 1,
+      gap_cm: 5.2,
+      suggested_words: 180,
+      preceding_text: '上一段正文',
+      next_text: '下一段正文',
+    }];
+  };
+  await runContentFrameworkV2(ctx, async () => { throw new Error('不应回退 legacy'); });
+  assert.equal(detectorCalls, 1);
+  const withGap = updates.at(-1);
+  assert.ok(withGap);
+  assert.deepEqual(withGap?.stats?.content?.layout_gap_check, {
+    checked: true,
+    gap_count: 1,
+    gaps: [{ page: 2, column: 1, gap_cm: 5.2, suggested_words: 180, preceding_text: '上一段正文', next_text: '下一段正文' }],
+  });
+  assert.ok((withGap?.logs || []).some((line: string) => line.includes('留白检测完成') && line.includes('第 2 页')));
+});
+
+test('runContentFrameworkV2：留白检测失败不阻断正文生成', async () => {
+  const { ctx, updates } = buildV2Context();
+  ctx.payload.generationOptions.layoutCheck = true;
+  ctx.layoutGapDetector = async () => { throw new Error('Chromium 不可用'); };
+  await runContentFrameworkV2(ctx, async () => { throw new Error('不应回退 legacy'); });
+  const withFailure = updates.at(-1);
+  assert.deepEqual(withFailure?.stats?.content?.layout_gap_check, { checked: false, error: 'Chromium 不可用' });
+  assert.ok((withFailure?.logs || []).some((line: string) => line.includes('留白检测跳过')));
+  assert.equal(updates.at(-1)?.status, 'success');
+});
+
+test('runContentFrameworkV2：tableRequirement=none 时执行去表格执行器', async () => {
+  const { ctx, getPlan, updates } = buildV2Context();
+  ctx.payload.generationOptions.tableRequirement = 'none';
+  ctx.payload.generationOptions.enableConsistencyAudit = false;
+  const originalChat = ctx.aiService.chat;
+  ctx.aiService.chat = async (request: Record<string, unknown>) => {
+    if (String(request.logTitle || '').startsWith('正文生成-1-')) {
+      return '| 项目 | 内容 |\n| --- | --- |\n| 工期 | 180 天 |\n\n以上为正文说明。';
+    }
+    return originalChat(request);
+  };
+  ctx.aiService.collectJsonResponse = async (request: Record<string, unknown>) => {
+    if (String(request.logTitle || '').startsWith('正文去表格-')) {
+      return { replacements: [{ table_id: 'T001', replacement_text: '本项目工期为 180 天。' }] };
+    }
+    return { writing_focus: '聚焦项目理解', knowledge: { item_ids: [] }, facts: { titles: [] }, table: { needed: false, purpose: '' } };
+  };
+  await runContentFrameworkV2(ctx, async () => { throw new Error('不应回退 legacy'); });
+  const finalPlan = getPlan();
+  assert.match(finalPlan.contentGenerationSections['1'].content, /本项目工期为 180 天。/);
+  assert.doesNotMatch(finalPlan.contentGenerationSections['1'].content, /\| 项目 \| 内容 \|/);
+  assert.equal(finalPlan.contentGenerationRuntime, undefined);
+  const last = updates.at(-1) as any;
+  assert.deepEqual(last.stats?.content?.table_cleanup, { rewritten: 1, skipped: 0 });
+  assert.ok((last.logs || []).some((line: string) => line.includes('正文去表格完成：成功转换 1 个表格')));
 });
