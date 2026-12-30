@@ -18,6 +18,7 @@ export type TaskType =
   | 'business-tables-generation'
   | 'outline-generation'
   | 'outline-adjustment'
+  | 'outline-node-classification'
   | 'global-facts-generation'
   | 'global-facts-adjustment'
   | 'content-generation'

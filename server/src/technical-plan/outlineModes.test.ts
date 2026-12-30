@@ -71,9 +71,10 @@ test('filterOutlineByMode: 支持 content_mode 蛇形字段', () => {
   assert.deepEqual(result.map((item) => item.title), ['A']);
 });
 
-test('normalizeOutlineContentModeValue: 已知 15 类保留，未知回落 ai-generate', () => {
+test('normalizeOutlineContentModeValue: 已知分类（含 unclassified 占位）保留，未知回落 ai-generate', () => {
   assert.equal(normalizeOutlineContentModeValue('priced-boq'), 'priced-boq');
   assert.equal(normalizeOutlineContentModeValue('rule-page'), 'rule-page');
+  assert.equal(normalizeOutlineContentModeValue('unclassified'), 'unclassified');
   assert.equal(normalizeOutlineContentModeValue('unknown-mode'), 'ai-generate');
   assert.equal(normalizeOutlineContentModeValue(''), 'ai-generate');
 });

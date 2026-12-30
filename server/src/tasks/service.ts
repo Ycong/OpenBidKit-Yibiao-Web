@@ -99,6 +99,7 @@ const TASK_DEFINITIONS: Record<string, TaskDefinition> = {
   'bid-template-auto-fill': { label: '商务模板字段 AI 预填', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidTemplateAutoFillTask' },
   'business-tables-generation': { label: '商务表格生成', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'businessTablesGenerationTask' },
   'outline-generation': { label: '目录生成', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'outlineGenerationTask' },
+  'outline-node-classification': { label: '目录分类识别', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'outlineNodeClassificationTask' },
   'outline-adjustment': { label: '目录AI调整', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'outlineAdjustmentTask' },
   'global-facts-generation': { label: '全局事实设定', group: 'technical-plan', groupLabel: '技术方案', step: 4, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'globalFactsTask' },
   'global-facts-adjustment': { label: '全局事实AI调整', group: 'technical-plan', groupLabel: '技术方案', step: 4, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'globalFactsAdjustmentTask' },
@@ -698,6 +699,7 @@ export class TaskService {
     await this.recoverInterruptedSimpleTask(projectId, 'bid-section-extraction', 'bidSectionExtractionTask', '上次多标段识别未完成，请重新识别', { bidSectionExtractionStatus: 'error', bidSectionExtractionError: '上次多标段识别未完成，请重新识别' });
     await this.recoverInterruptedBidAnalysisTask(projectId);
     await this.recoverInterruptedSimpleTask(projectId, 'outline-generation', 'outlineGenerationTask', '上次目录生成未完成，请重新生成目录；如旧方案目录提取已有进度，将自动继续。');
+    await this.recoverInterruptedSimpleTask(projectId, 'outline-node-classification', 'outlineNodeClassificationTask', '上次目录分类识别未完成，请重新识别待分类节点。');
     await this.recoverInterruptedContentGenerationTask(projectId);
     await this.recoverInterruptedSimpleTask(projectId, 'global-facts-generation', 'globalFactsTask', '上次全局事实设定未完成，请重新解析；如 Agent V2 已有检查点，重新解析时会自动从检查点恢复。');
     await this.recoverInterruptedRejectionCheckTasks(projectId);
@@ -825,6 +827,10 @@ export class TaskService {
       referenceKnowledgeDocumentIds: Array.isArray(p.reference_knowledge_document_ids) ? p.reference_knowledge_document_ids : [],
       mirrorProcurement: p.mirror_procurement !== false,
     });
+  }
+
+  startOutlineNodeClassification(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return this.startTyped(projectId, 'outline-node-classification', payload, {});
   }
 
   startBidTemplateExtraction(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {

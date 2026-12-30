@@ -19,7 +19,7 @@ import {
 const MAX_TENDER_CHARS = 160000;
 const MAX_SECTION_CHARS = 24000;
 
-const CONTENT_MODE_RULES = `每个叶子节点必须填写 content_mode，只能取以下值之一：
+export const CONTENT_MODE_RULES = `每个叶子节点必须填写 content_mode，只能取以下值之一：
 - ai-generate：需要投标人自行编写的技术方案正文、实施方案及无法归入其他专项分类的条目；
 - template-fill：常规商务、资格审查与资信证明材料（封面、授权委托书、普通声明承诺、业绩人员表、原文仅给标题要求附证的章节）；
 - bid-letter：独立的投标书/投标函/响应函/报价函章节；

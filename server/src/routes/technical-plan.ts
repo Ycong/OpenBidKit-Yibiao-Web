@@ -158,6 +158,15 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
   app.post('/technical-plan/bid-template/extract', async (req, reply) => {
     const projectId = Number(getProjectId(req));
     const bidTemplate = createBidTemplateService({ prisma });
+    const body = bodyOf(req) || {};
+    const rawSelections = body.sourceSelections ?? body.source_selections ?? body.chapter_sources;
+    const sourceSelections = rawSelections && typeof rawSelections === 'object' && !Array.isArray(rawSelections)
+      ? Object.fromEntries(
+        Object.entries(rawSelections as Record<string, unknown>)
+          .map(([key, value]) => [String(key || '').trim(), typeof value === 'string' ? value.trim() : ''])
+          .filter(([key, value]) => key && value),
+      )
+      : undefined;
     try {
       // AI 语义分类：用项目所有者配置包装 requestJson；AI 不可用或失败时服务内部自动回退本地确定性分类。
       let requestJson: ((request: Record<string, unknown>) => Promise<unknown>) | undefined;
@@ -171,7 +180,7 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
       } catch (error) {
         req.log.warn({ err: error, projectId }, 'bid-template ai config unavailable, fallback to local classification');
       }
-      return await bidTemplate.extractBidTemplate(projectId, { requestJson });
+      return await bidTemplate.extractBidTemplate(projectId, { requestJson, sourceSelections });
     } catch (error) {
       const message = (error as Error).message || '商务模板抽取失败';
       req.log.warn({ err: error, projectId }, 'bid-template extract failed');

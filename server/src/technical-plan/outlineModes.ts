@@ -34,10 +34,44 @@ export const OUTLINE_CONTENT_MODES = [
   'manual-fill',
   'point-to-point',
   'other',
+  'unclassified',
 ] as const;
 export type OutlineContentMode = (typeof OUTLINE_CONTENT_MODES)[number];
 
 const CONTENT_MODE_SET = new Set<string>(OUTLINE_CONTENT_MODES);
+
+/** 未分类占位态：仅用于用户在目录中新增/调整后等待独立分类任务的叶子，不代表正式生成方式。 */
+export const UNCLASSIFIED_CONTENT_MODE = 'unclassified';
+export const OUTLINE_CONTENT_MODE_LABELS: Record<OutlineContentMode, string> = {
+  'ai-generate': '通用AI生成',
+  'template-fill': '通用模板填写',
+  'bid-letter': '投标书/投标函',
+  'policy-declaration': '政策类声明函',
+  'product-config-list': '投标产品配置清单',
+  'priced-boq': '已标价工程量清单',
+  'bid-opening-summary': '开标一览表',
+  'itemized-pricing': '开标分项一览表',
+  'energy-eco-list': '节能环保清单',
+  'engineering-appendix': '工程附表',
+  'rule-page': '规则和页码',
+  'directory-generate': '目录生成',
+  'manual-fill': '人工填写',
+  'point-to-point': '点对点应答',
+  other: '其他',
+  unclassified: '待分类',
+};
+export const RULE_BASES = ['technical', 'business', 'both'] as const;
+export type RuleBasis = (typeof RULE_BASES)[number];
+export const APPENDIX_SPEC_CONTENT_MODES = new Set<string>([
+  'engineering-appendix',
+  'priced-boq',
+  'bid-opening-summary',
+  'itemized-pricing',
+  'bid-letter',
+  'policy-declaration',
+  'product-config-list',
+  'energy-eco-list',
+]);
 
 // 技术方案正文类叶子：内容由 AI 生成 HTML/正文，不进入商务模板。
 export const TECHNICAL_CONTENT_MODES = new Set<string>(['ai-generate', 'engineering-appendix']);
@@ -92,6 +126,8 @@ export interface ModeFilterableItem {
   title?: string;
   contentMode?: string;
   content_mode?: string;
+  ruleBasis?: string;
+  rule_basis?: string;
   post_award?: boolean;
   postAward?: boolean;
   children?: ModeFilterableItem[];

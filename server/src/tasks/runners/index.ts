@@ -14,6 +14,7 @@ import { runDuplicateAnalysisTask } from './duplicate-analysis';
 import { runBidSectionExtractionTask } from './bid-section-extraction';
 import { runOutlineGenerationTask } from './outline-generation';
 import { runOutlineAdjustmentTask } from './outline-adjustment';
+import { runOutlineNodeClassificationTask } from './outline-node-classification';
 import { runContentGenerationTask } from './content-generation';
 import { runGlobalFactsAdjustmentTask } from './global-facts-adjustment';
 import { runResponseDeviationGenerationTask } from './response-deviation-generation';
@@ -32,6 +33,7 @@ export function registerTaskRunners(taskService: TaskService): void {
   taskService.registerRunner('bid-section-extraction', runBidSectionExtractionTask);
   taskService.registerRunner('outline-generation', runOutlineGenerationTask);
   taskService.registerRunner('outline-adjustment', runOutlineAdjustmentTask);
+  taskService.registerRunner('outline-node-classification', runOutlineNodeClassificationTask);
   taskService.registerRunner('content-generation', runContentGenerationTask);
   taskService.registerRunner('global-facts-adjustment', runGlobalFactsAdjustmentTask);
   taskService.registerRunner('bid-document-adjustment', runBidDocumentAdjustmentTask);

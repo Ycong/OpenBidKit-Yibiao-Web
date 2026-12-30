@@ -82,6 +82,22 @@ test('商务模板抽取 runner：取消信号触发后不落成功态', async (
   assert.equal(updates.some((item) => item.status === 'success'), false);
 });
 
+test('商务模板抽取 runner：透传人工选源映射（sourceSelections/source_selections）', async () => {
+  let received: Record<string, string> | undefined;
+  const runner = createBidTemplateExtractionRunner({
+    createService: () => ({
+      extractBidTemplate: (async (_projectId: number, options: any) => {
+        received = options.sourceSelections;
+        return { ok: true, meta: {}, fieldCount: 0, candidateCount: 0, classificationSource: 'none', candidates: [] };
+      }) as never,
+    }),
+  });
+  const { ctx } = makeContext();
+  ctx.payload = { source_selections: { '1': 'technical-plan/tender-originals/b.docx' } };
+  await runner(ctx);
+  assert.deepEqual(received, { '1': 'technical-plan/tender-originals/b.docx' });
+});
+
 test('规则表编制 runner：记录表格数与修复轮数并落成功态', async () => {
   const updates: Array<Record<string, any>> = [];
   const progressEvents: Array<[string, number]> = [];

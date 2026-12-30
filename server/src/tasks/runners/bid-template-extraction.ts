@@ -27,8 +27,17 @@ export function createBidTemplateExtractionRunner(deps: BidTemplateExtractionRun
       const service = deps.createService
         ? deps.createService()
         : createBidTemplateService({ prisma: ctx.prisma });
+      const rawSelections = ctx.payload.sourceSelections ?? ctx.payload.source_selections ?? ctx.payload.chapter_sources;
+      const sourceSelections = rawSelections && typeof rawSelections === 'object' && !Array.isArray(rawSelections)
+        ? Object.fromEntries(
+          Object.entries(rawSelections as Record<string, unknown>)
+            .map(([key, value]) => [String(key || '').trim(), typeof value === 'string' ? value.trim() : ''])
+            .filter(([key, value]) => key && value),
+        )
+        : undefined;
       const result = await service.extractBidTemplate(ctx.projectId, {
         requestJson,
+        sourceSelections,
         onProgress: (message, nextProgress) => progress.publish(message, nextProgress),
         shouldCancel: isCancelled,
       });

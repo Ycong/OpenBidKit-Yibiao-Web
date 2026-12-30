@@ -285,6 +285,7 @@ model TechnicalPlanOutlineNode {
   outlineAttribute       String?
   contentMode            String @default("ai-generate")
   contentModeNote        String?
+  ruleBasis              String?
   createdAt              String
   updatedAt              String
 

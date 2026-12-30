@@ -214,6 +214,8 @@ export interface LocatedBidTemplateChapter {
   /** 仅用于 Web 侧合并元数据，不发送给 C# extract-chapters。 */
   content_mode?: string;
   rule_basis?: string;
+  /** 多原件场景下命中该章节的全部来源（首个为自动选用来源），供界面人工选源。 */
+  source_candidates?: string[];
 }
 
 export interface BidTemplateMeta {
@@ -370,18 +372,25 @@ function isHeadingBefore(blocks: ListBlocksSource['blocks'], index: number, star
 export function locateChaptersInBlocks(
   leaves: BidTemplateOutlineLeaf[],
   sources: ListBlocksSource[],
+  options: { sourceSelections?: Record<string, string> } = {},
 ): { chapters: LocatedBidTemplateChapter[]; warnings: string[] } {
   const warnings: string[] = [];
-  const hits: Array<{ leaf: BidTemplateOutlineLeaf; hit: BlockCandidate }> = [];
+  const sourceSelections = options.sourceSelections || {};
+  const hits: Array<{ leaf: BidTemplateOutlineLeaf; hit: BlockCandidate; sourceCandidates: string[] }> = [];
   const usedStarts = new Map<string, string>();
   for (const leaf of leaves) {
     const matches = findBestBlocks(leaf, sources);
-    const hit = matches[0] || null;
+    const selectedSource = String(sourceSelections[leaf.id] || '').trim().replace(/\\/g, '/');
+    const hit = (selectedSource
+      ? matches.find((item) => String(sources[item.sourceIndex]?.path || '').trim().replace(/\\/g, '/') === selectedSource)
+      : matches[0]) || null;
     if (!hit) {
-      warnings.push(`未在招标原件中定位到章节《${leaf.title}》`);
+      warnings.push(selectedSource
+        ? `所选原件中未定位到章节《${leaf.title}》（${selectedSource}）`
+        : `未在招标原件中定位到章节《${leaf.title}》`);
       continue;
     }
-    const alternatives = matches.slice(1);
+    const alternatives = matches.filter((item) => item !== hit);
     if (alternatives.length) {
       const chosen = sources[hit.sourceIndex].path;
       const others = alternatives.map((item) => sources[item.sourceIndex].path);
@@ -394,7 +403,7 @@ export function locateChaptersInBlocks(
       continue;
     }
     usedStarts.set(key, leaf.title);
-    hits.push({ leaf, hit });
+    hits.push({ leaf, hit, sourceCandidates: matches.map((item) => sources[item.sourceIndex].path) });
   }
   const allStarts = new Map<string, Set<number>>();
   for (const { hit } of hits) {
@@ -403,7 +412,7 @@ export function locateChaptersInBlocks(
     allStarts.get(sourcePath)!.add(hit.blockIndex);
   }
   const chapters: LocatedBidTemplateChapter[] = [];
-  for (const { leaf, hit } of hits) {
+  for (const { leaf, hit, sourceCandidates } of hits) {
     const source = sources[hit.sourceIndex];
     const blocks = source.blocks;
     const startBlock = blocks[hit.blockIndex];
@@ -435,6 +444,7 @@ export function locateChaptersInBlocks(
       ...(contentMode === 'rule-page' ? { rule_page: true } : {}),
       ...(contentMode ? { content_mode: contentMode } : {}),
       ...(leaf.ruleBasis ? { rule_basis: leaf.ruleBasis } : {}),
+      ...(sourceCandidates.length > 1 ? { source_candidates: sourceCandidates } : {}),
     });
   }
   return { chapters, warnings };
@@ -556,6 +566,8 @@ export interface ExtractBidTemplateOptions {
   onProgress?: (message: string, progress: number) => void;
   /** 任务化执行时的取消检查；返回 true 时抛出 TASK_CANCELLED 错误。 */
   shouldCancel?: () => boolean;
+  /** 人工选源：章节节点 id → 指定的招标原件路径（须为 sources 中的原件）。不传时沿用自动定位。 */
+  sourceSelections?: Record<string, string>;
 }
 
 export interface GenerateRuleTablesOptions {
@@ -695,7 +707,9 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     await fs.mkdir(files.dir, { recursive: true });
 
     const blocks = await service.listBlocks(workspaceDir, docxPaths);
-    const located = locateChaptersInBlocks(leaves, blocks.sources);
+    const located = locateChaptersInBlocks(leaves, blocks.sources, {
+      sourceSelections: options.sourceSelections,
+    });
     if (!located.chapters.length) {
       throw new Error(`未能在大纲与招标原件之间定位商务章节：${located.warnings.slice(0, 3).join('；') || '无匹配章节'}`);
     }
@@ -740,6 +754,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
           ...(ruleBasis ? { rule_basis: ruleBasis } : {}),
           ...(source ? { source } : {}),
           ...(chapter.orientation === 'landscape' || chapter.orientation === 'portrait' ? { orientation: chapter.orientation } : {}),
+          ...(locatedChapter?.source_candidates?.length ? { source_candidates: locatedChapter.source_candidates } : {}),
           start_block: Number(chapter.start_block || 0),
           end_block: Number(chapter.end_block || 0),
         };
@@ -752,6 +767,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         ...(chapter.content_mode ? { content_mode: chapter.content_mode } : {}),
         ...(chapter.rule_basis ? { rule_basis: chapter.rule_basis } : {}),
         ...(chapter.source ? { source: chapter.source } : {}),
+        ...(chapter.source_candidates?.length ? { source_candidates: chapter.source_candidates } : {}),
         start_block: chapter.startBlock,
         end_block: chapter.endBlock,
       }));

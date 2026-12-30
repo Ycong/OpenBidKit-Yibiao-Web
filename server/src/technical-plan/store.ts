@@ -91,6 +91,8 @@ export interface OutlineItem {
   outlineAttribute?: string;
   contentMode?: string;
   contentModeNote?: string;
+  /** 仅 rule-page 叶子：规则表的应答依据（technical / business / both）。 */
+  ruleBasis?: string;
   isMirror?: boolean;
   mirrorSourceText?: string;
   content?: string;
@@ -137,6 +139,7 @@ export interface TechnicalPlanState {
   bidTemplateAutoFillTask?: BackgroundTaskState;
   businessTablesGenerationTask?: BackgroundTaskState;
   outlineGenerationTask?: BackgroundTaskState;
+  outlineNodeClassificationTask?: BackgroundTaskState;
   outlineAdjustmentTask?: BackgroundTaskState;
   globalFactsTask?: BackgroundTaskState;
   globalFactsAdjustmentTask?: BackgroundTaskState;
@@ -278,6 +281,7 @@ const TASK_FIELD_TYPES: Record<string, string> = {
   bidTemplateAutoFillTask: 'bid-template-auto-fill',
   businessTablesGenerationTask: 'business-tables-generation',
   outlineGenerationTask: 'outline-generation',
+  outlineNodeClassificationTask: 'outline-node-classification',
   outlineAdjustmentTask: 'outline-adjustment',
   globalFactsTask: 'global-facts-generation',
   globalFactsAdjustmentTask: 'global-facts-adjustment',
@@ -553,6 +557,7 @@ function flattenOutlineItems(items: OutlineItem[] | undefined, parentNodeId: str
       outline_attribute: normalizeOutlineAttribute(item?.outlineAttribute),
       content_mode: normalizeOutlineContentMode(item?.contentMode),
       content_mode_note: item?.contentModeNote ? String(item.contentModeNote) : null,
+      rule_basis: item?.ruleBasis ? String(item.ruleBasis) : null,
     });
     if (item?.children?.length) {
       rows.push(...flattenOutlineItems(item.children, nodeId, level + 1));
@@ -731,6 +736,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
         outlineAttribute: normalizeOutlineAttribute(row.outlineAttribute),
         contentMode: normalizeOutlineContentMode(row.contentMode),
         contentModeNote: row.contentModeNote || undefined,
+        ruleBasis: row.ruleBasis || undefined,
         children: [],
       });
     }
@@ -1155,6 +1161,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
           outlineAttribute: row.outline_attribute as string,
           contentMode: row.content_mode as string,
           contentModeNote: (row.content_mode_note as string | null) ?? null,
+          ruleBasis: (row.rule_basis as string | null) ?? null,
           updatedAt: ts,
         })),
       });
@@ -2251,6 +2258,71 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     return { success: true, message: '已移除已标价工程量清单', state: await loadTechnicalPlan(projectId) };
   }
 
+  /**
+   * 原子回写独立节点分类任务的结果：仅更新内容分类与 rule-page 应答依据，
+   * 并将来源位置写入 outline-generation 任务的 format_sources / no_format_node_ids（对齐桌面）。
+   * 不清除既有小节正文。
+   */
+  async function applyClassifiedOutlineNodes(
+    projectId: number,
+    classifiedItems: Array<Record<string, unknown>>,
+  ): Promise<Pick<TechnicalPlanState, 'outlineData' | 'outlineGenerationTask'>> {
+    const items = Array.isArray(classifiedItems) ? classifiedItems : [];
+    const allowedRuleBases = new Set(['technical', 'business', 'both']);
+    await prisma.$transaction(async (tx) => {
+      const ts = now();
+      for (const entry of items) {
+        const nodeId = String(entry?.node_id || entry?.nodeId || '').trim();
+        if (!nodeId) continue;
+        const rawMode = entry?.content_mode ?? entry?.contentMode;
+        const mode = normalizeOutlineContentModeValue(rawMode);
+        if (mode === 'unclassified') continue;
+        const rawBasis = String(entry?.rule_basis ?? entry?.ruleBasis ?? '').trim();
+        const ruleBasis = mode === 'rule-page' && allowedRuleBases.has(rawBasis) ? rawBasis : null;
+        await tx.technicalPlanOutlineNode.updateMany({
+          where: { projectId, nodeId },
+          data: { contentMode: mode, ruleBasis, updatedAt: ts },
+        });
+      }
+      if (!items.length) return;
+      const tasks = await loadTasks(projectId, tx);
+      const outlineTask = tasks.outlineGenerationTask;
+      if (!outlineTask) return;
+      const prevStats = outlineTask.stats && typeof outlineTask.stats === 'object'
+        ? outlineTask.stats as Record<string, unknown>
+        : {};
+      const nextFormatSources: Record<string, unknown> = {
+        ...(prevStats.format_sources && typeof prevStats.format_sources === 'object'
+          ? prevStats.format_sources as Record<string, unknown>
+          : {}),
+      };
+      const noFormatSet = new Set<string>(
+        Array.isArray(prevStats.no_format_node_ids) ? prevStats.no_format_node_ids.map((id) => String(id)) : [],
+      );
+      for (const entry of items) {
+        const nodeId = String(entry?.node_id || entry?.nodeId || '').trim();
+        if (!nodeId) continue;
+        if (entry.source && typeof entry.source === 'object') {
+          nextFormatSources[nodeId] = entry.source;
+          noFormatSet.delete(nodeId);
+        } else if (entry.source === null) {
+          delete nextFormatSources[nodeId];
+          noFormatSet.add(nodeId);
+        }
+      }
+      await saveTask(projectId, 'outline-generation', {
+        ...outlineTask,
+        stats: {
+          ...prevStats,
+          format_sources: nextFormatSources,
+          no_format_node_ids: [...noFormatSet],
+        },
+      }, tx);
+    });
+    const plan = await loadTechnicalPlan(projectId);
+    return { outlineData: plan.outlineData, outlineGenerationTask: plan.outlineGenerationTask };
+  }
+
   return {
     loadTechnicalPlan,
     listTenderSourceDocxRelativePaths,
@@ -2261,6 +2333,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     importPricedBoqDocument,
     removePricedBoqDocument,
     updateTechnicalPlan,
+    applyClassifiedOutlineNodes,
     updateStep,
     setWorkflowKind,
     switchWorkflowKind,

@@ -72,6 +72,9 @@ function buildApp() {
   taskService.registerRunner('outline-adjustment', async (ctx) => {
     await ctx.updateTask({ status: 'success', progress: 100, logs: ['目录 AI 调整完成'] }, true);
   });
+  taskService.registerRunner('outline-node-classification', async (ctx) => {
+    await ctx.updateTask({ status: 'success', progress: 100, logs: ['目录待分类节点自动分类完成'] }, true);
+  });
   taskService.registerRunner('global-facts-adjustment', async (ctx) => {
     await ctx.updateTask({ status: 'success', progress: 100, logs: ['全局事实 AI 调整完成'] }, true);
   });
@@ -198,6 +201,24 @@ test('任务化路由：start-outline-adjustment 与 start-global-facts-adjustme
     assert.equal(response.json().type, 'global-facts-adjustment');
     assert.ok(state().globalFactsAdjustmentTask);
     await waitFor(() => state().globalFactsAdjustmentTask?.status === 'success', '全局事实调整任务完成');
+  } finally {
+    await app.close();
+  }
+});
+
+test('任务化路由：start-outline-node-classification 返回任务态并落盘 outlineNodeClassificationTask', async () => {
+  const { app, state } = buildApp();
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/start-outline-node-classification',
+      payload: {},
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().type, 'outline-node-classification');
+    assert.ok(state().outlineNodeClassificationTask);
+    await waitFor(() => state().outlineNodeClassificationTask?.status === 'success', '目录分类识别任务完成');
+    assert.ok(state().outlineNodeClassificationTask.logs.includes('目录待分类节点自动分类完成'));
   } finally {
     await app.close();
   }
