@@ -201,6 +201,24 @@ test('locateChaptersInBlocks: content_mode 透传、auto_fill 按模式判定、
   assert.equal(duplicate.chapters[0].source, 'a.docx');
   assert.ok(duplicate.warnings.some((warning) => warning.includes('多份招标原件中均命中') && warning.includes('b.docx')));
 
+  const selected = locateChaptersInBlocks([
+    { id: '1', title: '投标函', contentMode: 'bid-letter' },
+  ], [
+    { path: 'a.docx', blocks: [paragraph(0, '投标函', true, 1)] },
+    { path: 'b.docx', blocks: [paragraph(0, '投标函', true, 1), paragraph(1, '正文')] },
+  ], { sourceSelections: { '1': 'b.docx' } });
+  assert.equal(selected.chapters[0].source, 'b.docx');
+  assert.deepEqual(selected.chapters[0].source_candidates, ['a.docx', 'b.docx']);
+  assert.ok(selected.warnings.some((warning) => warning.includes('已选用《b.docx》')));
+  const missingSelection = locateChaptersInBlocks([
+    { id: '1', title: '投标函', contentMode: 'bid-letter' },
+  ], [
+    { path: 'a.docx', blocks: [paragraph(0, '投标函', true, 1)] },
+    { path: 'b.docx', blocks: [paragraph(0, '资格证明文件', true, 1)] },
+  ], { sourceSelections: { '1': 'b.docx' } });
+  assert.equal(missingSelection.chapters.length, 0);
+  assert.ok(missingSelection.warnings.some((warning) => warning.includes('所选原件中未定位到章节《投标函》')));
+
   // 本地确定性分类回退仍可用（不依赖指南或 AI）。
   const fallback = buildLocalClassification([
     { candidate_id: 'c1', kind: 'text-placeholder', suggested_name: '项目名称', chapter_id: '2' },

@@ -56,12 +56,21 @@ import {
   type OutlineMode,
 } from '../../technical-plan/outlineModes';
 import { runFormatOutlineWorkflow } from '../utils/formatOutlineGeneration';
+import { runOutlineGenerationV2 } from './outline-generation-v2';
 
 interface TechnicalPlanWorkspaceStore {
   loadTechnicalPlan(): Promise<Record<string, unknown>>;
   updateTechnicalPlan(partial: Record<string, unknown>): Promise<Record<string, unknown>>;
   readOriginalPlanMarkdown?: () => Promise<string>;
   readTenderMarkdown?: () => Promise<string>;
+}
+
+/** 目录生成 v2 可选开关：不复用 agent_v2（后者服务原方案抽取/最终修复的通用 Agent V2）。 */
+export function shouldUseOutlineGenerationV2(payload: Record<string, unknown>): boolean {
+  const version = payload.outline_generation_version ?? payload.outlineGenerationVersion;
+  return version === 'v2' || version === 2 || version === '2'
+    || payload.outline_v2 === true
+    || payload.outlineV2 === true;
 }
 
 // 对齐桌面 updateTask(taskPartial, technicalPlan) 三段式持久+广播（改 async，同 #60）。
@@ -218,6 +227,21 @@ export const runOutlineGenerationTask: TaskRunner = async (ctx) => {
     logs = [...logs, message];
     await persistOutline(workspaceStore, updateTask, { status: 'running', progress: currentProgress, logs }, {});
   };
+
+  if (shouldUseOutlineGenerationV2((ctx.payload || {}) as Record<string, unknown>)) {
+    const initialPlan = (await workspaceStore.loadTechnicalPlan()) || {};
+    const isExistingPlanExpansion = initialPlan.workflowKind === 'existing-plan-expansion'
+      || initialPlan.outlineExpansionMode === 'original-only'
+      || Boolean(initialPlan.originalPlanFile && initialPlan.outlineExpansionMode === 'original-only');
+    if (isExistingPlanExpansion) {
+      await log('目录生成 v2 暂不支持原方案扩展流程，已回退现有目录流程。', 6);
+    } else if (!agentService?.runTask) {
+      await log('目录生成 v2 需要可用的 Agent 服务，当前不可用，已回退现有目录流程。', 6);
+    } else {
+      await runOutlineGenerationV2(ctx);
+      return;
+    }
+  }
 
   const currentTaskState = await updateTask({}, false);
   const outlineTaskId = currentTaskState.task_id || `outline-${ctx.projectId}`;

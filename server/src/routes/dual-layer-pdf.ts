@@ -12,8 +12,8 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-function contentDisposition(filename: string): string {
-  const asciiFallback = filename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '') || 'dual-layer.pdf';
+function contentDisposition(filename: string, fallbackName = 'dual-layer.pdf'): string {
+  const asciiFallback = filename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '') || fallbackName;
   const encoded = encodeURIComponent(filename).replace(/['()]/g, escape).replace(/\*/g, '%2A');
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
@@ -94,18 +94,31 @@ export function buildDualLayerPdfRoutes(service: DualLayerPdfService) {
       }
     });
 
-    app.post('/dual-layer-pdf/options', async (req, reply) => {
-      const body = bodyOf(req);
-      if (typeof body.ocrEnabled !== 'boolean') return reply.code(400).send({ error: 'ocrEnabled 必须是布尔值' });
-      try {
-        return await service.setOcrEnabled(getProjectId(req), body.ocrEnabled);
+  app.post('/dual-layer-pdf/options', async (req, reply) => {
+    const body = bodyOf(req);
+    const hasOcrEnabled = body.ocrEnabled !== undefined;
+    const hasImageZipEnabled = body.imageZipEnabled !== undefined;
+    if (!hasOcrEnabled && !hasImageZipEnabled) {
+      return reply.code(400).send({ error: '请至少提供 ocrEnabled 或 imageZipEnabled' });
+    }
+    if (hasOcrEnabled && typeof body.ocrEnabled !== 'boolean') {
+      return reply.code(400).send({ error: 'ocrEnabled 必须是布尔值' });
+    }
+    if (hasImageZipEnabled && typeof body.imageZipEnabled !== 'boolean') {
+      return reply.code(400).send({ error: 'imageZipEnabled 必须是布尔值' });
+    }
+    try {
+      return await service.setOptions(getProjectId(req), {
+        ...(hasOcrEnabled ? { ocrEnabled: body.ocrEnabled as boolean } : {}),
+        ...(hasImageZipEnabled ? { imageZipEnabled: body.imageZipEnabled as boolean } : {}),
+      });
       } catch (error) {
         const message = errorMessage(error, '保存参数失败');
         return reply.code(/运行中/.test(message) ? 409 : 400).send({ error: message });
       }
     });
 
-    app.get('/dual-layer-pdf/download/:itemId', async (req, reply) => {
+  app.get('/dual-layer-pdf/download/:itemId', async (req, reply) => {
       try {
         const itemId = String((req.params as { itemId?: string }).itemId || '').trim();
         if (!itemId) return reply.code(400).send({ error: '缺少 itemId' });
@@ -120,7 +133,25 @@ export function buildDualLayerPdfRoutes(service: DualLayerPdfService) {
       } catch (error) {
         return fail(reply, error, '下载失败', 404);
       }
-    });
+  });
+
+  // 逐页图片 ZIP 下载：每页一张 150dpi JPG，文件名按页码排序。
+  app.get('/dual-layer-pdf/download/:itemId/images', async (req, reply) => {
+    try {
+      const itemId = String((req.params as { itemId?: string }).itemId || '').trim();
+      if (!itemId) return reply.code(400).send({ error: '缺少 itemId' });
+      const file = await service.resolveImageZipDownload(getProjectId(req), itemId);
+      const stat = await fs.promises.stat(file.path);
+      reply
+        .header('Content-Type', 'application/zip')
+        .header('Content-Length', String(stat.size))
+        .header('Content-Disposition', contentDisposition(file.fileName, 'page-images.zip'))
+        .header('Cache-Control', 'no-store');
+      return reply.send(fs.createReadStream(file.path));
+    } catch (error) {
+      return fail(reply, error, '下载逐页图片失败', 404);
+    }
+  });
 
     // 上传 OCR 依赖包（ocr-v1 zip）：服务器级配置，仅管理员，影响所有项目。
     app.post('/dual-layer-pdf/ocr-package', async (req, reply) => {

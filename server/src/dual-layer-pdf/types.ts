@@ -68,6 +68,10 @@ export interface DualLayerPdfItem {
   outputPath: string;
   /** 完成时的下载文件名。 */
   outputName: string;
+  /** 逐页图片 ZIP 相对工作区的路径；未启用或未生成时为空。 */
+  imageZipPath: string;
+  /** 逐页图片 ZIP 下载文件名。 */
+  imageZipName: string;
   message: string;
   warnings: string[];
   ocrImagePages: number;
@@ -91,6 +95,8 @@ export interface DualLayerPdfState {
   running: boolean;
   canceling: boolean;
   ocrEnabled: boolean;
+  /** 是否同时输出逐页图片 ZIP（每页一张 150dpi JPG）。 */
+  imageZipEnabled: boolean;
   task: DualLayerPdfTaskState | null;
   items: DualLayerPdfItem[];
 }

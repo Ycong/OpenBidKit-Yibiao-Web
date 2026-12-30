@@ -26,6 +26,8 @@ export interface WordPageAnchors {
 
 export interface WordLayoutMeasurer {
   readWordPageAnchors(bytes: Buffer, prefix: string, options?: { signal?: AbortSignal }): Promise<WordPageAnchors>;
+  /** 读取完整版式（页面/分栏/段落坐标），用于留白检测；测试替身可不实现。 */
+  readLayout?(bytes: Buffer, options?: { signal?: AbortSignal }): Promise<Record<string, unknown>>;
   close(): Promise<void>;
 }
 
@@ -204,6 +206,33 @@ export async function createWordLayoutMeasurer(options: { executablePath?: strin
             abortPromise,
           ]);
           return result;
+        } finally {
+          files.delete(id);
+          if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+        }
+      },
+      async readLayout(bytes: Buffer, readOptions: { signal?: AbortSignal } = {}): Promise<Record<string, unknown>> {
+        if (closed) throw new Error('Word 布局测量已关闭');
+        const signal = readOptions.signal;
+        if (signal?.aborted) throw getAbortError(signal);
+        const id = String(++nextFileId);
+        files.set(id, Buffer.from(bytes));
+        const url = `http://127.0.0.1:${port}/file/${id}`;
+        let onAbort: (() => void) | null = null;
+        const abortPromise = new Promise<never>((_, reject) => {
+          if (!signal) return;
+          onAbort = () => reject(getAbortError(signal));
+          signal.addEventListener('abort', onAbort, { once: true });
+        });
+        try {
+          return await Promise.race([
+            page.evaluate((docUrl) => {
+              const api = (window as unknown as { wordLayout?: { readLayout?: (url: string) => Promise<Record<string, unknown>> } }).wordLayout;
+              if (!api?.readLayout) throw new Error('Word 布局引擎不支持留白检测');
+              return api.readLayout(docUrl);
+            }, url),
+            abortPromise,
+          ]);
         } finally {
           files.delete(id);
           if (signal && onAbort) signal.removeEventListener('abort', onAbort);

@@ -17,6 +17,7 @@ import { knowledgeBaseApi, knowledgeImageApi } from './knowledge-base';
 import { duplicateCheckApi } from './duplicate-check';
 import { rejectionCheckApi } from './rejection-check';
 import { exportWord } from './export';
+import { getAgentStatus, restartAgent, runAgentSelfCheck, runAgentTask, type AgentServiceStatus } from './agent';
 import type { WordExportProgressEvent } from './export';
 import { tasksApi } from './tasks';
 import { sseManager } from './sse';
@@ -92,6 +93,10 @@ interface WebBridge {
     loadState: () => Promise<TechnicalPlanState>;
     importTenderDocument: () => Promise<ImportResult>;
     importOriginalPlanDocument: () => Promise<ImportResult>;
+    removeTenderDocument: (sourceId: string) => Promise<ImportResult>;
+    removeOriginalPlanDocument: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
+    importPricedBoqDocument: () => Promise<ImportResult>;
+    removePricedBoqDocument: () => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
     checkBidSections: () => Promise<unknown>;
     selectBidSection: (selectedSection: unknown) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown: string }>;
     readTenderMarkdown: () => Promise<string>;
@@ -213,6 +218,32 @@ interface WebBridge {
   [key: string]: unknown;
 }
 
+// server AgentServiceStatus → 桌面 AgentRuntimeStatus 形状适配（OpenCodeAgentTestPage 等旧调用方消费）。
+function toRuntimeAgentStatus(status: AgentServiceStatus) {
+  return {
+    phase: status.phase,
+    healthy: status.available && status.phase !== 'stopped' && status.phase !== 'unhealthy' && status.phase !== 'closing',
+    message: status.message ?? '',
+    updated_at: status.updated_at ?? new Date().toISOString(),
+    last_health_at: status.last_health_at,
+    last_health_error: status.last_error ?? undefined,
+    restart_pending: status.restart_pending,
+    restart_pending_reason: status.restart_pending_reason,
+    active_task: status.active_task ?? null,
+    queued_count: status.queued,
+    proxy: status.proxy,
+    opencode: status.sidecar
+      ? {
+          pid: status.sidecar.pid ?? 0,
+          base_url: status.sidecar.base_url,
+          port: status.sidecar.port,
+          last_exit_code: status.sidecar.last_exit_code,
+          last_exit_signal: status.sidecar.last_exit_signal,
+        }
+      : undefined,
+  };
+}
+
 export function installWebBridge(): void {
   const w = window as unknown as { yibiao?: WebBridge };
   if (w.yibiao) return; // Electron preload 已注入，不覆盖
@@ -266,14 +297,30 @@ export function installWebBridge(): void {
       activateOfflineCode: () => Promise.reject(new Error('Web 版无需激活')),
     },
 
-    // agent：OpenCode 运行时（M1-P7 延后，linux 二进制硬阻塞）。状态恒空闲；主动操作友好报错。
+    // agent：真实接入 server routes/agent.ts（状态/重启/自检/一次性任务 POST /agent/run）。
+    // 桌面 AgentRuntimeStatus 形状与 server AgentServiceStatus 不同，这里统一做字段适配。
     agent: {
-      getStatus: () => Promise.resolve({ running: false, enabled: false, state: 'stopped' }),
-      onStatus: () => () => {},
-      restart: () => Promise.resolve({ running: false, enabled: false, state: 'stopped' }),
-      run: () => Promise.reject(new Error('Agent 服务未部署（M1-P7 延后）')),
-      selfCheck: () => Promise.reject(new Error('Agent 服务未部署（M1-P7 延后）')),
-      exportSelfCheckReport: () => Promise.reject(new Error('Agent 服务未部署（M1-P7 延后）')),
+      getStatus: async () => toRuntimeAgentStatus(await getAgentStatus()),
+      onStatus: (listener: (status: ReturnType<typeof toRuntimeAgentStatus>) => void) => {
+        let active = true;
+        const poll = () => {
+          void getAgentStatus()
+            .then((status) => {
+              if (active) listener(toRuntimeAgentStatus(status));
+            })
+            .catch(() => undefined);
+        };
+        poll();
+        const timer = setInterval(poll, 5000);
+        return () => {
+          active = false;
+          clearInterval(timer);
+        };
+      },
+      restart: async (_reason?: string) => toRuntimeAgentStatus(await restartAgent()),
+      run: (payload: Record<string, unknown>) => runAgentTask(payload),
+      selfCheck: () => runAgentSelfCheck(),
+      exportSelfCheckReport: () => Promise.reject(new Error('Web 版请在自检结果面板中查看报告，暂不支持桌面式导出文件')),
     },
 
     // dev 工具（仅开发者模式页面）：Web 无桌面 token 浮窗 / 原生字体枚举，返 benign 默认。
@@ -392,6 +439,16 @@ export function installWebBridge(): void {
         }
         return technicalPlanApi.importOriginalPlanDocument(files);
       },
+      removeTenderDocument: (sourceId: string) => technicalPlanApi.removeTenderDocument(sourceId),
+      removeOriginalPlanDocument: () => technicalPlanApi.removeOriginalPlanDocument(),
+      importPricedBoqDocument: async () => {
+        const files = await pickFiles({ accept: '.pdf,.docx,.doc', multiple: false });
+        if (!files?.length) {
+          return { success: false, message: '已取消选择', state: await technicalPlanApi.loadState(), markdown: '' };
+        }
+        return technicalPlanApi.importPricedBoqDocument(files);
+      },
+      removePricedBoqDocument: () => technicalPlanApi.removePricedBoqDocument(),
       checkBidSections: () => technicalPlanApi.checkBidSections(),
       selectBidSection: (selectedSection: unknown) => technicalPlanApi.selectBidSection(selectedSection),
       readTenderMarkdown: () => technicalPlanApi.readTenderMarkdown(),
@@ -427,8 +484,8 @@ export function installWebBridge(): void {
     },
 
     // knowledgeBase 命名空间：公司共享知识库 CRUD + 读路径（PG-backed，不按用户隔离）。
-    // upload/retry/startMatching/migrateLegacy 待 P4 文件上传 + P6 任务引擎；
-    // onEvent 推送待 P6 SSE（此处返回 no-op 退订函数）。
+    // upload/retry/startMatching 已接入真实 HTTP；migrateLegacy 为桌面旧版数据迁移，Web 无对应数据源故恒报错；
+    // onEvent 推送待后续 SSE（此处返回 no-op 退订函数）。
     knowledgeBase: {
       getMigrationStatus: () => knowledgeBaseApi.getMigrationStatus(),
       migrateLegacy: () => Promise.reject(new Error('web 版暂未实现，待 P4/P6')),

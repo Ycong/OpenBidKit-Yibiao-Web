@@ -7,6 +7,8 @@ import { authRoutes, meRoutes } from './routes/auth';
 import { projectRoutes } from './routes/projects';
 import { userRoutes } from './routes/users';
 import { configRoutes } from './routes/config';
+import { adminRoutes } from './routes/admin';
+import { systemRoutes } from './routes/system';
 import { systemSettingsPublicRoutes, systemSettingsAdminRoutes } from './routes/system-settings';
 import { aiRoutes } from './routes/ai';
 import { templateRoutes } from './routes/templates';
@@ -28,7 +30,7 @@ import { taskRoutes } from './routes/tasks';
 import { feedbackRoutes } from './routes/feedback';
 import { docsRoutes } from './routes/docs';
 import { promptReadRoutes, promptAdminRoutes } from './routes/prompts';
-import { remoteContentRoutes } from './routes/remote-content';
+import { remoteContentMediaRoutes, remoteContentRoutes } from './routes/remote-content';
 import { agentRoutes } from './routes/agent';
 import { verifyToken, createRequireAdmin, createRequireProject } from './auth/middleware';
 import { createRequireModule } from './auth/permissions';
@@ -143,6 +145,8 @@ await app.register(multipart, {
 // 公开路由
 await app.register(authRoutes, { prefix: '/api' });
 await app.register(systemSettingsPublicRoutes, { prefix: '/api' });
+// 公告图片代理：公开路由但要求公告接口签发的短期令牌，供浏览器 <img> 直接加载。
+await app.register(remoteContentMediaRoutes, { prefix: '/api' });
 
 // 受保护路由（统一 onRequest 鉴权）
 await app.register(
@@ -156,6 +160,7 @@ await app.register(
     await protectedApp.register(configRoutes, { prefix: '/api' });
     await protectedApp.register(systemSettingsAdminRoutes, { prefix: '/api' });
     await protectedApp.register(aiRoutes, { prefix: '/api' });
+    await protectedApp.register(systemRoutes, { prefix: '/api' });
     await protectedApp.register(documentRoutes, { prefix: '/api' });
     await protectedApp.register(projectRoutes, { prefix: '/api' });
     await protectedApp.register(eventRoutes, { prefix: '/api' });
@@ -201,6 +206,7 @@ await app.register(
       await adminApp.register(userRoutes, { prefix: '/api' });
       await adminApp.register(promptAdminRoutes, { prefix: '/api' });
       await adminApp.register(aiDiagnosticRoutes, { prefix: '/api' });
+      await adminApp.register(adminRoutes, { prefix: '/api' });
     });
 
     // 项目作用域：technical-plan/export/tasks（标书生成基础设施，默认开放）。

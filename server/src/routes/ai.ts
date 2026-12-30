@@ -177,4 +177,42 @@ export async function aiRoutes(app: FastifyInstance, _opts: FastifyPluginOptions
       return sendError(reply, error);
     }
   });
+
+  // Jev 连通性测试：可用表单值（含待保存的真实 key）覆盖存储配置；服务端只代理测试，不落盘。
+  app.post('/ai/test-jev', async (req, reply) => {
+    const user = (req as FastifyRequest & { user: JwtPayload }).user;
+    const body = ((req as FastifyRequest & { body: unknown }).body || {}) as Record<string, unknown>;
+    try {
+      const merged = await buildMerged(prisma, user.id);
+      const baseUrl = String(body.baseUrl ?? body.base_url ?? body.jev_base_url ?? merged.jev_base_url ?? '').trim();
+      const modelName = String(body.modelName ?? body.model_name ?? body.jev_model_name ?? merged.jev_model_name ?? '').trim();
+      const apiKey = String(body.apiKey ?? body.api_key ?? body.jev_api_key ?? merged.jev_api_key ?? '').trim();
+      let protocol = '';
+      try {
+        protocol = new URL(baseUrl).protocol;
+      } catch {
+        protocol = '';
+      }
+      if (protocol !== 'http:' && protocol !== 'https:') {
+        return reply.code(400).send({ success: false, message: '请填写有效的 Jev Base URL（HTTP 或 HTTPS）' });
+      }
+      if (!modelName) {
+        return reply.code(400).send({ success: false, message: '请填写 Jev 模型名称' });
+      }
+      if (!apiKey) {
+        return reply.code(400).send({ success: false, message: '请填写 Jev API Key' });
+      }
+      const probability = await ai.requestJevNoul(
+        { ...merged, jev_base_url: baseUrl, jev_model_name: modelName, jev_api_key: apiKey },
+        {
+          state: '本项目划分为两个独立采购包。',
+          question: { instructions: '本项目是否划分为多个独立采购包？' },
+        },
+      );
+      return { success: true, message: 'Jev 连接测试成功', probability };
+    } catch (error: any) {
+      req.log.warn({ err: error, userId: user.id }, 'ai/test-jev failed');
+      return reply.code(502).send({ success: false, message: error?.message || 'Jev 连接测试失败' });
+    }
+  });
 }

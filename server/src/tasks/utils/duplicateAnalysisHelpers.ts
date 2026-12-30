@@ -143,7 +143,7 @@ export interface DuplicateFile {
   modified_at: string;
 }
 
-export function getTenderFilesFromPayload(payload: { tenderFiles?: unknown[]; tenderFile?: unknown } = {}): unknown[] {
+export function getTenderFilesFromPayload(payload: { tenderFiles?: unknown; tenderFile?: unknown } = {}): unknown[] {
   return Array.isArray(payload.tenderFiles) ? payload.tenderFiles : [payload.tenderFile].filter(Boolean);
 }
 
@@ -1317,7 +1317,7 @@ function parseCatalogLine(line: string): (OutlineMarker & { source?: string; con
   if (marker) return marker;
   if (!hasPageTrail) return null;
   const title = cleanOutlineTitle(raw.replace(/(?:\.{2,}|…{2,}|·{2,}|\s{3,})\s*\d+\s*$/g, '').replace(/\s+\d{1,4}\s*$/g, ''));
-  return title && normalizeOutlineTitle(title).length >= 2 ? { title, level: 1 } : null;
+  return title && normalizeOutlineTitle(title).length >= 2 ? { number: '', title, level: 1 } : null;
 }
 
 function extractCatalogOutline(markdown: unknown) {
@@ -1627,7 +1627,7 @@ function addContentTextBlock(blocks: string[], value: unknown): void {
 
 function extractHtmlCellTextBlocks($: ReturnType<typeof cheerio.load>, cell: unknown): string[] {
   const blocks: string[] = [];
-  const node = ($(cell) as ReturnType<typeof cheerio.load>).clone();
+  const node = $(cell as Parameters<typeof $>[0]).clone();
   node.find('img').remove();
   node.find('br').replaceWith('\n');
 
@@ -1644,7 +1644,7 @@ function extractHtmlCellTextBlocks($: ReturnType<typeof cheerio.load>, cell: unk
 }
 
 function extractHtmlTableTextBlocks(tableHtml: string): string[] {
-  const $ = cheerio.load(tableHtml, { decodeEntities: false });
+  const $ = cheerio.load(tableHtml, { decodeEntities: false } as never);
   const blocks: string[] = [];
   $('tr').each((_, row) => {
     $(row).children('th, td').each((__, cell) => {
@@ -2065,7 +2065,7 @@ export function buildTenderSourceMatcher(tenderSentences: ContentSentence[]): Te
     }
   }
 
-  function matchNear(sentence: { normalized?: string }): { reason: string; dice: number; containment: number; tender?: string } | null {
+  function matchNear(sentence: { normalized?: string } | null): { reason: string; dice: number; containment: number; tender?: string } | null {
     const normalized = String(sentence?.normalized || '');
     if (!shouldApplyNearTenderMatch(normalized)) return null;
     const grams = charBigrams(normalized);

@@ -54,6 +54,8 @@ export interface ParsedImport extends ParseDocumentResult {
   sourceDocxBytes?: Buffer;
   /** 招标 PDF 转 Word 失败原因（不阻断导入，供前端提示）。 */
   sourceDocxError?: string;
+  /** 上传原件字节（已标价工程量清单等需要保留 PDF/DOCX 原件副本的场景）。 */
+  originalBytes?: Buffer;
 }
 
 async function computeHashAndChars(markdown: string): Promise<{ hash: string; chars: number }> {

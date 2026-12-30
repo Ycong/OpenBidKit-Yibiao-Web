@@ -46,7 +46,7 @@
 
 镜像说明：
 
-- 服务端镜像 `server/Dockerfile`：Node 22 + pnpm 12 + Prisma，内置与 `playwright-core` 匹配的 Chromium、`fonts-noto-cjk` 等中文字体，容器启动时自动执行 `prisma db push`、默认管理员/提示词 seed 和内置文档 seed（均幂等）；
+- 服务端镜像 `server/Dockerfile`：Node 22 + pnpm 12 + Prisma，内置与 `playwright-core` 匹配的 Chromium、`fonts-noto-cjk` 等中文字体，容器启动时自动执行 `prisma db push`、默认管理员/提示词 seed 和内置文档 seed（均幂等）；默认安装 LibreOffice Writer（支持 Word→PDF，用于双层 PDF 转换的 docx/doc/wps 输入），仅处理 PDF 输入且希望减小镜像时可在构建时传 `INSTALL_LIBREOFFICE=false` 关闭；
 - 前端镜像 `client/Dockerfile`：多阶段构建，Node 22 构建 Vite 静态资源，Nginx 托管并反代 `/api`（`/api/events` 已关闭 `proxy_buffering`）；
 - 数据持久化：PostgreSQL 数据在 `pgdata` 卷，运行数据（工作区、生成图片、Mermaid 缓存）在 `server_data` 卷（容器内 `/app/data`）。
 
@@ -57,6 +57,8 @@ cp .env.example .env
 docker compose up -d --build
 docker compose ps
 ```
+
+默认已启用 LibreOffice Writer；如需在已经构建过的环境中启用或更新，执行 `docker compose build server && docker compose up -d server`。仅处理 PDF 输入时可在 `deploy/docker/.env` 设置 `INSTALL_LIBREOFFICE=false` 后重新构建以减小镜像体积。
 
 启动后访问 `http://<服务器IP>:${WEB_PORT}`（默认 `8080`），使用 `admin/admin` 首次登录并按“首次管理员强制改密”完成改密。
 
@@ -84,6 +86,7 @@ docker exec -t $(docker compose ps -q postgres) pg_dump -U yibiao yibiao_web > b
 | `JWT_SECRET` | 无（必填） | 至少 32 个随机字符 |
 | `YIBIAO_RENDER_CONCURRENCY` | `2` | 配图 / Mermaid 同时渲染任务数上限 |
 | `YIBIAO_RENDER_IDLE_TTL_MS` | `120000` | 无渲染任务后 Chromium 空闲回收时间（毫秒） |
+| `INSTALL_LIBREOFFICE` | `true` | 构建服务端镜像时是否安装 LibreOffice Writer；默认开启，仅 PDF 输入时可设为 false |
 
 > 容器内默认以 root 运行且镜像内已安装 Chromium，无需再设置 `YIBIAO_CHROMIUM_EXECUTABLE`；如需更换浏览器可自行挂载并设置该变量。
 

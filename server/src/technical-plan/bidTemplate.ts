@@ -199,6 +199,8 @@ export interface BidTemplateOutlineLeaf {
   description?: string;
   contentMode?: string;
   ruleBasis?: string;
+  /** v2 格式抽取得到的原文位置：Word 原件相对路径（可选）与块号区间 [start, end)。 */
+  source?: { source?: string; start: number; end: number };
 }
 
 // extract-chapters 请求字段：StartBlock/EndBlock/Source/SourceTitle 走默认 camelCase，
@@ -214,6 +216,8 @@ export interface LocatedBidTemplateChapter {
   /** 仅用于 Web 侧合并元数据，不发送给 C# extract-chapters。 */
   content_mode?: string;
   rule_basis?: string;
+  /** 多原件场景下命中该章节的全部来源（首个为自动选用来源），供界面人工选源。 */
+  source_candidates?: string[];
 }
 
 export interface BidTemplateMeta {
@@ -328,6 +332,69 @@ interface BlockCandidate {
   /** 块在 source.blocks 数组中的位置（与 C# BlockIndex 一致）。 */
   blockIndex: number;
   score: number;
+  /** source 区间显式给出的结束位置（blocks 数组下标）；未提供时按标题层级推算。 */
+  explicitEndBlock?: number;
+}
+
+function normalizedTemplatePath(value: unknown): string {
+  return String(value || '').trim().replace(/\\/g, '/');
+}
+
+function blockPositionForIndex(blocks: ListBlocksSource['blocks'], target: number): number {
+  let fallback = -1;
+  for (let position = 0; position < blocks.length; position += 1) {
+    const index = Number(blocks[position]?.index);
+    if (index === target) return position;
+    if (index >= target && fallback < 0) fallback = position;
+  }
+  return fallback;
+}
+
+/** 按 v2 目录的 source 精确块区间定位章节；无法可靠解析时返回 null，由调用方回退标题匹配。 */
+function locateBySourceRange(leaf: BidTemplateOutlineLeaf, sources: ListBlocksSource[]): {
+  hit: BlockCandidate;
+  sourceCandidates: string[];
+  warning?: string;
+} | null {
+  const anchor = leaf.source;
+  if (!anchor || !Number.isFinite(Number(anchor.start)) || !Number.isFinite(Number(anchor.end))) return null;
+  const requestedSource = normalizedTemplatePath(anchor.source);
+  const sourceIndex = requestedSource
+    ? sources.findIndex((item) => normalizedTemplatePath(item.path) === requestedSource)
+    : sources.length === 1 ? 0 : -1;
+  if (sourceIndex < 0) {
+    return {
+      hit: { sourceIndex: 0, blockIndex: -1, score: 0 },
+      sourceCandidates: [],
+      warning: requestedSource
+        ? `章节《${leaf.title}》的 source 原件《${requestedSource}》不在招标原件列表中，已回退标题定位`
+        : `章节《${leaf.title}》的 source 未指定原件且存在多份原件，已回退标题定位`,
+    };
+  }
+  const source = sources[sourceIndex];
+  const blocks = source?.blocks || [];
+  const start = Number(anchor.start);
+  const end = Number(anchor.end);
+  const startPosition = blockPositionForIndex(blocks, start);
+  if (startPosition < 0 || end <= start) {
+    return {
+      hit: { sourceIndex, blockIndex: -1, score: 0 },
+      sourceCandidates: [source.path],
+      warning: `章节《${leaf.title}》的 source 区间 [${start}, ${end}) 无效，已回退标题定位`,
+    };
+  }
+  let endPosition = blocks.length;
+  for (let position = startPosition; position < blocks.length; position += 1) {
+    if (Number(blocks[position]?.index) >= end) {
+      endPosition = position;
+      break;
+    }
+  }
+  if (endPosition <= startPosition) endPosition = Math.min(blocks.length, startPosition + 1);
+  return {
+    hit: { sourceIndex, blockIndex: startPosition, score: 100, explicitEndBlock: endPosition },
+    sourceCandidates: [source.path],
+  };
 }
 
 function findBestBlocks(leaf: BidTemplateOutlineLeaf, sources: ListBlocksSource[]): BlockCandidate[] {
@@ -370,18 +437,41 @@ function isHeadingBefore(blocks: ListBlocksSource['blocks'], index: number, star
 export function locateChaptersInBlocks(
   leaves: BidTemplateOutlineLeaf[],
   sources: ListBlocksSource[],
+  options: { sourceSelections?: Record<string, string> } = {},
 ): { chapters: LocatedBidTemplateChapter[]; warnings: string[] } {
   const warnings: string[] = [];
-  const hits: Array<{ leaf: BidTemplateOutlineLeaf; hit: BlockCandidate }> = [];
+  const sourceSelections = options.sourceSelections || {};
+  const hits: Array<{ leaf: BidTemplateOutlineLeaf; hit: BlockCandidate; sourceCandidates: string[] }> = [];
   const usedStarts = new Map<string, string>();
   for (const leaf of leaves) {
+    const selectedSource = String(sourceSelections[leaf.id] || '').trim().replace(/\\/g, '/');
+    // 人工选源优先级最高；否则优先使用 v2 已确认目录的 source 精确区间，再回退标题匹配。
+    if (!selectedSource) {
+      const direct = locateBySourceRange(leaf, sources);
+      if (direct?.warning) warnings.push(direct.warning);
+      if (direct && direct.hit.blockIndex >= 0) {
+        const sourcePath = sources[direct.hit.sourceIndex].path;
+        const key = `${sourcePath}#${direct.hit.blockIndex}`;
+        if (usedStarts.has(key)) {
+          warnings.push(`章节《${leaf.title}》与《${usedStarts.get(key)}》命中同一原文位置，已跳过`);
+          continue;
+        }
+        usedStarts.set(key, leaf.title);
+        hits.push({ leaf, hit: direct.hit, sourceCandidates: direct.sourceCandidates });
+        continue;
+      }
+    }
     const matches = findBestBlocks(leaf, sources);
-    const hit = matches[0] || null;
+    const hit = (selectedSource
+      ? matches.find((item) => String(sources[item.sourceIndex]?.path || '').trim().replace(/\\/g, '/') === selectedSource)
+      : matches[0]) || null;
     if (!hit) {
-      warnings.push(`未在招标原件中定位到章节《${leaf.title}》`);
+      warnings.push(selectedSource
+        ? `所选原件中未定位到章节《${leaf.title}》（${selectedSource}）`
+        : `未在招标原件中定位到章节《${leaf.title}》`);
       continue;
     }
-    const alternatives = matches.slice(1);
+    const alternatives = matches.filter((item) => item !== hit);
     if (alternatives.length) {
       const chosen = sources[hit.sourceIndex].path;
       const others = alternatives.map((item) => sources[item.sourceIndex].path);
@@ -394,7 +484,7 @@ export function locateChaptersInBlocks(
       continue;
     }
     usedStarts.set(key, leaf.title);
-    hits.push({ leaf, hit });
+    hits.push({ leaf, hit, sourceCandidates: matches.map((item) => sources[item.sourceIndex].path) });
   }
   const allStarts = new Map<string, Set<number>>();
   for (const { hit } of hits) {
@@ -403,22 +493,24 @@ export function locateChaptersInBlocks(
     allStarts.get(sourcePath)!.add(hit.blockIndex);
   }
   const chapters: LocatedBidTemplateChapter[] = [];
-  for (const { leaf, hit } of hits) {
+  for (const { leaf, hit, sourceCandidates } of hits) {
     const source = sources[hit.sourceIndex];
     const blocks = source.blocks;
     const startBlock = blocks[hit.blockIndex];
     if (!startBlock) continue;
     const startLevel = startBlock.heading ? (Number(startBlock.outline_level || 0) || 1) : 0;
     const starts = allStarts.get(source.path) || new Set<number>();
-    let endBlock = blocks.length;
-    for (let index = hit.blockIndex + 1; index < blocks.length; index += 1) {
-      if (starts.has(index) && index !== hit.blockIndex) {
-        endBlock = index;
-        break;
-      }
-      if (startLevel > 0 && isHeadingBefore(blocks, index, startLevel)) {
-        endBlock = index;
-        break;
+    let endBlock = hit.explicitEndBlock ?? blocks.length;
+    if (hit.explicitEndBlock === undefined) {
+      for (let index = hit.blockIndex + 1; index < blocks.length; index += 1) {
+        if (starts.has(index) && index !== hit.blockIndex) {
+          endBlock = index;
+          break;
+        }
+        if (startLevel > 0 && isHeadingBefore(blocks, index, startLevel)) {
+          endBlock = index;
+          break;
+        }
       }
     }
     if (endBlock <= hit.blockIndex) endBlock = Math.min(blocks.length, hit.blockIndex + 1);
@@ -435,6 +527,7 @@ export function locateChaptersInBlocks(
       ...(contentMode === 'rule-page' ? { rule_page: true } : {}),
       ...(contentMode ? { content_mode: contentMode } : {}),
       ...(leaf.ruleBasis ? { rule_basis: leaf.ruleBasis } : {}),
+      ...(sourceCandidates.length > 1 ? { source_candidates: sourceCandidates } : {}),
     });
   }
   return { chapters, warnings };
@@ -552,6 +645,28 @@ export interface BidTemplateServiceDeps {
 export interface ExtractBidTemplateOptions {
   /** 调用 AI 的 JSON 接口（Web 端由路由用项目所有者配置包装）；缺省时只用本地确定性分类。 */
   requestJson?: (request: Record<string, unknown>) => Promise<unknown>;
+  /** 任务化执行时的阶段进度回调（message + 0-100 进度）。 */
+  onProgress?: (message: string, progress: number) => void;
+  /** 任务化执行时的取消检查；返回 true 时抛出 TASK_CANCELLED 错误。 */
+  shouldCancel?: () => boolean;
+  /** 人工选源：章节节点 id → 指定的招标原件路径（须为 sources 中的原件）。不传时沿用自动定位。 */
+  sourceSelections?: Record<string, string>;
+  /** v2 等流程传入当前目录，避免再从 plan.outlineData 读取旧目录。 */
+  outlineOverride?: unknown[];
+  /** v2 等流程传入已按桌面口径筛选好的模板章节；传入后不再按 Web 的 TEMPLATE_EXTRACTABLE 重新筛选。 */
+  templateItems?: BidTemplateOutlineLeaf[];
+}
+
+export interface GenerateRuleTablesOptions {
+  requestJson?: (request: Record<string, unknown>) => Promise<unknown>;
+  onProgress?: (message: string, progress: number) => void;
+  shouldCancel?: () => boolean;
+}
+
+function taskCancelledError(): Error {
+  const error = new Error('任务已取消') as Error & { code?: string };
+  error.code = 'TASK_CANCELLED';
+  return error;
 }
 
 export interface ExtractBidTemplateResult {
@@ -567,7 +682,12 @@ export interface ExtractBidTemplateResult {
 }
 
 /** 从技术方案状态提取 AI 分类所需的项目背景（概述、响应文件要求、全局事实、目录）。 */
-function buildPromptContext(plan: unknown, outline: unknown[], credentialFacts?: string): BidTemplatePromptContext {
+function buildPromptContext(
+  plan: unknown,
+  outline: unknown[],
+  credentialFacts?: string,
+  outlineLeaves?: BidTemplateOutlineLeaf[],
+): BidTemplatePromptContext {
   const state = (plan || {}) as Record<string, unknown>;
   const tasks = (state.bidAnalysisTasks || {}) as Record<string, unknown>;
   const responseRequirements = tasks.responseFileRequirements as unknown;
@@ -592,7 +712,7 @@ function buildPromptContext(plan: unknown, outline: unknown[], credentialFacts?:
     responseFileRequirements: responseText,
     globalFacts: globalFactsText,
     ...(credentialFacts ? { credentialFacts } : {}),
-    outline: collectTemplateOutlineLeaves(outline).map((leaf) => ({
+    outline: (outlineLeaves || collectTemplateOutlineLeaves(outline)).map((leaf) => ({
       id: leaf.id,
       title: leaf.title,
       contentMode: leaf.contentMode,
@@ -656,9 +776,19 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   /** 抽取商务模板：定位章节 → extract-chapters → scan-template-fields → AI/本地槽位分类 → apply-template-fields。 */
   async function extractBidTemplate(projectId: number, options: ExtractBidTemplateOptions = {}): Promise<ExtractBidTemplateResult> {
     assertHelperAvailable(service);
+    const reportProgress = (message: string, progress: number) => options.onProgress?.(message, progress);
+    const checkCancelled = () => {
+      if (options.shouldCancel?.()) throw taskCancelledError();
+    };
+    reportProgress('开始抽取商务模板', 5);
+    checkCancelled();
     const plan = await store.loadTechnicalPlan(projectId);
-    const outline = (plan.outlineData as { outline?: unknown[] } | null)?.outline || [];
-    const leaves = collectTemplateOutlineLeaves(outline);
+    const outline = Array.isArray(options.outlineOverride)
+      ? options.outlineOverride
+      : (plan.outlineData as { outline?: unknown[] } | null)?.outline || [];
+    const leaves = Array.isArray(options.templateItems) && options.templateItems.length
+      ? options.templateItems
+      : collectTemplateOutlineLeaves(outline);
     if (!leaves.length) {
       throw new Error('当前大纲中没有可抽取到商务模板的章节（请先按完整投标文件或商务标独立成册模式生成目录）。');
     }
@@ -666,15 +796,21 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     if (!docxPaths.length) {
       throw new Error('未找到招标原件 Word：请上传 Word 原件或文字版 PDF（导入时会自动预转 Word）；扫描件 PDF 无法提取商务模板。');
     }
+    reportProgress('已确认目录章节与招标原件', 12);
+    checkCancelled();
     const files = pathsFor(projectId);
     const workspaceDir = files.workspaceDir;
     await fs.mkdir(files.dir, { recursive: true });
 
     const blocks = await service.listBlocks(workspaceDir, docxPaths);
-    const located = locateChaptersInBlocks(leaves, blocks.sources);
+    const located = locateChaptersInBlocks(leaves, blocks.sources, {
+      sourceSelections: options.sourceSelections,
+    });
     if (!located.chapters.length) {
       throw new Error(`未能在大纲与招标原件之间定位商务章节：${located.warnings.slice(0, 3).join('；') || '无匹配章节'}`);
     }
+    reportProgress(`已定位 ${located.chapters.length} 个商务章节`, 20);
+    checkCancelled();
     const outputRel = bidTemplateRelativePath(BID_TEMPLATE_SOURCE_NAME);
     // 只把 C# extract-chapters 认识的字段放进去；content_mode/rule_basis 留在 Web 侧合并进章节元数据。
     const requestChapters = located.chapters.map((chapter) => ({
@@ -686,6 +822,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       auto_fill: chapter.auto_fill,
       ...(chapter.rule_page ? { rule_page: true } : {}),
     }));
+    reportProgress('正在从招标原件中提取章节', 28);
+    checkCancelled();
     await service.runJob(workspaceDir, {
       action: 'extract-chapters',
       request: { sources: docxPaths, chapters: requestChapters, output: outputRel },
@@ -712,6 +850,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
           ...(ruleBasis ? { rule_basis: ruleBasis } : {}),
           ...(source ? { source } : {}),
           ...(chapter.orientation === 'landscape' || chapter.orientation === 'portrait' ? { orientation: chapter.orientation } : {}),
+          ...(locatedChapter?.source_candidates?.length ? { source_candidates: locatedChapter.source_candidates } : {}),
           start_block: Number(chapter.start_block || 0),
           end_block: Number(chapter.end_block || 0),
         };
@@ -724,9 +863,12 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         ...(chapter.content_mode ? { content_mode: chapter.content_mode } : {}),
         ...(chapter.rule_basis ? { rule_basis: chapter.rule_basis } : {}),
         ...(chapter.source ? { source: chapter.source } : {}),
+        ...(chapter.source_candidates?.length ? { source_candidates: chapter.source_candidates } : {}),
         start_block: chapter.startBlock,
         end_block: chapter.endBlock,
       }));
+    reportProgress('章节提取完成，正在扫描模板字段', 40);
+    checkCancelled();
 
     // 章节调整后旧的候选、字段定义、填写值、槽位分类与回填结果全部作废。
     await Promise.all([
@@ -747,6 +889,14 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     let templateText = '';
     let fieldCount = 0;
     const warnings = [...located.warnings];
+    const requestJson = options.requestJson
+      ? async (request: Record<string, unknown>) => {
+          checkCancelled();
+          const result = await options.requestJson!(request);
+          checkCancelled();
+          return result;
+        }
+      : undefined;
     try {
       const scanned = await service.scanTemplateFields(workspaceDir, outputRel);
       const rawCandidates = (scanned.payload as { candidates?: unknown }).candidates;
@@ -757,17 +907,21 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch (error) {
       warnings.push(`模板字段扫描失败：${error instanceof Error ? error.message : String(error)}`);
     }
+    reportProgress(`已扫描 ${candidates.length} 个候选字段，正在分类槽位`, 55);
+    checkCancelled();
 
     const credentialFactsText = await readCredentialFactText();
-    const promptContext = buildPromptContext(plan, outline, credentialFactsText);
+    const promptContext = buildPromptContext(plan, outline, credentialFactsText, leaves);
     const classified = await classifyBidTemplate({
       templateText,
       candidates,
       chapters,
       context: promptContext,
-      requestJson: options.requestJson,
+      requestJson,
       logTitle: `商务模板字段分类-${projectId}`,
     });
+    reportProgress('槽位分类完成，正在回写商务模板', 80);
+    checkCancelled();
     warnings.push(...classified.warnings);
     let classification = classified.classification;
     let classificationSource = classified.source;
@@ -793,7 +947,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         let message = error instanceof Error ? error.message : String(error);
         let applied = false;
         // AI 分类被 C# 拒绝时，把校验错误与上一轮分类回传 AI 修复，最多 2 轮。
-        if (classified.source === 'ai' && options.requestJson && candidates.length) {
+        if (classified.source === 'ai' && requestJson && candidates.length) {
           for (let round = 1; round <= 2; round += 1) {
             aiRepairRounds = round;
             try {
@@ -804,7 +958,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
                 previous: classification,
                 error: message,
                 context: promptContext,
-                requestJson: options.requestJson,
+                requestJson,
                 round,
                 logTitle: `商务模板字段分类-${projectId}`,
               });
@@ -865,6 +1019,8 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       tableExpansionCount: classification.table_expansions.length,
     };
     await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8');
+    reportProgress('正在做版式自检', 92);
+    checkCancelled();
     // 抽取完成即做一次版式自检：字段槽位、规则表与页码引用问题写入 meta 告警，完整报告落 layout-check.json。
     try {
       const report = await checkBidTemplateLayout(projectId, { persist: true });
@@ -885,6 +1041,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
       meta.warnings.push(`版式校验未执行：${error instanceof Error ? error.message : String(error)}`);
       await fs.writeFile(files.metaAbs, JSON.stringify(meta, null, 2), 'utf8').catch(() => undefined);
     }
+    reportProgress('商务模板抽取完成', 100);
     return { ok: true, meta, fieldCount, candidateCount: candidates.length, classificationSource, candidates };
   }
 
@@ -1407,7 +1564,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   /** 调用 AI 自动编制规则表（清单表逐行/补行 + table 槽位新建表），写入 rule_tables 并回填 Word。 */
   async function generateBidTemplateRuleTables(
     projectId: number,
-    options: { requestJson?: (request: Record<string, unknown>) => Promise<unknown> } = {},
+    options: GenerateRuleTablesOptions = {},
   ): Promise<{
     ok: true;
     ruleTables: BidTemplateRuleTableFill[];
@@ -1419,6 +1576,21 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
   }> {
     assertHelperAvailable(service);
     if (!options.requestJson) throw new Error('AI 服务不可用，无法自动编制规则表。');
+    const reportProgress = (message: string, progress: number) => options.onProgress?.(message, progress);
+    const checkCancelled = () => {
+      if (options.shouldCancel?.()) throw taskCancelledError();
+    };
+    reportProgress('开始编制规则表', 8);
+    checkCancelled();
+    let aiRound = 0;
+    const requestJson = async (request: Record<string, unknown>) => {
+      checkCancelled();
+      aiRound += 1;
+      reportProgress(`正在调用 AI 编制规则表（第 ${aiRound} 轮）`, Math.min(85, 20 + aiRound * 20));
+      const result = await options.requestJson!(request);
+      checkCancelled();
+      return result;
+    };
     const files = pathsFor(projectId);
     const definitions = readJsonFile<BidTemplateFieldDefinitions | null>(files.fieldsAbs, null);
     const fields = Array.isArray(definitions?.fields) ? definitions!.fields! : [];
@@ -1472,8 +1644,10 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
         credentialFacts: credentialFactsText,
         credentialImages: credentialImagesText,
       },
-      requestJson: options.requestJson,
+      requestJson,
       fill: async (ruleTables) => {
+        reportProgress('正在回填 Word 并校验规则表', 75);
+        checkCancelled();
         // 先做纯逻辑契约校验：C# 会拒绝的越界/顺序/形状问题提前变成可读错误，由生成循环回传 AI 修复。
         const ruleIssues = checkRuleTableFills(layout, fields, ruleTables)
           .filter((item) => item.severity === 'error');
@@ -1507,6 +1681,7 @@ export function createBidTemplateService(deps: BidTemplateServiceDeps) {
     } catch (error) {
       warnings.push(`版式校验未执行：${error instanceof Error ? error.message : String(error)}`);
     }
+    reportProgress('规则表编制完成', 100);
     return {
       ok: true,
       ruleTables: generated.ruleTables,

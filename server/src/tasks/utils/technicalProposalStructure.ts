@@ -136,13 +136,13 @@ function extractChecklistItems(block: string): TechnicalProposalStructureItem[] 
   const marked = normalized.replace(LIST_MARKER_RE, '\n@@ITEM@@');
   const chunks = marked.split('@@ITEM@@').slice(1);
   const items = chunks
-    .map((chunk) => {
+    .map((chunk): TechnicalProposalStructureItem | null => {
       const title = cleanItemTitle(chunk);
       if (!title || title.length < 2 || title.length > 90) return null;
       if (/^(如下|包括|包含|参考内容如下)$/.test(title)) return null;
       return { title, evidence: chunk.trim().slice(0, 180) };
     })
-    .filter((item): item is TechnicalProposalStructureItem => Boolean(item));
+    .filter((item): item is TechnicalProposalStructureItem => item !== null);
 
   const seen = new Set<string>();
   return items.filter((item) => {

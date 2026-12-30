@@ -13,9 +13,10 @@ import type { PdfProbe } from '../dual-layer-pdf/types';
 import type { OcrPackageInfo } from '../dual-layer-pdf/ocrPackage';
 
 const require = createRequire(import.meta.url);
-const AdmZip = require('adm-zip') as new () => {
+const AdmZip = require('adm-zip') as new (file?: string | Buffer) => {
   addFile(name: string, data: Buffer): void;
   toBuffer(): Buffer;
+  getEntries(): Array<{ entryName: string; getData(): Buffer }>;
 };
 
 const TINY_JPEG = Buffer.from(
@@ -131,7 +132,14 @@ test('双层 PDF 路由：状态、上传、转换、下载、失败码与 OCR �
 
   const state0 = await app.inject({ method: 'GET', url: '/api/dual-layer-pdf/state' });
   assert.equal(state0.statusCode, 200);
-  assert.deepEqual(state0.json(), { running: false, canceling: false, ocrEnabled: true, task: null, items: [] });
+  assert.deepEqual(state0.json(), {
+    running: false,
+    canceling: false,
+    ocrEnabled: true,
+    imageZipEnabled: false,
+    task: null,
+    items: [],
+  });
 
   const env = await app.inject({ method: 'GET', url: '/api/dual-layer-pdf/environment' });
   assert.equal(env.statusCode, 200);
@@ -145,11 +153,21 @@ test('双层 PDF 路由：状态、上传、转换、下载、失败码与 OCR �
   // 处理参数：OCR 开关校验与持久化
   const badOptions = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { ocrEnabled: 'yes' } });
   assert.equal(badOptions.statusCode, 400);
+  const emptyOptions = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: {} });
+  assert.equal(emptyOptions.statusCode, 400);
+  assert.match(emptyOptions.json().error, /至少提供 ocrEnabled 或 imageZipEnabled/);
+  const badImageZip = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { imageZipEnabled: 'yes' } });
+  assert.equal(badImageZip.statusCode, 400);
+  assert.match(badImageZip.json().error, /imageZipEnabled 必须是布尔值/);
   const options = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { ocrEnabled: false } });
   assert.equal(options.statusCode, 200);
   assert.equal(options.json().ocrEnabled, false);
   const optionsOn = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { ocrEnabled: true } });
   assert.equal(optionsOn.json().ocrEnabled, true);
+  const imagesOn = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { imageZipEnabled: true } });
+  assert.equal(imagesOn.statusCode, 200);
+  assert.equal(imagesOn.json().imageZipEnabled, true);
+  assert.equal(imagesOn.json().ocrEnabled, true);
 
   // 无文件上传 → 422
   const emptyForm = multipartPayload([{ name: 'note', data: 'x' }]);
@@ -205,6 +223,17 @@ test('双层 PDF 路由：状态、上传、转换、下载、失败码与 OCR �
   assert.equal(download.headers['content-type'], 'application/pdf');
   assert.match(String(download.headers['content-disposition']), /^attachment;.*filename\*=UTF-8''/);
   assert.equal(download.rawPayload.subarray(0, 5).toString('latin1'), '%PDF-');
+
+  const imageDownload = await app.inject({ method: 'GET', url: `/api/dual-layer-pdf/download/${itemId}/images` });
+  assert.equal(imageDownload.statusCode, 200);
+  assert.equal(imageDownload.headers['content-type'], 'application/zip');
+  assert.match(String(imageDownload.headers['content-disposition']), /^attachment;.*filename\*=UTF-8''/);
+  const zip = new AdmZip(imageDownload.rawPayload);
+  const entries = zip.getEntries();
+  assert.deepEqual(entries.map((entry) => entry.entryName), ['测试文件_001.jpg']);
+  assert.deepEqual(entries[0].getData(), TINY_JPEG);
+  const imageMissing = await app.inject({ method: 'GET', url: '/api/dual-layer-pdf/download/not-exist/images' });
+  assert.equal(imageMissing.statusCode, 404);
 
   const missing = await app.inject({ method: 'GET', url: '/api/dual-layer-pdf/download/not-exist' });
   assert.equal(missing.statusCode, 404);

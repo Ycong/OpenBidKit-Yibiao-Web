@@ -62,6 +62,7 @@ export interface FixAgentInput {
   tenderText?: string;
   openXml: Pick<OpenXmlHelperService, 'blindCheckEdit' | 'blindCheckInspect'>;
   agentService?: AgentService;
+  signal?: AbortSignal;
   onActivity?: (message: string) => void;
 }
 
@@ -181,7 +182,7 @@ export async function runBlindCheckFixAgent(input: FixAgentInput): Promise<FixAg
     sensitive_words: input.sensitiveWords,
     image_facts: input.imageFacts,
     heading_fallback: input.headingFallback,
-  })).report);
+  }, { signal: input.signal })).report);
 
   const canInspectImages = Boolean(input.inspectImageChat && input.fixedDocxPath && (dump.images || []).length);
   const create_tools: AgentRunTaskPayload['create_tools'] = ({ Type, workspaceDir }) => [
@@ -222,7 +223,7 @@ export async function runBlindCheckFixAgent(input: FixAgentInput): Promise<FixAg
           image_facts: [],
           heading_fallback: input.headingFallback,
           edits: mapped,
-        });
+        }, { signal: input.signal });
         const outcomeList = Array.isArray(report.results) ? report.results as Array<Record<string, unknown>> : [];
         for (const outcome of outcomeList) {
           if (!outcome.ok) continue;
@@ -289,6 +290,7 @@ export async function runBlindCheckFixAgent(input: FixAgentInput): Promise<FixAg
       output_file: DISPOSITION_OUTPUT_FILE,
       timeout_ms: AGENT_TIMEOUT_MS,
       max_retries: 1,
+      signal: input.signal,
       json_validation_schemas: { [DISPOSITION_OUTPUT_FILE]: DISPOSITION_SCHEMA as unknown as object },
       create_tools,
       validateOutput: async (candidate) => {

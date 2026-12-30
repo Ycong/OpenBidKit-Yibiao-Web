@@ -44,6 +44,7 @@ export async function collectParsedImports(req: FastifyRequest): Promise<Collect
       );
       const doc: ParsedImport = { fileName, ...result };
       attachUploadedOriginalBytes(doc, ext, buffer);
+      doc.originalBytes = buffer;
       if (ext === '.pdf' && pdfHasTextLayer !== undefined) {
         doc.pdfHasTextLayer = pdfHasTextLayer;
         // 文字版 PDF 预转 Word 原件（商务模板提取/抽章依赖 docx 原文结构）。

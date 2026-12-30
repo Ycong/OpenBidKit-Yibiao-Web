@@ -29,6 +29,7 @@ export interface AgentServiceStatus {
   restart_pending_reason?: string;
   active_task?: AgentActiveTaskInfo | null;
   queued: number;
+  proxy?: { active: number; queued: number; limit: number };
   sidecar?: {
     pid?: number;
     port?: number;
@@ -108,6 +109,48 @@ export async function restartAgent(): Promise<AgentServiceStatus> {
   const { data } = await http.post<RestartResponse>('/agent/restart');
   if (!data.success) throw new Error(data.message || '重启 Agent 失败');
   return data.status;
+}
+
+export interface AgentRunTaskRequest {
+  title?: string;
+  task?: string;
+  prompt?: string;
+  output_file?: string;
+  files?: Array<{ path: string; content: string }>;
+  timeout_ms?: number;
+  max_retries?: number;
+  agent?: string;
+  project_id?: number;
+}
+
+export interface AgentRunTaskResponse {
+  success: boolean;
+  status?: string;
+  skipped?: boolean;
+  message?: string;
+  task_id?: string;
+  title?: string;
+  workspace_dir?: string;
+  output_file?: string;
+  output_content?: string;
+  assistant_text?: string;
+  session_id?: string;
+  retry_count?: number;
+  active_task?: AgentActiveTaskInfo | null;
+  [key: string]: unknown;
+}
+
+// 一次性 Agent 任务（POST /agent/run，admin-only）：对齐桌面 agent:run 契约。
+// Agent 任务可能执行数分钟，单独放宽 axios 超时（默认 30s 会提前中断）。
+export async function runAgentTask(payload: AgentRunTaskRequest): Promise<AgentRunTaskResponse> {
+  const timeout = typeof payload.timeout_ms === 'number' && payload.timeout_ms > 0
+    ? payload.timeout_ms + 60_000
+    : 15 * 60_000;
+  const { data } = await http.post<AgentRunTaskResponse>('/agent/run', payload, { timeout });
+  if (data && data.success === false && data.status !== 'busy' && data.skipped !== true) {
+    throw new Error(data.message || 'Agent 任务执行失败');
+  }
+  return data;
 }
 
 export async function getPendingAgentQuestion(): Promise<AgentPendingQuestion | null> {

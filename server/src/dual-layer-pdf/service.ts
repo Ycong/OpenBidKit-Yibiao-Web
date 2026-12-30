@@ -22,6 +22,7 @@ interface PersistedState {
   items: DualLayerPdfItem[];
   task: DualLayerPdfTaskState | null;
   ocrEnabled: boolean;
+  imageZipEnabled: boolean;
 }
 
 interface ActiveJob {
@@ -123,7 +124,7 @@ export class DualLayerPdfService {
   }
 
   private emptyState(): PersistedState {
-    return { items: [], task: null, ocrEnabled: true };
+    return { items: [], task: null, ocrEnabled: true, imageZipEnabled: false };
   }
 
   private async loadPersisted(projectId: number): Promise<PersistedState> {
@@ -135,6 +136,11 @@ export class DualLayerPdfService {
       if (Array.isArray(raw.items)) state.items = raw.items.filter((item): item is DualLayerPdfItem => Boolean(item && item.id && item.fileName));
       if (raw.task && typeof raw.task === 'object') state.task = raw.task as DualLayerPdfTaskState;
       state.ocrEnabled = raw.ocrEnabled !== false;
+      state.imageZipEnabled = raw.imageZipEnabled === true;
+      for (const item of state.items) {
+        if (typeof item.imageZipPath !== 'string') item.imageZipPath = '';
+        if (typeof item.imageZipName !== 'string') item.imageZipName = '';
+      }
     } catch {
       /* 首次使用或文件损坏时从空状态开始 */
     }
@@ -178,6 +184,7 @@ export class DualLayerPdfService {
       running: Boolean(active),
       canceling: Boolean(active?.abort.signal.aborted),
       ocrEnabled: state.ocrEnabled,
+      imageZipEnabled: state.imageZipEnabled,
       task: state.task ? { ...state.task, logs: [...state.task.logs] } : null,
       items: state.items.map((item) => ({ ...item, warnings: [...item.warnings] })),
     };
@@ -224,6 +231,8 @@ export class DualLayerPdfService {
           backendLabel: '',
           outputPath: '',
           outputName: '',
+          imageZipPath: '',
+          imageZipName: '',
           message: '',
           warnings: [],
           ocrImagePages: 0,
@@ -269,7 +278,7 @@ export class DualLayerPdfService {
 
   private async deleteItemFiles(projectId: number, item: DualLayerPdfItem): Promise<void> {
     const workspace = this.workspaceDir(projectId);
-    for (const relative of [item.sourcePath, item.outputPath]) {
+    for (const relative of [item.sourcePath, item.outputPath, item.imageZipPath]) {
       if (!relative) continue;
       let target = '';
       try {
@@ -293,6 +302,8 @@ export class DualLayerPdfService {
     item.pageDone = 0;
     item.ocrImagePages = 0;
     item.ocrFailedPages = 0;
+    item.imageZipPath = '';
+    item.imageZipName = '';
     item.updatedAt = this.timestamp();
     await this.saveAndEmit(projectId, state);
     return this.start(projectId);
@@ -325,9 +336,18 @@ export class DualLayerPdfService {
 
   /** 修改处理参数（目前为是否启用离线 OCR）；任务运行期间禁止修改，避免同一批文件参数不一致。 */
   async setOcrEnabled(projectId: number, enabled: boolean): Promise<DualLayerPdfState> {
+    return this.setOptions(projectId, { ocrEnabled: enabled });
+  }
+
+  /** 修改处理参数（离线 OCR / 逐页图片 ZIP）；任务运行期间禁止修改，避免同一批文件参数不一致。 */
+  async setOptions(
+    projectId: number,
+    options: { ocrEnabled?: boolean; imageZipEnabled?: boolean },
+  ): Promise<DualLayerPdfState> {
     const state = await this.loadPersisted(projectId);
     if (this.active.has(projectId)) throw new Error('任务运行中不能修改参数，请等待完成或先取消');
-    state.ocrEnabled = Boolean(enabled);
+    if (typeof options.ocrEnabled === 'boolean') state.ocrEnabled = options.ocrEnabled;
+    if (typeof options.imageZipEnabled === 'boolean') state.imageZipEnabled = options.imageZipEnabled;
     await this.saveAndEmit(projectId, state);
     return this.toPublicState(projectId, state);
   }
@@ -410,6 +430,9 @@ export class DualLayerPdfService {
     const workDir = await createWorkDir();
     const outputRelative = `${DUAL_LAYER_PDF_DIR}/outputs/${item.id}.pdf`;
     const outputPath = resolveInside(workspace, outputRelative);
+    const imageZipRelative = `${DUAL_LAYER_PDF_DIR}/outputs/${item.id}.images.zip`;
+    const imageZipPath = resolveInside(workspace, imageZipRelative);
+    const imageZipEnabled = state.imageZipEnabled;
     await fs.promises.mkdir(this.outputsDir(projectId), { recursive: true });
     const baseName = path.parse(item.fileName).name;
     item.status = 'converting';
@@ -420,6 +443,8 @@ export class DualLayerPdfService {
     item.backendLabel = '';
     item.outputPath = '';
     item.outputName = `${baseName}.pdf`;
+    item.imageZipPath = '';
+    item.imageZipName = imageZipEnabled ? `${baseName}_图片.zip` : '';
     item.ocrImagePages = 0;
     item.ocrFailedPages = 0;
     item.updatedAt = this.timestamp();
@@ -435,6 +460,7 @@ export class DualLayerPdfService {
         workDir,
         title: baseName,
         ocrEnabled: state.ocrEnabled,
+        pageImagesZipPath: imageZipEnabled ? imageZipPath : undefined,
         signal,
         deps: this.deps,
         onProgress: async (progress) => {
@@ -459,6 +485,7 @@ export class DualLayerPdfService {
       item.pageDone = result.pageCount;
       item.backendLabel = result.backendLabel;
       item.outputPath = outputRelative;
+      if (imageZipEnabled) item.imageZipPath = imageZipRelative;
       item.warnings = result.warnings;
       item.ocrImagePages = result.ocrImagePages;
       item.ocrFailedPages = result.ocrFailedPages;
@@ -468,11 +495,15 @@ export class DualLayerPdfService {
       task.message = `已完成 ${item.fileName}`;
       task.updatedAt = this.timestamp();
       this.appendTaskLog(task, `完成：${item.fileName}（${result.pageCount} 页${result.ocrUsed ? '，已叠加离线 OCR 文字' : '，未使用 OCR 文字'}）`);
+      if (item.imageZipPath) this.appendTaskLog(task, `已生成逐页图片 ZIP：${item.imageZipName}（${result.pageCount} 页）`);
       for (const warning of result.warnings) this.appendTaskLog(task, warning);
       await this.saveAndEmit(projectId, state);
     } catch (error) {
       await fs.promises.rm(outputPath, { force: true }).catch(() => undefined);
+      await fs.promises.rm(imageZipPath, { force: true }).catch(() => undefined);
       item.outputPath = '';
+      item.imageZipPath = '';
+      item.imageZipName = '';
       throw error;
     } finally {
       await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => undefined);
@@ -488,6 +519,19 @@ export class DualLayerPdfService {
     const target = resolveInside(workspace, item.outputPath);
     if (!fs.existsSync(target)) throw new Error('输出文件不存在，请重新转换');
     return { path: target, fileName: item.outputName || `${path.parse(item.fileName).name}.pdf` };
+  }
+
+  /** 读取逐页图片 ZIP 下载信息（仅当转换成功且启用了图片 ZIP 输出）。 */
+  async resolveImageZipDownload(projectId: number, itemId: string): Promise<{ path: string; fileName: string }> {
+    const state = await this.loadPersisted(projectId);
+    const item = state.items.find((entry) => entry.id === itemId);
+    if (!item) throw new Error('文件不存在');
+    if (item.status !== 'done') throw new Error('文件尚未转换完成');
+    if (!item.imageZipPath) throw new Error('该文件未生成逐页图片 ZIP，请先开启逐页图片 ZIP 后重新转换');
+    const workspace = this.workspaceDir(projectId);
+    const target = resolveInside(workspace, item.imageZipPath);
+    if (!fs.existsSync(target)) throw new Error('逐页图片 ZIP 不存在，请重新转换');
+    return { path: target, fileName: item.imageZipName || `${path.parse(item.fileName).name}_图片.zip` };
   }
 
   getEnvironment(): DualLayerPdfEnvironment {

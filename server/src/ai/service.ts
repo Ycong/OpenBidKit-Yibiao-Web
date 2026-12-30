@@ -481,14 +481,28 @@ function attachDiagnosticError(error: any, request: any, issue: any): any {
 
 // ---------- 文本 chat ----------
 
-function createChatRequestBody(config: any, request: any, options: { stream?: boolean; omitResponseFormat?: boolean } = {}): any {
+export function createChatRequestBody(config: any, request: any, options: { stream?: boolean; omitResponseFormat?: boolean } = {}): any {
   const body: any = { model: config.model_name, messages: request.messages };
-  if (options.stream) body.stream = true;
-  // 前缀缓存预热请求只允许 1 个输出 token（桌面 aiService 同样口径），避免预热变成一次完整生成。
-  const outputTokenLimit = Number(request?.output_token_limit);
-  if (Number.isFinite(outputTokenLimit) && outputTokenLimit > 0) {
-    body.max_tokens = Math.max(1, Math.floor(outputTokenLimit));
+  if (config.temperature_enabled) {
+    body.temperature = config.temperature;
   }
+  if (config.reasoning_effort) {
+    body.reasoning_effort = config.reasoning_effort;
+  }
+  if (options.stream) body.stream = true;
+  // 输出上限：请求级 output_token_limit 优先，否则用配置 output_token_limit（桌面 applyOutputTokenLimit 口径：
+  // 统一 max_completion_tokens，清理旧字段）。前缀缓存预热请求传 1 即只生成 1 token。
+  delete body.max_tokens;
+  delete body.max_output_tokens;
+  const requestLimit = Number(request?.output_token_limit);
+  const configLimit = Number(config.output_token_limit);
+  const limit = Number.isFinite(requestLimit) && requestLimit > 0
+    ? Math.max(1, Math.floor(requestLimit))
+    : Number.isFinite(configLimit) && configLimit > 0
+      ? Math.floor(configLimit)
+      : 0;
+  if (limit > 0) body.max_completion_tokens = limit;
+  else delete body.max_completion_tokens;
   if (request.response_format && !options.omitResponseFormat) {
     body.response_format = request.response_format;
   }

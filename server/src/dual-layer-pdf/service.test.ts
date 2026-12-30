@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import AdmZip from 'adm-zip';
 import { eventBus } from '../events/bus';
 import { createDualLayerPdfService, validateSourceFile, DUAL_LAYER_PDF_CHANNEL, type DualLayerPdfService } from './service';
 import type { ConvertDeps } from './convert';
@@ -232,5 +233,61 @@ test('服务：重启中断恢复为错误可重试，越界输出路径被拒�
     const third = makeService(root, makeDeps());
     await assert.rejects(() => third.resolveDownload(projectId, itemId), /越界/);
     await assert.rejects(() => third.removeItem(projectId, 'not-exist'), /文件不存在/);
+  });
+});
+
+test('服务：逐页图片 ZIP 开关输出按页命名的 JPG 压缩包，删除文件时同步清理', async () => {
+  await withTemp(async (root) => {
+    const projectId = 990005;
+    const service = makeService(root, makeDeps());
+    const initial = await service.getState(projectId);
+    assert.equal(initial.imageZipEnabled, false);
+    const enabled = await service.setOptions(projectId, { imageZipEnabled: true });
+    assert.equal(enabled.imageZipEnabled, true);
+    assert.equal(enabled.ocrEnabled, true);
+
+    const uploaded = await service.uploadFiles(projectId, [{ fileName: '逐页图片.pdf', buffer: Buffer.from('%PDF-1.5\n') }]);
+    assert.equal(uploaded.items[0].imageZipPath, '');
+    await service.start(projectId);
+    await waitFor(async () => !(await service.getState(projectId)).running);
+
+    const state = await service.getState(projectId);
+    assert.equal(state.items[0].status, 'done');
+    assert.equal(state.items[0].imageZipPath, 'dual-layer-pdf/outputs/id-1.images.zip');
+    assert.equal(state.items[0].imageZipName, '逐页图片_图片.zip');
+    assert.match(state.task?.logs.join('\n') || '', /已生成逐页图片 ZIP：逐页图片_图片\.zip（1 页）/);
+
+    const download = await service.resolveImageZipDownload(projectId, state.items[0].id);
+    assert.equal(download.fileName, '逐页图片_图片.zip');
+    const zip = new AdmZip(fs.readFileSync(download.path));
+    const entries = zip.getEntries();
+    assert.deepEqual(entries.map((entry) => entry.entryName), ['逐页图片_001.jpg']);
+    assert.deepEqual(entries[0].getData(), TINY_JPEG);
+
+    await service.removeItem(projectId, state.items[0].id);
+    assert.equal(fs.existsSync(download.path), false);
+  });
+});
+
+test('服务：逐页图片 ZIP 转换失败时清理半成品且不可下载', async () => {
+  await withTemp(async (root) => {
+    const projectId = 990006;
+    const service = makeService(root, makeDeps({
+      probe: async () => {
+        throw new Error('模拟解析失败');
+      },
+    }));
+    await service.setOptions(projectId, { imageZipEnabled: true });
+    const uploaded = await service.uploadFiles(projectId, [{ fileName: '失败.pdf', buffer: Buffer.from('%PDF-1.5\n') }]);
+    await service.start(projectId);
+    await waitFor(async () => !(await service.getState(projectId)).running);
+    const state = await service.getState(projectId);
+    assert.equal(state.items[0].status, 'error');
+    assert.equal(state.items[0].imageZipPath, '');
+    assert.equal(fs.existsSync(path.join(root, 'dual-layer-pdf', 'outputs', 'id-1.images.zip')), false);
+    await assert.rejects(
+      () => service.resolveImageZipDownload(projectId, uploaded.items[0].id),
+      /尚未转换完成/,
+    );
   });
 });

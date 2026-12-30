@@ -5,6 +5,11 @@ import { generateAiFigure, type AiImageResult } from './aiFigure';
 import { insertFigureIntoMarkdown, stripGeneratedFigures } from './insert';
 import { planSectionFigures, selectFiguresWithinBudget, type FigureKind, type PlannedFigure } from './plan';
 import { generateHtmlFigure, generateSvgFigure } from './svgFigure';
+import {
+  allocateImageLayoutQuota,
+  type ImageLayoutOptions,
+  type ImageLayoutQuota,
+} from './imageLayout';
 
 export type IllustrationPlanKind = 'ai' | 'mermaid' | 'html';
 
@@ -71,6 +76,8 @@ export interface IllustrationStageDeps {
   kindBudgets?: IllustrationKindBudgets;
   /** HTML 引擎允许的图片类型 */
   htmlImageTypes?: string[];
+  /** 桌面配图布局份额选项（imageQuantity + use*ImageLayout）；未传时保持旧行为。 */
+  imageLayout?: ImageLayoutOptions | null;
   /** 仅重新配图：先移除正文中已有的生成图再重新规划（不跳过已有配图的小节） */
   replaceExisting?: boolean;
   /** 跨小节并发生成数，默认 2 */
@@ -109,6 +116,8 @@ export interface IllustrationStageResult {
   generatedByKind: Record<IllustrationPlanKind, number>;
   failedByKind: Record<IllustrationPlanKind, number>;
   plan: ContentIllustrationPlanState | null;
+  /** 传入了配图布局选项时返回每节分配到的布局与张数上限。 */
+  imageLayoutQuota?: ImageLayoutQuota;
 }
 
 interface PlannedEntry {
@@ -241,7 +250,14 @@ export async function runIllustrationStage(deps: IllustrationStageDeps): Promise
   if (!targets.length) return result;
 
   result.ran = true;
-  const maxPerSection = Math.max(1, Math.min(3, Math.round(Number(deps.maxPerSection) || 3)));
+  const imageLayoutQuota = deps.imageLayout
+    ? allocateImageLayoutQuota(deps.imageLayout, targets.map((section) => section.id))
+    : null;
+  if (imageLayoutQuota) result.imageLayoutQuota = imageLayoutQuota;
+  const layoutLimitBySection = new Map(
+    (imageLayoutQuota?.assignments || []).map((item) => [item.sectionId, item.maxFigures]),
+  );
+  const baseMaxPerSection = Math.max(1, Math.min(imageLayoutQuota ? 4 : 3, Math.round(Number(deps.maxPerSection) || 3)));
 
   // ── 规划阶段 ──────────────────────────────────────────────────────────────
   await deps.onPhase?.('illustration-planning', { total: targets.length });
@@ -250,11 +266,15 @@ export async function runIllustrationStage(deps: IllustrationStageDeps): Promise
   for (const section of targets) {
     throwIfPaused(deps);
     try {
+      const sectionMaxFigures = Math.max(
+        1,
+        Math.min(baseMaxPerSection, layoutLimitBySection.get(section.id) ?? baseMaxPerSection),
+      );
       const figures = await planSectionFigures({
         collectJsonResponse: deps.ai.collectJsonResponse as never,
         sectionTitle: section.title,
         content: section.baseContent,
-        maxFigures: maxPerSection,
+        maxFigures: sectionMaxFigures,
         sectionId: section.id,
         enabledKinds: enabled,
         htmlImageTypes: deps.htmlImageTypes,

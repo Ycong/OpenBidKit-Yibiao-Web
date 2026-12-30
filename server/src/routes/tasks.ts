@@ -28,9 +28,16 @@ export async function taskRoutes(app: FastifyInstance, _opts: FastifyPluginOptio
 
   app.post('/tasks/start-bid-section-extraction', startHandler((u, p) => taskService.startBidSectionExtraction(u, p)));
   app.post('/tasks/start-bid-analysis', startHandler((u, p) => taskService.startBidAnalysis(u, p)));
+  app.post('/tasks/start-bid-template-extraction', startHandler((u, p) => taskService.startBidTemplateExtraction(u, p)));
+  app.post('/tasks/start-bid-template-rule-tables', startHandler((u, p) => taskService.startBidTemplateRuleTables(u, p)));
+  app.post('/tasks/start-bid-template-auto-fill', startHandler((u, p) => taskService.startBidTemplateAutoFill(u, p)));
+  app.post('/tasks/start-business-tables-generation', startHandler((u, p) => taskService.startBusinessTablesGeneration(u, p)));
   app.post('/tasks/cancel-pending-bid-analysis', async (req) => taskService.cancelPendingBidAnalysis(getProjectId(req)));
   app.post('/tasks/start-outline-generation', startHandler((u, p) => taskService.startOutlineGeneration(u, p)));
+  app.post('/tasks/start-outline-node-classification', startHandler((u, p) => taskService.startOutlineNodeClassification(u, p)));
+  app.post('/tasks/start-outline-adjustment', startHandler((u, p) => taskService.startOutlineAdjustment(u, p)));
   app.post('/tasks/start-global-facts-generation', startHandler((u, p) => taskService.startGlobalFactsGeneration(u, p)));
+  app.post('/tasks/start-global-facts-adjustment', startHandler((u, p) => taskService.startGlobalFactsAdjustment(u, p)));
   app.post('/tasks/start-content-generation', startHandler((u, p) => taskService.startContentGeneration(u, p)));
   app.post('/tasks/start-bid-document-adjustment', startHandler((u, p) => taskService.startBidDocumentAdjustment(u, p)));
   app.post('/tasks/start-rejection-items-extraction', startHandler((u, p) => taskService.startRejectionItemsExtraction(u, p)));

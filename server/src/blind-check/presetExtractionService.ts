@@ -14,13 +14,15 @@ import {
   type BlindCheckWebState,
 } from './store';
 import { runBlindCheckTask } from './taskProgress';
-import type { BlindCheckPreset, BlindCheckPresetSource } from './types';
+import type { BlindCheckPreset, BlindCheckPresetSource, BlindCheckTaskState } from './types';
 
 export interface PresetExtractionOptions {
   source: 'technical-plan' | 'file';
   fileName?: string;
   content?: string;
   requestJson: (request: Record<string, unknown>) => Promise<unknown>;
+  /** 任务对象创建后同步回调（路由据此立即返回初始任务态）。 */
+  onTaskStart?: (task: BlindCheckTaskState) => void;
 }
 
 export interface PresetExtractionResult {
@@ -57,6 +59,7 @@ export async function runBlindCheckPresetExtraction(
       throw new Error('未在招标文件中找到技术标排版要求（字体、字号、行距、页边距等）。如果是扫描版 PDF，请先使用文字版/OCR 后的文件重试');
     }
     await task.update(30, '已定位格式条款，正在调用 AI 提取。');
+    if (task.signal.aborted) throw new Error('任务已取消');
     const parsed = await options.requestJson({
       messages: buildExtractionMessages(located.text),
       response_format: { type: 'json_object' },
@@ -65,6 +68,7 @@ export async function runBlindCheckPresetExtraction(
       failureMessage: '从招标文件提取格式要求失败',
       max_retries: 2,
     });
+    if (task.signal.aborted) throw new Error('任务已取消');
     await task.update(75, 'AI 已返回结果，正在核对招标原文。');
     const extraction = normalizeExtraction(parsed, tenderContent);
     const fieldCount = Object.keys(extraction.fields).length;
@@ -110,5 +114,5 @@ export async function runBlindCheckPresetExtraction(
       omissions: omissions.length,
       fewFields: fieldCount < 3,
     };
-  });
+  }, { onStart: options.onTaskStart });
 }

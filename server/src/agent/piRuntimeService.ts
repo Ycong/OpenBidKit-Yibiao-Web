@@ -29,6 +29,8 @@ import {
 } from './pi/piPersistentTaskStore';
 import type { RequestUserQuestion, PiUserQuestionRequest, PiUserQuestionResolution } from './pi/piUserQuestionTool';
 import { restorePiErrorMessage } from './pi/piRetryErrorNormalizer';
+import { createWorkspaceBaseline, type WorkspaceBaseline } from './pi/piWorkspaceBaseline';
+import { AGENT_REPORTED_FAILURE_CODE } from './pi/piTaskFailureTool';
 import {
   createPiEnvironmentSnapshot,
   createPiSelfCheckSteps,
@@ -1216,6 +1218,11 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     retryAttempts: AgentRetryAttempt[];
     jsonValidationSchemas?: Record<string, object>;
     createTools?: AgentRunTaskPayload['create_tools'];
+    baseline?: WorkspaceBaseline | null;
+    summaryEnabled?: boolean;
+    isFinalToolCall?: (part: any) => boolean;
+    reportTaskFailure?: (reason: string, options?: { userConfirmedTermination?: boolean }) => void;
+    workspaceInstructions?: string;
     sessionsDir?: string;
     sessionFile?: string;
     onSessionCreated: (session: PiSessionRuntime, snapshot: PiSessionSnapshot) => void;
@@ -1229,6 +1236,10 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
       timeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS,
       jsonValidationSchemas: input.jsonValidationSchemas,
       createTools: input.createTools,
+      summaryEnabled: input.summaryEnabled,
+      isFinalToolCall: input.isFinalToolCall,
+      reportTaskFailure: input.reportTaskFailure,
+      workspaceInstructions: input.workspaceInstructions,
       sessionsDir: input.sessionsDir,
       sessionFile: input.sessionFile,
       requestUserQuestion,
@@ -1244,10 +1255,22 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     try {
       for (let attemptIndex = 0; attemptIndex <= input.maxRetries; attemptIndex += 1) {
         const attempt = attemptIndex + 1;
+        let restoredThisAttempt: string[] = [];
         try {
           if (input.signal.aborted) throw input.signal.reason as Error;
           await session.prompt(nextPrompt, { expandPromptTemplates: false });
           if (input.signal.aborted) throw input.signal.reason as Error;
+          // 提交校验前还原 Agent 改动/删除的受保护输入文件（不含输出文件与校验用 schema）。
+          restoredThisAttempt = input.baseline?.restore() || [];
+          if (restoredThisAttempt.length) {
+            input.taskActivity({
+              stage: 'baseline',
+              message: `程序已还原被改动的受保护文件：${restoredThisAttempt.join('、')}`,
+              source: 'runtime.baseline.restore',
+              activity: true,
+              meta: { restored_files: [...restoredThisAttempt] },
+            });
+          }
           const messages = (session.messages || []) as Array<Record<string, unknown>>;
           const assistantError = getAssistantError(messages);
           if (assistantError) {
@@ -1315,7 +1338,10 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
               validation_failed: Boolean((error as { agentValidationFailed?: boolean })?.agentValidationFailed),
             },
           });
-          nextPrompt = buildAgentRetryPrompt({ outputFile: input.outputFile, attempt: retryAttempt, maxRetries: input.maxRetries, error });
+          const restoredNote = restoredThisAttempt.length
+            ? `程序已还原被改动的文件：${restoredThisAttempt.join('、')}。这些文件由程序维护，不要修改。\n`
+            : '';
+          nextPrompt = `${restoredNote}${buildAgentRetryPrompt({ outputFile: input.outputFile, attempt: retryAttempt, maxRetries: input.maxRetries, error })}`;
         }
       }
       throw new Error('Pi Agent 自动修复流程异常结束');
@@ -1363,6 +1389,16 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
 
       taskActivity({ stage: 'workspace', message: '', source: 'runtime', visible: false, activity: false });
       prepareTaskWorkspace(workspaceDir, payload, persistentTask);
+      const baseline = createWorkspaceBaseline({
+        workspaceDir,
+        baselineDir: path.join(layout.tasksRoot, safeTaskPathSegment(taskId), 'baseline'),
+      });
+      const excludedFromBaseline = new Set(
+        [outputFile, ...Object.keys(payload.json_validation_schemas || {})].map((file) => safeRelativePath(file)),
+      );
+      baseline.protect('input', (payload.files || [])
+        .map((file) => String(file.path || ''))
+        .filter((file) => file && !excludedFromBaseline.has(safeRelativePath(file))));
       stopOutputWatcher = startOutputWatcher(outputFile, taskActivity);
 
       const result = await runPiTaskWithRetry({
@@ -1377,6 +1413,19 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
         retryAttempts,
         jsonValidationSchemas: payload.json_validation_schemas,
         createTools: payload.create_tools,
+        baseline,
+        summaryEnabled: payload.summary_enabled !== false,
+        isFinalToolCall: payload.is_final_tool_call,
+        workspaceInstructions: payload.workspace_instructions,
+        reportTaskFailure: (reason, options) => {
+          const error = new Error(String(reason || '').trim() || 'Agent 无法继续当前任务') as Error & {
+            code?: string;
+            userConfirmedTermination?: boolean;
+          };
+          error.code = AGENT_REPORTED_FAILURE_CODE;
+          if (options?.userConfirmedTermination === true) error.userConfirmedTermination = true;
+          if (!controller.signal.aborted) controller.abort(error);
+        },
         sessionsDir: persistentTask?.paths.sessionsDir,
         sessionFile: persistentTask?.sessionFile,
         onSessionCreated: (session, snapshot) => {

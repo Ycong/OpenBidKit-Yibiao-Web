@@ -4,6 +4,7 @@
 // 与桌面 dualLayerPdfService/workerMain 流程一致；OCR 依赖缺失或失败时降级为保留正文文字层。
 import fs from 'node:fs';
 import path from 'node:path';
+import AdmZip from 'adm-zip';
 import { createDualLayerPdfWriter, type DualLayerPdfWriter } from './pdfWriter';
 import { probePdf } from './pdfInspect';
 import {
@@ -55,6 +56,8 @@ export interface ConvertToDualLayerInput {
   title: string;
   /** 是否对含图片/扫描页运行离线 OCR（默认 true）；关闭后只保留原 PDF 正文文字层。 */
   ocrEnabled?: boolean;
+  /** 逐页图片 ZIP 输出路径（可选）：把渲染出的 150dpi JPG 按页序打包进同一 ZIP。 */
+  pageImagesZipPath?: string;
   signal?: AbortSignal;
   onProgress?: (progress: ConvertProgress) => Promise<void> | void;
   deps?: Partial<ConvertDeps>;
@@ -79,6 +82,11 @@ function abortError(): Error {
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw abortError();
+}
+
+/** ZIP 内文件名前缀：去掉 Windows/Unix 路径分隔符与保留字符，避免生成危险条目名。 */
+function pageImageBaseName(input: string): string {
+  return String(input || '页面').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim() || '页面';
 }
 
 /** 读取 JPEG 的像素尺寸（SOF 标记，兼容 SOF0-SOF15 中除 DHT/JPG/DAC 外的段）。 */
@@ -247,6 +255,23 @@ export async function convertToDualLayerPdf(input: ConvertToDualLayerInput): Pro
     await writer.finish({ outline: probe.outline, title: input.title });
     writer = null;
 
+    // ---- 可选逐页图片 ZIP（每页一张 JPG，按页码补零排序） ----
+    if (input.pageImagesZipPath) {
+      throwIfAborted(signal);
+      const zip = new AdmZip();
+      const baseName = pageImageBaseName(input.title);
+      const digits = Math.max(3, String(probe.pageCount).length);
+      for (const page of probe.pages) {
+        throwIfAborted(signal);
+        const image = await fs.promises.readFile(renderedPages[page.index]);
+        const pageNumber = String(page.index + 1).padStart(digits, '0');
+        zip.addFile(`${baseName}_${pageNumber}.jpg`, image);
+      }
+      await fs.promises.mkdir(path.dirname(input.pageImagesZipPath), { recursive: true });
+      await fs.promises.writeFile(input.pageImagesZipPath, zip.toBuffer());
+      await input.onProgress?.({ status: 'rendering', pageCount: probe.pageCount, pageDone: probe.pageCount });
+    }
+
     if (!probe.outline.length) warnings.push('文档没有可用的标题书签，未生成书签');
     const hasAnyText = probe.pages.some((page: PdfPageContent) => page.texts.length > 0) || ocrByPage.size > 0;
     if (!hasAnyText) warnings.push('本 PDF 没有可提取的正文文字，且未识别到图片文字，生成的文件只包含页面图片');
@@ -263,6 +288,7 @@ export async function convertToDualLayerPdf(input: ConvertToDualLayerInput): Pro
   } catch (error) {
     await writer?.abort().catch(() => undefined);
     await (ocrRunner as OcrRunner | null)?.close().catch(() => undefined);
+    if (input.pageImagesZipPath) await fs.promises.rm(input.pageImagesZipPath, { force: true }).catch(() => undefined);
     throw error;
   }
 }

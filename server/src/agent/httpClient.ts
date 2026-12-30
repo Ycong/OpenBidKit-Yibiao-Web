@@ -159,7 +159,8 @@ export async function requestJson(
     if (options.dispatcher) {
       fetchOptions.dispatcher = options.dispatcher;
     }
-    const fetchImpl = options.dispatcher ? undiciFetch : fetch;
+    // undici 与全局 fetch 的 RequestInit 类型不同源，统一按全局 fetch 签名调用。
+    const fetchImpl = (options.dispatcher ? undiciFetch : fetch) as typeof fetch;
     response = (await fetchImpl(`${server.baseUrl}${routePath}`, fetchOptions as RequestInit)) as Response;
 
     const data = await readJsonResponse(response, `OpenCode 请求失败：${routePath}`);

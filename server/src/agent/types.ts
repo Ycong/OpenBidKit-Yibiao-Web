@@ -18,6 +18,10 @@ export interface AgentActivityEvent {
   stage?: string;
   message?: string;
   source?: string;
+  /** 活动时间戳（runtime 注入） */
+  at?: string;
+  /** 活动所属任务 id（runtime 注入） */
+  task_id?: string;
   /** visible=false 的活动只驱动看门狗（不展示给用户），如 http 层心跳 */
   visible?: boolean;
   /** activity=false 表示非"实质活动"（不重置 idle 计时） */
@@ -78,6 +82,12 @@ export interface AgentRunTaskPayload {
   };
   /** pi: 当前任务所属项目 id（ask-user 提问经 SSE agent-question 通道回传该项目浏览器）；opencode 忽略 */
   project_id?: number;
+  /** pi: 是否允许最终总结；false 时关闭总结，要求 Agent 通过 task_complete 标记完成 */
+  summary_enabled?: boolean;
+  /** pi: 本轮指定结束工具（如 write），该工具成功并标记完成后直接结束本轮 */
+  is_final_tool_call?: (part: any) => boolean;
+  /** pi: 额外工作区约定（诊断任务用于声明只读/可写路径例外） */
+  workspace_instructions?: string;
 }
 
 export interface AgentRetryAttempt {

@@ -109,6 +109,42 @@ test('runIllustrationStage 未达到配额时不调用模型', async () => {
   assert.equal(called, 0);
 });
 
+test('runIllustrationStage 传入 imageLayout 时按布局份额限制每节规划张数', async () => {
+  const prompts: string[] = [];
+  const result = await runIllustrationStage({
+    workspaceDir: os.tmpdir(),
+    ai: {
+      collectJsonResponse: async (request: Record<string, unknown>) => {
+        const messages = (request.messages || []) as Array<{ content?: string }>;
+        prompts.push(String(messages[0]?.content || ''));
+        return { figures: [] };
+      },
+      chat: async () => '',
+    },
+    sections: [
+      { id: 's1', title: '第一节', content: '第一节正文。' },
+      { id: 's2', title: '第二节', content: '第二节正文。' },
+    ],
+    maxFigures: 2,
+    imageLayout: { imageQuantity: 60, useSingleImageLayout: true, useImageTextLayout: false, useThreeImagesLayout: false, useFourImagesLayout: false },
+  });
+  assert.equal(result.ran, true);
+  assert.deepEqual(result.imageLayoutQuota, {
+    total_groups: 2,
+    single: 2,
+    imageText: 0,
+    threeImages: 0,
+    fourImages: 0,
+    assignments: [
+      { sectionId: 's1', layout: 'single', maxFigures: 1 },
+      { sectionId: 's2', layout: 'single', maxFigures: 1 },
+    ],
+  });
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0], /每个小节最多 1 张图/);
+  assert.match(prompts[1], /每个小节最多 1 张图/);
+});
+
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const HTML_SOURCE = '<div style="display:flex;flex-direction:column;height:100%;font-family:sans-serif;"><h2 style="font-size:32px;margin:0 0 16px;">实施进度甘特图</h2><div style="flex:1;background:#eff6ff;border:1px solid #1d4ed8;border-radius:8px;padding:16px;font-size:26px;">设计 采购 施工 调试 验收</div></div>';
 

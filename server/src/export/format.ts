@@ -1,6 +1,7 @@
 // 导出格式纯工具与类型（移植自 client/electron/services/exportService.cjs 的常量与无副作用函数）。
 // docx 耦合的常量（如 ORDERED_LIST_WORD_STYLES 引用 LevelFormat）放在 docxBuilder.ts。
-import type { AlignmentType } from 'docx';
+// docx 将 AlignmentType 导出为运行时常量对象；此处仅借用其值联合类型，不引入运行时依赖。
+type AlignmentType = (typeof import('docx').AlignmentType)[keyof typeof import('docx').AlignmentType];
 
 // ── 中文字号 → half-pt（docx size 单位是 half-point）────────────────────────
 export const SIZE_TO_HALF_PT: Record<string, number> = {

@@ -278,6 +278,7 @@ export function buildFrameworkPlan(
       label: flow.label,
       executorType: flow.flowId === 'flow:audit' ? 'web-consistency'
         : flow.flowId === 'flow:layout-check' ? 'web-layout'
+          : flow.flowId === 'flow:table-cleanup' ? 'web-table-cleanup'
           : flow.flowId === 'flow:restore' ? 'legacy-only'
             : 'web-export',
       outputKind: 'none',

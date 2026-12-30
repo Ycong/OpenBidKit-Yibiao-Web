@@ -8,6 +8,8 @@ const imageModelProviders = ['jinlong', 'volcengine', 'google-ai-studio', 'agnes
 const aiRequestModes = ['normal', 'stream'];
 const updateChannels = ['github', 'cloudflare'];
 const DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT = 400000;
+const DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT = 128000;
+const DEFAULT_TEXT_TEMPERATURE = 0.7;
 const DEFAULT_TEXT_CONCURRENCY_LIMIT = (() => {
   const raw = Number(process.env.AI_TEXT_CONCURRENCY_LIMIT);
   return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 24;
@@ -41,6 +43,10 @@ const defaultTextModelProfiles: any = {
     base_url: textProviderBaseUrls.jinlong,
     model_name: 'gpt-3.5-turbo',
     multimodal_enabled: false,
+    reasoning_effort: '',
+    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
+    temperature_enabled: false,
+    temperature: DEFAULT_TEXT_TEMPERATURE,
     context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
     concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
     request_mode: 'stream',
@@ -50,6 +56,10 @@ const defaultTextModelProfiles: any = {
     base_url: textProviderBaseUrls.volcengine,
     model_name: '',
     multimodal_enabled: false,
+    reasoning_effort: '',
+    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
+    temperature_enabled: false,
+    temperature: DEFAULT_TEXT_TEMPERATURE,
     context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
     concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
     request_mode: 'stream',
@@ -59,6 +69,10 @@ const defaultTextModelProfiles: any = {
     base_url: textProviderBaseUrls.deepseek,
     model_name: '',
     multimodal_enabled: false,
+    reasoning_effort: '',
+    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
+    temperature_enabled: false,
+    temperature: DEFAULT_TEXT_TEMPERATURE,
     context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
     concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
     request_mode: 'stream',
@@ -68,6 +82,10 @@ const defaultTextModelProfiles: any = {
     base_url: textProviderBaseUrls.agnes,
     model_name: '',
     multimodal_enabled: false,
+    reasoning_effort: '',
+    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
+    temperature_enabled: false,
+    temperature: DEFAULT_TEXT_TEMPERATURE,
     context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
     concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
     request_mode: 'stream',
@@ -77,6 +95,10 @@ const defaultTextModelProfiles: any = {
     base_url: '',
     model_name: '',
     multimodal_enabled: false,
+    reasoning_effort: '',
+    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
+    temperature_enabled: false,
+    temperature: DEFAULT_TEXT_TEMPERATURE,
     context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
     concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
     request_mode: 'stream',
@@ -89,6 +111,10 @@ const legacyTextModelProfiles: any = {
     base_url: 'https://api.longcat.chat/openai/v1',
     model_name: '',
     multimodal_enabled: false,
+    reasoning_effort: '',
+    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
+    temperature_enabled: false,
+    temperature: DEFAULT_TEXT_TEMPERATURE,
     context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
     concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
     request_mode: 'stream',
@@ -339,6 +365,29 @@ function normalizeTextRequestQueueLimit(value: any, fallback = DEFAULT_TEXT_REQU
   return Number.isFinite(number) && number > 0 ? Math.round(number) : fallback;
 }
 
+// 归一化文本模型输出上限（正数才生效）。
+function normalizeTextOutputTokenLimit(value: any, fallback = DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT): number {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
+}
+
+// 归一化文本模型温度，OpenAI Like 接口通用范围为 0-2。
+function normalizeTextTemperature(value: any, fallback = DEFAULT_TEXT_TEMPERATURE): number {
+  if (value === '' || value === null || value === undefined) return fallback;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= 2 ? number : fallback;
+}
+
+// 归一化文本模型温度开关。
+function normalizeTextTemperatureEnabled(value: any, fallback = false): boolean {
+  return value === undefined ? fallback : Boolean(value);
+}
+
+// 归一化文本模型思考强度；空字符串表示不发送该参数。
+function normalizeReasoningEffort(value: any, fallback = ''): string {
+  return value === undefined || value === null ? fallback : String(value).trim();
+}
+
 function normalizeImageConcurrencyLimit(value: any, fallback = DEFAULT_IMAGE_CONCURRENCY_LIMIT): number {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? Math.round(number) : fallback;
@@ -355,6 +404,10 @@ function normalizeTextModelProfile(provider: any, profile: any): any {
     base_url: sourceBaseUrl,
     model_name: source.model_name !== undefined ? source.model_name : defaults.model_name,
     multimodal_enabled: typeof source.multimodal_enabled === 'boolean' ? source.multimodal_enabled : defaults.multimodal_enabled,
+    reasoning_effort: normalizeReasoningEffort(source.reasoning_effort, defaults.reasoning_effort),
+    output_token_limit: normalizeTextOutputTokenLimit(source.output_token_limit, defaults.output_token_limit),
+    temperature_enabled: normalizeTextTemperatureEnabled(source.temperature_enabled, defaults.temperature_enabled),
+    temperature: normalizeTextTemperature(source.temperature, defaults.temperature),
     context_length_limit: normalizeTextContextLengthLimit(source.context_length_limit, defaults.context_length_limit),
     concurrency_limit: normalizeTextConcurrencyLimit(source.concurrency_limit, defaults.concurrency_limit),
     request_mode: normalizeAiRequestMode(source.request_mode, defaults.request_mode),
@@ -386,6 +439,10 @@ function textProfileFromFlatConfig(source: any, fallback: any, provider: any): a
     base_url: sourceBaseUrl,
     model_name: source.model_name !== undefined ? source.model_name : fallback.model_name,
     multimodal_enabled: typeof source.multimodal_enabled === 'boolean' ? source.multimodal_enabled : fallback.multimodal_enabled,
+    reasoning_effort: normalizeReasoningEffort(source.reasoning_effort !== undefined ? source.reasoning_effort : fallback.reasoning_effort, fallback.reasoning_effort),
+    output_token_limit: normalizeTextOutputTokenLimit(source.output_token_limit !== undefined ? source.output_token_limit : fallback.output_token_limit, fallback.output_token_limit),
+    temperature_enabled: normalizeTextTemperatureEnabled(source.temperature_enabled !== undefined ? source.temperature_enabled : fallback.temperature_enabled, fallback.temperature_enabled),
+    temperature: normalizeTextTemperature(source.temperature !== undefined ? source.temperature : fallback.temperature, fallback.temperature),
     context_length_limit: normalizeTextContextLengthLimit(source.context_length_limit !== undefined ? source.context_length_limit : fallback.context_length_limit, fallback.context_length_limit),
     concurrency_limit: normalizeTextConcurrencyLimit(source.concurrency_limit !== undefined ? source.concurrency_limit : fallback.concurrency_limit, fallback.concurrency_limit),
     request_mode: normalizeAiRequestMode(source.request_mode !== undefined ? source.request_mode : fallback.request_mode, fallback.request_mode),
@@ -420,6 +477,10 @@ function textProfileFromUnknownProvider(source: any, sourceProvider: any, fallba
     multimodal_enabled: typeof (source.multimodal_enabled ?? selectedProfile?.multimodal_enabled) === 'boolean'
       ? (source.multimodal_enabled ?? selectedProfile?.multimodal_enabled)
       : fallback.multimodal_enabled,
+    reasoning_effort: normalizeReasoningEffort(source.reasoning_effort ?? selectedProfile?.reasoning_effort, fallback.reasoning_effort),
+    output_token_limit: normalizeTextOutputTokenLimit(source.output_token_limit !== undefined ? source.output_token_limit : selectedProfile?.output_token_limit ?? fallback.output_token_limit, fallback.output_token_limit),
+    temperature_enabled: normalizeTextTemperatureEnabled(source.temperature_enabled ?? selectedProfile?.temperature_enabled, fallback.temperature_enabled),
+    temperature: normalizeTextTemperature(source.temperature !== undefined ? source.temperature : selectedProfile?.temperature ?? fallback.temperature, fallback.temperature),
     context_length_limit: normalizeTextContextLengthLimit(pickTextProfileField(source.context_length_limit, selectedProfile?.context_length_limit, fallback.context_length_limit), fallback.context_length_limit),
     concurrency_limit: normalizeTextConcurrencyLimit(pickTextProfileField(source.concurrency_limit, selectedProfile?.context_length_limit, fallback.concurrency_limit), fallback.concurrency_limit),
     request_mode: normalizeAiRequestMode(pickTextProfileField(source.request_mode, selectedProfile?.request_mode, fallback.request_mode), fallback.request_mode),
@@ -701,6 +762,10 @@ export function normalizeConfig(config?: any): any {
     base_url: activeTextProfile.base_url,
     model_name: activeTextProfile.model_name,
     multimodal_enabled: activeTextProfile.multimodal_enabled,
+    reasoning_effort: activeTextProfile.reasoning_effort,
+    output_token_limit: activeTextProfile.output_token_limit,
+    temperature_enabled: activeTextProfile.temperature_enabled,
+    temperature: activeTextProfile.temperature,
     context_length_limit: activeTextProfile.context_length_limit,
     concurrency_limit: activeTextProfile.concurrency_limit,
     text_request_queue_limit: normalizeTextRequestQueueLimit(source.text_request_queue_limit),

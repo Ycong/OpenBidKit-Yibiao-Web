@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { WordLayoutMeasurer } from '../openxml/wordLayout';
+import { analyzeLayoutGaps, measureDocxLayoutGaps, type LayoutPage, type LayoutParagraph, type WordLayoutJson } from './layoutGaps';
+
+function normalParagraph(id: string, y: number, lineCount = 2, overrides: Partial<LayoutParagraph> = {}): LayoutParagraph {
+  const lines = Array.from({ length: lineCount }, (_, index) => ({
+    box: { x: 0, y: y + index * 20, width: 460, height: 20 },
+    spans: [{ text: '这是正文内容用于估算每行字数' }],
+  }));
+  return {
+    kind: 'paragraph',
+    paragraphId: id,
+    box: { x: 0, y, width: 460, height: lineCount * 20 },
+    lines,
+    styleId: 'Normal',
+    ...overrides,
+  };
+}
+
+function layoutWith(nextFragment: LayoutParagraph, lastBottom = 200): WordLayoutJson {
+  const page1: LayoutPage = {
+    index: 0,
+    contentBox: { x: 0, y: 0, width: 500, height: 700 },
+    fragments: [
+      normalParagraph('p1', 60, 4),
+      normalParagraph('p2', Math.max(140, lastBottom - 40), 2),
+    ],
+  };
+  const page2: LayoutPage = {
+    index: 1,
+    contentBox: { x: 0, y: 0, width: 500, height: 700 },
+    fragments: [nextFragment],
+  };
+  return { pages: [page1, page2] } as WordLayoutJson;
+}
+
+test('analyzeLayoutGaps：检出页尾大留白，估算可补字数与上下文', () => {
+  const layout = layoutWith(normalParagraph('next', 40, 2));
+  const gaps = analyzeLayoutGaps(layout);
+  assert.equal(gaps.length, 1);
+  assert.equal(gaps[0].page, 1);
+  assert.equal(gaps[0].column, 1);
+  assert.ok(gaps[0].gap_cm > 12);
+  assert.ok(gaps[0].suggested_words > 100);
+  assert.equal(gaps[0].preceding_text, '这是正文内容用于估算每行字数这是正文内容用于估算每行字数');
+  assert.match(gaps[0].next_text, /这是正文内容/);
+  assert.equal(gaps[0].paragraph_id, 'next');
+});
+
+test('analyzeLayoutGaps：跳过章节标题、显式分页、续片与小留白', () => {
+  // 下一章标题不补写
+  assert.deepEqual(analyzeLayoutGaps(layoutWith(normalParagraph('next', 40, 2, { styleId: 'Heading1' }))), []);
+  // outlineLevel 标题不补写
+  assert.deepEqual(analyzeLayoutGaps(layoutWith(normalParagraph('next', 40, 2, { outlineLevel: 0 }))), []);
+  // 显式分页不补写
+  assert.deepEqual(analyzeLayoutGaps(layoutWith(normalParagraph('next', 40, 2, {
+    props: [{ localName: 'pageBreakBefore' }],
+  }))), []);
+  // 跨页续片不补写
+  assert.deepEqual(analyzeLayoutGaps(layoutWith(normalParagraph('next', 40, 2, { fragmentIndex: 1 }))), []);
+  // 页尾只剩不到 3cm 不补写
+  const smallGap = layoutWith(normalParagraph('next', 40, 2), 680);
+  assert.deepEqual(analyzeLayoutGaps(smallGap), []);
+});
+
+test('analyzeLayoutGaps：只处理标题行下方的正文段落，空页与无正文样本跳过', () => {
+  const empty = { pages: [
+    { index: 0, contentBox: { x: 0, y: 0, width: 500, height: 700 }, fragments: [] },
+    { index: 1, contentBox: { x: 0, y: 0, width: 500, height: 700 }, fragments: [] },
+  ] } as WordLayoutJson;
+  assert.deepEqual(analyzeLayoutGaps(empty), []);
+  const noLines = {
+    pages: [
+      { index: 0, contentBox: { x: 0, y: 0, width: 500, height: 700 }, fragments: [{ kind: 'paragraph', box: { x: 0, y: 60, width: 460, height: 100 }, lines: [] }] },
+      { index: 1, contentBox: { x: 0, y: 0, width: 500, height: 700 }, fragments: [normalParagraph('next', 40, 2)] },
+    ],
+  } as WordLayoutJson;
+  assert.deepEqual(analyzeLayoutGaps(noLines), []);
+});
+
+test('measureDocxLayoutGaps：通过测量器读取完整布局并关闭资源，取消时抛 AbortError', async () => {
+  const layout = layoutWith(normalParagraph('next', 40, 2));
+  let closed = 0;
+  const measurer: WordLayoutMeasurer = {
+    async readWordPageAnchors() { throw new Error('不应调用'); },
+    async readLayout() { return layout as unknown as Record<string, unknown>; },
+    async close() { closed += 1; },
+  };
+  const gaps = await measureDocxLayoutGaps(Buffer.from('docx'), { createMeasurer: async () => measurer });
+  assert.equal(gaps.length, 1);
+  assert.equal(closed, 1);
+
+  const noLayout: WordLayoutMeasurer = {
+    async readWordPageAnchors() { throw new Error('不应调用'); },
+    async close() {},
+  };
+  await assert.rejects(() => measureDocxLayoutGaps(Buffer.from('docx'), { createMeasurer: async () => noLayout }), /不支持留白检测/);
+
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    () => measureDocxLayoutGaps(Buffer.from('docx'), { signal: controller.signal, createMeasurer: async () => measurer }),
+    (error: Error) => error.name === 'AbortError',
+  );
+});

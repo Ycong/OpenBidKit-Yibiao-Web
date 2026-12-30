@@ -19,7 +19,7 @@ test('没有歧义候选时不调用 Pi Agent', async () => {
 });
 
 test('歧义候选通过一次受约束 Pi 调用返回分类', async () => {
-  let payload: Record<string, unknown> | null = null;
+  let payload = null as unknown as Record<string, unknown> | null;
   const result = await classifyAmbiguities({
     projectId: 10,
     candidates: candidates as never,

@@ -91,6 +91,31 @@ test('locateChaptersInBlocks: rule-page 章节带 rule_page 标记', () => {
   assert.equal(chapters[0].content_mode, 'rule-page');
 });
 
+test('locateChaptersInBlocks: 优先按 v2 source 的块区间定位，无效区间回退标题并告警', () => {
+  const located = locateChaptersInBlocks([
+    {
+      id: 'stable-source',
+      title: '资格证明文件',
+      contentMode: 'template-fill',
+      source: { start: 2, end: 5 },
+    },
+    {
+      id: 'invalid-source',
+      title: '投标函',
+      contentMode: 'bid-letter',
+      source: { start: 80, end: 90 },
+    },
+  ], sources);
+  assert.equal(located.chapters.length, 2);
+  assert.equal(located.chapters[0].id, 'stable-source');
+  assert.equal(located.chapters[0].startBlock, 2);
+  assert.equal(located.chapters[0].endBlock, 5);
+  assert.equal(located.chapters[0].source, 'technical-plan/tender-originals/tender-01.docx');
+  assert.equal(located.chapters[1].id, 'invalid-source');
+  assert.equal(located.chapters[1].startBlock, 0);
+  assert.ok(located.warnings.some((warning) => /source 区间.*无效.*回退标题定位/.test(warning)));
+});
+
 test('locateChaptersInBlocks: 同一起点重复命中时后者跳过并告警', () => {
   const { chapters, warnings } = locateChaptersInBlocks([
     { id: '1', title: '投标函', contentMode: 'bid-letter' },

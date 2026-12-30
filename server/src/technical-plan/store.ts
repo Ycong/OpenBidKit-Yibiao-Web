@@ -91,6 +91,8 @@ export interface OutlineItem {
   outlineAttribute?: string;
   contentMode?: string;
   contentModeNote?: string;
+  /** 仅 rule-page 叶子：规则表的应答依据（technical / business / both）。 */
+  ruleBasis?: string;
   isMirror?: boolean;
   mirrorSourceText?: string;
   content?: string;
@@ -111,6 +113,7 @@ export interface TechnicalPlanState {
   tenderFile: Record<string, unknown> | null;
   tenderFiles: Record<string, unknown>[];
   originalPlanFile: Record<string, unknown> | null;
+  pricedBoqFile: Record<string, unknown> | null;
   projectOverview: string;
   techRequirements: string;
   bidAnalysisMode: string;
@@ -131,8 +134,15 @@ export interface TechnicalPlanState {
   referenceKnowledgeDocumentIds: string[];
   bidSectionExtractionTask?: BackgroundTaskState;
   bidAnalysisTask?: BackgroundTaskState;
+  bidTemplateExtractionTask?: BackgroundTaskState;
+  bidTemplateRuleTablesTask?: BackgroundTaskState;
+  bidTemplateAutoFillTask?: BackgroundTaskState;
+  businessTablesGenerationTask?: BackgroundTaskState;
   outlineGenerationTask?: BackgroundTaskState;
+  outlineNodeClassificationTask?: BackgroundTaskState;
+  outlineAdjustmentTask?: BackgroundTaskState;
   globalFactsTask?: BackgroundTaskState;
+  globalFactsAdjustmentTask?: BackgroundTaskState;
   globalFacts: GlobalFactGroupState[];
   contentGenerationTask?: BackgroundTaskState;
   contentGenerationOptions?: unknown;
@@ -155,6 +165,7 @@ const INITIAL_STATE = {
   tenderFile: null,
   tenderFiles: [],
   originalPlanFile: null,
+  pricedBoqFile: null,
   projectOverview: '',
   techRequirements: '',
   bidAnalysisMode: 'key',
@@ -265,8 +276,15 @@ function getBidAnalysisTasks(mode: 'full' | 'key', outlineMode: string = 'aligne
 const TASK_FIELD_TYPES: Record<string, string> = {
   bidSectionExtractionTask: 'bid-section-extraction',
   bidAnalysisTask: 'bid-analysis',
+  bidTemplateExtractionTask: 'bid-template-extraction',
+  bidTemplateRuleTablesTask: 'bid-template-rule-tables',
+  bidTemplateAutoFillTask: 'bid-template-auto-fill',
+  businessTablesGenerationTask: 'business-tables-generation',
   outlineGenerationTask: 'outline-generation',
+  outlineNodeClassificationTask: 'outline-node-classification',
+  outlineAdjustmentTask: 'outline-adjustment',
   globalFactsTask: 'global-facts-generation',
+  globalFactsAdjustmentTask: 'global-facts-adjustment',
   contentGenerationTask: 'content-generation',
   bidDocumentAdjustmentTask: 'bid-document-adjustment',
 };
@@ -539,6 +557,7 @@ function flattenOutlineItems(items: OutlineItem[] | undefined, parentNodeId: str
       outline_attribute: normalizeOutlineAttribute(item?.outlineAttribute),
       content_mode: normalizeOutlineContentMode(item?.contentMode),
       content_mode_note: item?.contentModeNote ? String(item.contentModeNote) : null,
+      rule_basis: item?.ruleBasis ? String(item.ruleBasis) : null,
     });
     if (item?.children?.length) {
       rows.push(...flattenOutlineItems(item.children, nodeId, level + 1));
@@ -696,7 +715,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     return acc;
   }
 
-  async function loadOutlineData(projectId: number, meta: { outlineProjectName: string | null; outlineProjectOverview: string | null }, client: Db = prisma): Promise<OutlineData | null> {
+  async function loadOutlineData(projectId: number, meta: { outlineProjectName: string | null; outlineProjectOverview: string | null; outlineWordControlOptionsJson?: unknown; outlineWordControlSnapshotJson?: unknown }, client: Db = prisma): Promise<OutlineData | null> {
     const rows = await client.technicalPlanOutlineNode.findMany({
       where: { projectId },
       orderBy: [{ level: 'asc' }, { parentNodeId: 'asc' }, { sortOrder: 'asc' }],
@@ -717,6 +736,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
         outlineAttribute: normalizeOutlineAttribute(row.outlineAttribute),
         contentMode: normalizeOutlineContentMode(row.contentMode),
         contentModeNote: row.contentModeNote || undefined,
+        ruleBasis: row.ruleBasis || undefined,
         children: [],
       });
     }
@@ -893,6 +913,19 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
           updatedAt: meta.updatedAt,
         }
       : null;
+    const pricedBoqFile = meta.pricedBoqMarkdownPath
+      ? {
+          fileName: meta.pricedBoqFileName || '已标价工程量清单',
+          markdownPath: meta.pricedBoqMarkdownPath,
+          markdownChars: Number(meta.pricedBoqMarkdownChars || 0),
+          contentHash: meta.pricedBoqMarkdownHash || '',
+          parserLabel: meta.pricedBoqParserLabel || undefined,
+          sourcePath: meta.pricedBoqSourcePath || undefined,
+          sourceKind: meta.pricedBoqSourceKind === 'pdf' || meta.pricedBoqSourceKind === 'docx' ? meta.pricedBoqSourceKind : undefined,
+          importedAt: meta.pricedBoqImportedAt || undefined,
+          updatedAt: meta.updatedAt,
+        }
+      : null;
 
     return {
       ...INITIAL_STATE,
@@ -901,6 +934,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
       tenderFile,
       tenderFiles,
       originalPlanFile,
+      pricedBoqFile,
       projectOverview: bidAnalysisTasks.projectOverview?.status === 'success' ? bidAnalysisTasks.projectOverview.content : '',
       techRequirements: bidAnalysisTasks.techRequirements?.status === 'success' ? bidAnalysisTasks.techRequirements.content : '',
       bidAnalysisMode,
@@ -1127,6 +1161,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
           outlineAttribute: row.outline_attribute as string,
           contentMode: row.content_mode as string,
           contentModeNote: (row.content_mode_note as string | null) ?? null,
+          ruleBasis: (row.rule_basis as string | null) ?? null,
           updatedAt: ts,
         })),
       });
@@ -1996,11 +2031,309 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     })).filter((file) => file.id);
   }
 
+  // ---- P0-1 文件管理补齐：移除单份招标 / 移除原方案 / 已标价工程量清单导入移除 ----
+
+  // 对齐桌面 removeTenderDocument（technicalPlanStore.cjs:2976-3030）：
+  // 移除单份招标分源 → 剩余分源重合并写 tender.md/tender-original.md 并清空下游；最后一份移除则清空全部招标状态。
+  async function removeTenderDocument(projectId: number, sourceId: string): Promise<ImportResult> {
+    const meta = await ensureMetaRow(projectId);
+    const existingFiles = loadTenderSourceFiles(meta);
+    const targetId = String(sourceId || '');
+    const removed = existingFiles.find((file) => file.id === targetId);
+    const remainingFiles = existingFiles.filter((file) => file.id !== targetId);
+    if (!targetId || !removed || remainingFiles.length === existingFiles.length) {
+      return { success: false, message: '未找到要删除的招标文件', state: await loadTechnicalPlan(projectId), markdown: '' };
+    }
+    const paths = createWorkspacePaths(projectId);
+
+    // 清理被移除分源的文件副本（markdown + Word 原件）。
+    if (removed.markdownPath) await fs.rm(paths.resolve(String(removed.markdownPath)), { force: true }).catch(() => undefined);
+    if (removed.sourceDocxPath) await fs.rm(paths.resolve(String(removed.sourceDocxPath)), { force: true }).catch(() => undefined);
+
+    if (!remainingFiles.length) {
+      await prisma.$transaction(async (tx) => {
+        await clearDownstreamFromTender(projectId, tx);
+        await updateMeta(
+          projectId,
+          {
+            tenderFileName: null,
+            tenderMarkdownPath: null,
+            tenderMarkdownHash: null,
+            tenderMarkdownChars: 0,
+            tenderOriginalMarkdownPath: null,
+            tenderOriginalMarkdownHash: null,
+            tenderOriginalMarkdownChars: 0,
+            tenderParserLabel: null,
+            tenderImportedAt: null,
+            tenderFilesJson: null,
+            selectedSectionId: null,
+            selectedSectionTitle: null,
+            bidSectionAutoMode: null,
+          },
+          tx,
+        );
+      });
+      await fs.rm(paths.technicalPlanTenderMarkdownPath, { force: true }).catch(() => undefined);
+      await fs.rm(paths.technicalPlanTenderOriginalMarkdownPath, { force: true }).catch(() => undefined);
+      await fs.rm(paths.technicalPlanTenderFilesDir, { recursive: true, force: true }).catch(() => undefined);
+      return { success: true, message: '已移除招标文件', state: await loadTechnicalPlan(projectId), markdown: '' };
+    }
+
+    // 剩余分源重合并。
+    const sourceFiles: Array<Record<string, unknown>> = [];
+    const markdowns: string[] = [];
+    for (const file of remainingFiles) {
+      const content = String(await readTenderSourceMarkdown(projectId, String(file.id)) || '').trim();
+      if (!content) continue;
+      markdowns.push(content);
+      sourceFiles.push({
+        ...file,
+        markdownChars: content.length,
+      });
+    }
+    const markdown = combineTenderMarkdown(markdowns);
+    if (!markdown) {
+      return { success: false, message: '剩余招标文件内容为空，无法重合并', state: await loadTechnicalPlan(projectId), markdown: '' };
+    }
+    const fileName = sourceFiles.length > 1 ? `${sourceFiles.length} 份招标文件` : String(sourceFiles[0]?.fileName || '未命名文件');
+    const parserLabel = sourceFiles.length > 1 ? null : (sourceFiles[0]?.parserLabel as string | undefined) || null;
+    await writeMarkdownFile(paths.technicalPlanTenderMarkdownPath, markdown, 'tender');
+    await writeMarkdownFile(paths.technicalPlanTenderOriginalMarkdownPath, markdown, 'tender-original');
+    const tenderMarkdownRelativePath = paths.relativize(paths.technicalPlanTenderMarkdownPath);
+    const tenderOriginalRelativePath = paths.relativize(paths.technicalPlanTenderOriginalMarkdownPath);
+    await prisma.$transaction(async (tx) => {
+      await clearDownstreamFromTender(projectId, tx);
+      await updateMeta(
+        projectId,
+        {
+          tenderFileName: fileName,
+          tenderMarkdownPath: tenderMarkdownRelativePath,
+          tenderMarkdownHash: shortHash(markdown),
+          tenderMarkdownChars: markdown.length,
+          tenderOriginalMarkdownPath: tenderOriginalRelativePath,
+          tenderOriginalMarkdownHash: shortHash(markdown),
+          tenderOriginalMarkdownChars: markdown.length,
+          tenderParserLabel: parserLabel,
+          tenderImportedAt: now(),
+          tenderFilesJson: jsonOrNull(sourceFiles),
+          bidSectionAutoMode: null,
+        },
+        tx,
+      );
+    });
+    return { success: true, message: '已移除招标文件', state: await loadTechnicalPlan(projectId), markdown };
+  }
+
+  // 对齐桌面 removeOriginalPlanDocument（technicalPlanStore.cjs:3123-3151）。
+  async function removeOriginalPlanDocument(projectId: number): Promise<{ success: boolean; message: string; state: TechnicalPlanState }> {
+    const meta = await ensureMetaRow(projectId);
+    if (!meta.originalPlanMarkdownPath) {
+      return { success: true, message: '当前没有已上传的原方案', state: await loadTechnicalPlan(projectId) };
+    }
+    const paths = createWorkspacePaths(projectId);
+    const filePath = paths.resolve(meta.originalPlanMarkdownPath);
+    await prisma.$transaction(async (tx) => {
+      await updateMeta(
+        projectId,
+        {
+          originalPlanFileName: null,
+          originalPlanMarkdownPath: null,
+          originalPlanMarkdownHash: null,
+          originalPlanMarkdownChars: 0,
+          originalPlanParserLabel: null,
+          originalPlanImportedAt: null,
+          outlineExpansionMode: 'ai-complement',
+        },
+        tx,
+      );
+    });
+    await fs.rm(filePath, { force: true }).catch(() => undefined);
+    return { success: true, message: '已移除原方案', state: await loadTechnicalPlan(projectId) };
+  }
+
+  // 读取已标价工程量清单解析 markdown。
+  async function readPricedBoqMarkdown(projectId: number): Promise<string> {
+    const meta = await ensureMetaRow(projectId);
+    if (!meta.pricedBoqMarkdownPath) return '';
+    const paths = createWorkspacePaths(projectId);
+    try {
+      return await fs.readFile(paths.resolve(meta.pricedBoqMarkdownPath), 'utf-8');
+    } catch {
+      return '';
+    }
+  }
+
+  // 变更已标价工程量清单时，仅使 priced-boq 小节正文失效，保留其余已完成正文小节。
+  async function invalidatePricedBoqSections(projectId: number, tx: Db): Promise<void> {
+    const boqNodes = await tx.technicalPlanOutlineNode.findMany({
+      where: { projectId, contentMode: 'priced-boq' },
+      select: { nodeId: true },
+    });
+    const boqIds = boqNodes.map((node) => node.nodeId).filter(Boolean);
+    if (!boqIds.length) return;
+    await tx.technicalPlanOutlineNode.updateMany({
+      where: { projectId, nodeId: { in: boqIds } },
+      data: { content: '', updatedAt: now() },
+    });
+    await tx.technicalPlanContentSection.deleteMany({ where: { projectId, nodeId: { in: boqIds } } });
+    await tx.technicalPlanContentPlan.deleteMany({ where: { projectId, nodeId: { in: boqIds } } });
+  }
+
+  // 对齐桌面 importPricedBoqDocument（technicalPlanStore.cjs:3231+）：仅支持 .pdf / .docx / .doc。
+  async function importPricedBoqDocument(projectId: number, docs: ParsedImport[]): Promise<ImportResult> {
+    const doc = docs?.[0];
+    const markdown = String(doc?.markdown || '').trim();
+    if (!doc || !markdown) {
+      return { success: false, message: '未导入文件', state: await loadTechnicalPlan(projectId), markdown: '' };
+    }
+    const fileName = doc.fileName || '已标价工程量清单';
+    const ext = path.extname(fileName).toLowerCase();
+    if (!['.pdf', '.docx', '.doc'].includes(ext)) {
+      return { success: false, message: '已标价工程量清单仅支持 .pdf / .docx / .doc 文件', state: await loadTechnicalPlan(projectId), markdown: '' };
+    }
+    const paths = createWorkspacePaths(projectId);
+    const sourceKind = ext === '.pdf' ? 'pdf' : 'docx';
+    const markdownRelPath = 'technical-plan/priced-boq.md';
+    const sourceRelPath = sourceKind === 'pdf' ? 'technical-plan/priced-boq-source.pdf' : 'technical-plan/priced-boq-source.docx';
+    const otherSourceRelPath = sourceKind === 'pdf' ? 'technical-plan/priced-boq-source.docx' : 'technical-plan/priced-boq-source.pdf';
+
+    await writeMarkdownFile(paths.resolve(markdownRelPath), markdown, 'priced-boq');
+    let hasSource = false;
+    if (doc.originalBytes?.length) {
+      await fs.mkdir(path.dirname(paths.resolve(sourceRelPath)), { recursive: true });
+      await fs.writeFile(paths.resolve(sourceRelPath), doc.originalBytes);
+      hasSource = true;
+    }
+    // 清理另一格式残留副本（或本次无原件时的旧副本）。
+    await fs.rm(paths.resolve(otherSourceRelPath), { force: true }).catch(() => undefined);
+    if (!hasSource) await fs.rm(paths.resolve(sourceRelPath), { force: true }).catch(() => undefined);
+
+    await prisma.$transaction(async (tx) => {
+      await invalidatePricedBoqSections(projectId, tx);
+      await updateMeta(
+        projectId,
+        {
+          pricedBoqFileName: fileName,
+          pricedBoqMarkdownPath: markdownRelPath,
+          pricedBoqMarkdownHash: doc.hash || shortHash(markdown),
+          pricedBoqMarkdownChars: markdown.length,
+          pricedBoqParserLabel: doc.parserLabel || null,
+          pricedBoqImportedAt: now(),
+          pricedBoqSourcePath: hasSource ? sourceRelPath : null,
+          pricedBoqSourceKind: hasSource ? sourceKind : null,
+        },
+        tx,
+      );
+    });
+    return { success: true, message: '已标价工程量清单已导入', state: await loadTechnicalPlan(projectId), markdown };
+  }
+
+  // 对齐桌面 removePricedBoqDocument：清空 meta 字段 + 删除落盘文件 + 失效 priced-boq 小节。
+  async function removePricedBoqDocument(projectId: number): Promise<{ success: boolean; message: string; state: TechnicalPlanState }> {
+    const meta = await ensureMetaRow(projectId);
+    if (!meta.pricedBoqMarkdownPath) {
+      return { success: true, message: '当前没有已上传的已标价工程量清单', state: await loadTechnicalPlan(projectId) };
+    }
+    const paths = createWorkspacePaths(projectId);
+    await prisma.$transaction(async (tx) => {
+      await invalidatePricedBoqSections(projectId, tx);
+      await updateMeta(
+        projectId,
+        {
+          pricedBoqFileName: null,
+          pricedBoqMarkdownPath: null,
+          pricedBoqMarkdownHash: null,
+          pricedBoqMarkdownChars: 0,
+          pricedBoqParserLabel: null,
+          pricedBoqImportedAt: null,
+          pricedBoqSourcePath: null,
+          pricedBoqSourceKind: null,
+        },
+        tx,
+      );
+    });
+    await fs.rm(paths.resolve('technical-plan/priced-boq.md'), { force: true }).catch(() => undefined);
+    await fs.rm(paths.resolve('technical-plan/priced-boq-source.pdf'), { force: true }).catch(() => undefined);
+    await fs.rm(paths.resolve('technical-plan/priced-boq-source.docx'), { force: true }).catch(() => undefined);
+    return { success: true, message: '已移除已标价工程量清单', state: await loadTechnicalPlan(projectId) };
+  }
+
+  /**
+   * 原子回写独立节点分类任务的结果：仅更新内容分类与 rule-page 应答依据，
+   * 并将来源位置写入 outline-generation 任务的 format_sources / no_format_node_ids（对齐桌面）。
+   * 不清除既有小节正文。
+   */
+  async function applyClassifiedOutlineNodes(
+    projectId: number,
+    classifiedItems: Array<Record<string, unknown>>,
+  ): Promise<Pick<TechnicalPlanState, 'outlineData' | 'outlineGenerationTask'>> {
+    const items = Array.isArray(classifiedItems) ? classifiedItems : [];
+    const allowedRuleBases = new Set(['technical', 'business', 'both']);
+    await prisma.$transaction(async (tx) => {
+      const ts = now();
+      for (const entry of items) {
+        const nodeId = String(entry?.node_id || entry?.nodeId || '').trim();
+        if (!nodeId) continue;
+        const rawMode = entry?.content_mode ?? entry?.contentMode;
+        const mode = normalizeOutlineContentModeValue(rawMode);
+        if (mode === 'unclassified') continue;
+        const rawBasis = String(entry?.rule_basis ?? entry?.ruleBasis ?? '').trim();
+        const ruleBasis = mode === 'rule-page' && allowedRuleBases.has(rawBasis) ? rawBasis : null;
+        await tx.technicalPlanOutlineNode.updateMany({
+          where: { projectId, nodeId },
+          data: { contentMode: mode, ruleBasis, updatedAt: ts },
+        });
+      }
+      if (!items.length) return;
+      const tasks = await loadTasks(projectId, tx);
+      const outlineTask = tasks.outlineGenerationTask;
+      if (!outlineTask) return;
+      const prevStats = outlineTask.stats && typeof outlineTask.stats === 'object'
+        ? outlineTask.stats as Record<string, unknown>
+        : {};
+      const nextFormatSources: Record<string, unknown> = {
+        ...(prevStats.format_sources && typeof prevStats.format_sources === 'object'
+          ? prevStats.format_sources as Record<string, unknown>
+          : {}),
+      };
+      const noFormatSet = new Set<string>(
+        Array.isArray(prevStats.no_format_node_ids) ? prevStats.no_format_node_ids.map((id) => String(id)) : [],
+      );
+      for (const entry of items) {
+        const nodeId = String(entry?.node_id || entry?.nodeId || '').trim();
+        if (!nodeId) continue;
+        if (entry.source && typeof entry.source === 'object') {
+          nextFormatSources[nodeId] = entry.source;
+          noFormatSet.delete(nodeId);
+        } else if (entry.source === null) {
+          delete nextFormatSources[nodeId];
+          noFormatSet.add(nodeId);
+        }
+      }
+      await saveTask(projectId, 'outline-generation', {
+        ...outlineTask,
+        stats: {
+          ...prevStats,
+          format_sources: nextFormatSources,
+          no_format_node_ids: [...noFormatSet],
+        },
+      }, tx);
+    });
+    const plan = await loadTechnicalPlan(projectId);
+    return { outlineData: plan.outlineData, outlineGenerationTask: plan.outlineGenerationTask };
+  }
+
   return {
     loadTechnicalPlan,
     listTenderSourceDocxRelativePaths,
     listTenderSourceFiles,
+    removeTenderDocument,
+    removeOriginalPlanDocument,
+    readPricedBoqMarkdown,
+    importPricedBoqDocument,
+    removePricedBoqDocument,
     updateTechnicalPlan,
+    applyClassifiedOutlineNodes,
     updateStep,
     setWorkflowKind,
     switchWorkflowKind,

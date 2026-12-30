@@ -20,6 +20,7 @@
 import type { TaskRunner } from '../types';
 import { runIllustrationStage } from '../../illustration/stage';
 import { parseHtmlImageTypes } from '../../illustration/plan';
+import { resolveImageLayoutOptions } from '../../illustration/imageLayout';
 import { createWorkspacePaths } from '../../document/paths';
 import {
   isAiQueueScopePausedError,
@@ -4046,6 +4047,7 @@ workspace 文件说明：
       },
       sections: targetSections.map((section: any) => ({ id: section.id, title: section.title, content: section.content })),
       maxFigures,
+      imageLayout: resolveImageLayoutOptions(opts),
       kindBudgets: { ai: aiMax, mermaid: svgMax, html: htmlMax },
       htmlImageTypes,
       replaceExisting: Boolean(options.replaceExisting),

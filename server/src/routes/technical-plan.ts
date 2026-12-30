@@ -158,6 +158,15 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
   app.post('/technical-plan/bid-template/extract', async (req, reply) => {
     const projectId = Number(getProjectId(req));
     const bidTemplate = createBidTemplateService({ prisma });
+    const body = bodyOf(req) || {};
+    const rawSelections = body.sourceSelections ?? body.source_selections ?? body.chapter_sources;
+    const sourceSelections = rawSelections && typeof rawSelections === 'object' && !Array.isArray(rawSelections)
+      ? Object.fromEntries(
+        Object.entries(rawSelections as Record<string, unknown>)
+          .map(([key, value]) => [String(key || '').trim(), typeof value === 'string' ? value.trim() : ''])
+          .filter(([key, value]) => key && value),
+      )
+      : undefined;
     try {
       // AI 语义分类：用项目所有者配置包装 requestJson；AI 不可用或失败时服务内部自动回退本地确定性分类。
       let requestJson: ((request: Record<string, unknown>) => Promise<unknown>) | undefined;
@@ -171,7 +180,7 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
       } catch (error) {
         req.log.warn({ err: error, projectId }, 'bid-template ai config unavailable, fallback to local classification');
       }
-      return await bidTemplate.extractBidTemplate(projectId, { requestJson });
+      return await bidTemplate.extractBidTemplate(projectId, { requestJson, sourceSelections });
     } catch (error) {
       const message = (error as Error).message || '商务模板抽取失败';
       req.log.warn({ err: error, projectId }, 'bid-template extract failed');
@@ -408,6 +417,29 @@ export async function technicalPlanRoutes(app: FastifyInstance, _opts: FastifyPl
     }
     return store.importOriginalPlanDocument(getProjectId(req), docs);
   });
+
+  // P0-1 文件管理补齐：移除单份招标 / 移除原方案 / 已标价工程量清单导入与移除。
+  app.delete('/technical-plan/tender-documents/:sourceId', async (req) =>
+    store.removeTenderDocument(getProjectId(req), (req.params as { sourceId: string }).sourceId),
+  );
+
+  app.delete('/technical-plan/original-plan', async (req) => store.removeOriginalPlanDocument(getProjectId(req)));
+
+  app.post('/technical-plan/priced-boq-document', async (req, reply) => {
+    const { docs, errors, officeMissing } = await collectParsedImports(req);
+    if (!docs.length) {
+      return reply.code(officeMissing ? 415 : 422).send({
+        error: errors.join('; ') || '未导入文件',
+        code: officeMissing ? 'office_backend_missing' : 'parse_failed',
+        officeBackendMissing: officeMissing,
+      });
+    }
+    return store.importPricedBoqDocument(getProjectId(req), docs);
+  });
+
+  app.delete('/technical-plan/priced-boq-document', async (req) => store.removePricedBoqDocument(getProjectId(req)));
+
+  app.get('/technical-plan/priced-boq-markdown', async (req) => store.readPricedBoqMarkdown(getProjectId(req)));
 
   // FS 读（P4-2：从工作区磁盘读回招标/原方案 markdown，可能为空串）
   app.get('/technical-plan/tender-markdown', async (req) => store.readTenderMarkdown(getProjectId(req)));

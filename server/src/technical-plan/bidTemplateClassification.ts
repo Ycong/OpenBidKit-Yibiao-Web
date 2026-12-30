@@ -35,6 +35,8 @@ export interface BidTemplateChapterMeta {
   rule_basis?: string;
   /** 章节抽取来源原件（多份招标 Word 时标明来自哪一份）。 */
   source?: string;
+  /** 多原件场景下该章节在招标原件中可定位到的全部来源（供人工选源）。 */
+  source_candidates?: string[];
   /** 章节在招标原件中的原始纸张方向；C# 缺省时沿用模板底稿末尾分节方向。 */
   orientation?: 'portrait' | 'landscape';
   /** 章节标题段：true 表示标题段带标题书签，false 表示本章没有标题段、导出时按目录标题插入一段。 */

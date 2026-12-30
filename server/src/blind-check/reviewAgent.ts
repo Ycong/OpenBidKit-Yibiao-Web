@@ -36,6 +36,7 @@ export interface ReviewAgentRunInput {
   docxPath?: string;
   inspectImageChat?: (request: BlindCheckImageChatRequest) => Promise<string>;
   agentService?: AgentService;
+  signal?: AbortSignal;
   onActivity?: (message: string) => void;
 }
 
@@ -185,6 +186,7 @@ export async function runBlindCheckReviewAgent(input: ReviewAgentRunInput): Prom
     output_file: REVIEW_OUTPUT_FILE,
     timeout_ms: AGENT_TIMEOUT_MS,
     max_retries: 1,
+    signal: input.signal,
     json_validation_schemas: { [REVIEW_OUTPUT_FILE]: REVIEW_SCHEMA as unknown as object },
     ...(canInspectImages ? {
       create_tools: ({ Type, workspaceDir }: { Type: any; workspaceDir: string }) => [
