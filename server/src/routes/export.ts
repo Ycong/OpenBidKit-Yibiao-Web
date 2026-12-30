@@ -14,6 +14,12 @@ import { createWorkspacePaths } from '../document/paths';
 import { getOpenXmlHelperService } from '../openxml/service';
 import { createTechnicalPlanStore } from '../technical-plan/store';
 import { captureExportFailure } from '../technical-plan/exportFailure';
+import {
+  BID_TEMPLATE_FILLED_NAME,
+  BID_TEMPLATE_SOURCE_NAME,
+  bidTemplateRelativePath,
+  createBidTemplateService,
+} from '../technical-plan/bidTemplate';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -169,6 +175,62 @@ export async function exportRoutes(app: FastifyInstance, _opts: FastifyPluginOpt
       const message = (error as Error).message || '预览生成失败';
       req.log.error({ err: error, projectId }, 'export/preview failed');
       eventBus.emit(projectId, 'export-progress', { requestId: payload.requestId, phase: 'error', progress: 100, message, warnings: [] });
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  // 正文页商务章节 Word 预览：已回填时取 template-filled.docx，未回填时取 template-source.docx，
+  // 按章节块范围切出单章 docx；规则表章节在规则表未生成/未编制时返回 404。
+  app.post('/export/preview-business-chapter', async (req: FastifyRequest, reply: FastifyReply) => {
+    const body = (req as FastifyRequest & { body: unknown }).body as { nodeId?: unknown } | undefined;
+    const nodeId = typeof body?.nodeId === 'string' ? body.nodeId.trim() : '';
+    if (!nodeId) {
+      return reply.code(400).send({ error: '缺少要预览的章节 nodeId' });
+    }
+    const projectId = Number(getProjectId(req));
+    try {
+      const bidTemplate = createBidTemplateService({ prisma });
+      const state = await bidTemplate.readBidTemplateState(projectId);
+      const metaChapters = state.meta?.chapters || [];
+      const fieldChapters = state.fields?.chapters || [];
+      const chapters = state.hasFilled && fieldChapters.length ? fieldChapters : metaChapters;
+      const chapter = chapters.find((item) => String(item.id || '') === nodeId);
+      if (!chapter) {
+        return reply.code(404).send({ error: '未在商务模板中找到该章节' });
+      }
+      if (state.hasFilled) {
+        if (chapter.rule_page && !state.ruleTables.length) {
+          return reply.code(404).send({ error: '该规则表章节尚未完成规则表编制，暂无可预览内容' });
+        }
+      } else if (chapter.rule_page) {
+        return reply.code(404).send({ error: '该规则表章节尚未生成，暂无可预览内容' });
+      }
+      const helper = getOpenXmlHelperService();
+      if (!helper.isAvailable()) {
+        return reply.code(503).send({ error: 'OpenXmlHelper 不可用，无法生成商务章节 Word 预览' });
+      }
+      const input = state.hasFilled
+        ? bidTemplateRelativePath(BID_TEMPLATE_FILLED_NAME)
+        : bidTemplateRelativePath(BID_TEMPLATE_SOURCE_NAME);
+      const buffer = await helper.createTemplateChapterDocx(
+        createWorkspacePaths(projectId).workspaceDir,
+        {
+          input,
+          startBlock: Number(chapter.start_block || 0),
+          endBlock: Number(chapter.end_block || 0),
+        },
+      );
+      const safeName = nodeId.replace(/[^A-Za-z0-9._-]+/g, '_');
+      return reply
+        .header('Content-Type', DOCX_MIME)
+        .header('Content-Disposition', `inline; filename="business-chapter-${safeName}.docx"`)
+        .header('Content-Length', String(buffer.length))
+        .header('Cache-Control', 'no-store')
+        .header('X-Preview-Engine', 'openxml')
+        .send(buffer);
+    } catch (error) {
+      const message = (error as Error).message || '商务章节预览生成失败';
+      req.log.warn({ err: error, projectId, nodeId }, 'export/preview-business-chapter failed');
       return reply.code(400).send({ error: message });
     }
   });
