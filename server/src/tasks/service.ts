@@ -99,7 +99,9 @@ const TASK_DEFINITIONS: Record<string, TaskDefinition> = {
   'bid-template-auto-fill': { label: '商务模板字段 AI 预填', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidTemplateAutoFillTask' },
   'business-tables-generation': { label: '商务表格生成', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'businessTablesGenerationTask' },
   'outline-generation': { label: '目录生成', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'outlineGenerationTask' },
+  'outline-adjustment': { label: '目录AI调整', group: 'technical-plan', groupLabel: '技术方案', step: 3, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'outlineAdjustmentTask' },
   'global-facts-generation': { label: '全局事实设定', group: 'technical-plan', groupLabel: '技术方案', step: 4, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'globalFactsTask' },
+  'global-facts-adjustment': { label: '全局事实AI调整', group: 'technical-plan', groupLabel: '技术方案', step: 4, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'globalFactsAdjustmentTask' },
   'content-generation': { label: '正文生成', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'contentGenerationTask' },
   'bid-document-adjustment': { label: '正文 AI 调整', group: 'technical-plan', groupLabel: '技术方案', step: 5, lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'bidDocumentAdjustmentTask' },
   'rejection-items-extraction': { label: '无效与废标项解析', group: 'rejection-check', groupLabel: '废标项检查', step: 1, lockPolicy: 'group-exclusive', stateKey: 'rejectionCheck', field: 'extractionTask' },
@@ -839,6 +841,14 @@ export class TaskService {
 
   startBusinessTablesGeneration(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
     return this.startTyped(projectId, 'business-tables-generation', payload, {});
+  }
+
+  startOutlineAdjustment(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return this.startTyped(projectId, 'outline-adjustment', payload, {});
+  }
+
+  startGlobalFactsAdjustment(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {
+    return this.startTyped(projectId, 'global-facts-adjustment', payload, {});
   }
 
   startGlobalFactsGeneration(projectId: number, payload?: Record<string, unknown>): Promise<BackgroundTaskState> {

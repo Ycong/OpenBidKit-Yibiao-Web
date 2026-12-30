@@ -69,6 +69,12 @@ function buildApp() {
   taskService.registerRunner('business-tables-generation', async (ctx) => {
     await ctx.updateTask({ status: 'success', progress: 100, logs: ['商务表格生成完成'] }, true);
   });
+  taskService.registerRunner('outline-adjustment', async (ctx) => {
+    await ctx.updateTask({ status: 'success', progress: 100, logs: ['目录 AI 调整完成'] }, true);
+  });
+  taskService.registerRunner('global-facts-adjustment', async (ctx) => {
+    await ctx.updateTask({ status: 'success', progress: 100, logs: ['全局事实 AI 调整完成'] }, true);
+  });
 
   const app = Fastify();
   app.decorate('taskService', taskService);
@@ -165,6 +171,33 @@ test('任务化路由：runner 未注册返回 501', async () => {
     const response = await app.inject({ method: 'POST', url: '/api/tasks/start-bid-template-rule-tables', payload: {} });
     assert.equal(response.statusCode, 501);
     assert.match(response.json().error, /执行器尚未注册/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('任务化路由：start-outline-adjustment 与 start-global-facts-adjustment 返回任务态并落盘字段', async () => {
+  const { app, state } = buildApp();
+  try {
+    let response = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/start-outline-adjustment',
+      payload: { requirement: '把第三章拆分为实施与运维两章' },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().type, 'outline-adjustment');
+    assert.ok(state().outlineAdjustmentTask);
+    await waitFor(() => state().outlineAdjustmentTask?.status === 'success', '目录调整任务完成');
+
+    response = await app.inject({
+      method: 'POST',
+      url: '/api/tasks/start-global-facts-adjustment',
+      payload: { requirement: '把运维响应时间统一改为 15 分钟' },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().type, 'global-facts-adjustment');
+    assert.ok(state().globalFactsAdjustmentTask);
+    await waitFor(() => state().globalFactsAdjustmentTask?.status === 'success', '全局事实调整任务完成');
   } finally {
     await app.close();
   }

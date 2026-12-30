@@ -137,7 +137,9 @@ export interface TechnicalPlanState {
   bidTemplateAutoFillTask?: BackgroundTaskState;
   businessTablesGenerationTask?: BackgroundTaskState;
   outlineGenerationTask?: BackgroundTaskState;
+  outlineAdjustmentTask?: BackgroundTaskState;
   globalFactsTask?: BackgroundTaskState;
+  globalFactsAdjustmentTask?: BackgroundTaskState;
   globalFacts: GlobalFactGroupState[];
   contentGenerationTask?: BackgroundTaskState;
   contentGenerationOptions?: unknown;
@@ -276,7 +278,9 @@ const TASK_FIELD_TYPES: Record<string, string> = {
   bidTemplateAutoFillTask: 'bid-template-auto-fill',
   businessTablesGenerationTask: 'business-tables-generation',
   outlineGenerationTask: 'outline-generation',
+  outlineAdjustmentTask: 'outline-adjustment',
   globalFactsTask: 'global-facts-generation',
+  globalFactsAdjustmentTask: 'global-facts-adjustment',
   contentGenerationTask: 'content-generation',
   bidDocumentAdjustmentTask: 'bid-document-adjustment',
 };
