@@ -105,6 +105,14 @@ export async function saveAppConfig(prisma: PrismaClient, incoming: any): Promis
   // 否则 normalizeConfig 会从陈旧的扁平字段反推 active profile 从而覆盖 profile 里的 key。
   const activeTextProvider = src.text_model_provider || currentNorm.text_model_provider;
   const activeTextProfile = mergedTextProfiles[activeTextProvider] || currentNorm.text_model_profiles?.[activeTextProvider] || {};
+  // 表单也可能只提交扁平字段（如只改 output_token_limit/temperature）：与活动 profile 合并后作为输出上限等参数的来源。
+  const activeTextParams = {
+    ...activeTextProfile,
+    ...(Object.prototype.hasOwnProperty.call(src, 'reasoning_effort') ? { reasoning_effort: src.reasoning_effort } : {}),
+    ...(Object.prototype.hasOwnProperty.call(src, 'output_token_limit') ? { output_token_limit: src.output_token_limit } : {}),
+    ...(Object.prototype.hasOwnProperty.call(src, 'temperature_enabled') ? { temperature_enabled: src.temperature_enabled } : {}),
+    ...(Object.prototype.hasOwnProperty.call(src, 'temperature') ? { temperature: src.temperature } : {}),
+  };
   const activeImageProvider = src.image_model?.provider || currentNorm.image_model?.provider;
   const activeImageProfile = mergedImageProfiles[activeImageProvider] || currentNorm.image_model_profiles?.[activeImageProvider] || {};
 
@@ -123,6 +131,10 @@ export async function saveAppConfig(prisma: PrismaClient, incoming: any): Promis
     base_url: activeTextProfile.base_url,
     model_name: activeTextProfile.model_name,
     multimodal_enabled: activeTextProfile.multimodal_enabled,
+    reasoning_effort: activeTextParams.reasoning_effort,
+    output_token_limit: activeTextParams.output_token_limit,
+    temperature_enabled: activeTextParams.temperature_enabled,
+    temperature: activeTextParams.temperature,
     context_length_limit: activeTextProfile.context_length_limit,
     concurrency_limit: activeTextProfile.concurrency_limit,
     request_mode: activeTextProfile.request_mode,

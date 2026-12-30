@@ -7,6 +7,8 @@ import { authRoutes, meRoutes } from './routes/auth';
 import { projectRoutes } from './routes/projects';
 import { userRoutes } from './routes/users';
 import { configRoutes } from './routes/config';
+import { adminRoutes } from './routes/admin';
+import { systemRoutes } from './routes/system';
 import { systemSettingsPublicRoutes, systemSettingsAdminRoutes } from './routes/system-settings';
 import { aiRoutes } from './routes/ai';
 import { templateRoutes } from './routes/templates';
@@ -156,6 +158,7 @@ await app.register(
     await protectedApp.register(configRoutes, { prefix: '/api' });
     await protectedApp.register(systemSettingsAdminRoutes, { prefix: '/api' });
     await protectedApp.register(aiRoutes, { prefix: '/api' });
+    await protectedApp.register(systemRoutes, { prefix: '/api' });
     await protectedApp.register(documentRoutes, { prefix: '/api' });
     await protectedApp.register(projectRoutes, { prefix: '/api' });
     await protectedApp.register(eventRoutes, { prefix: '/api' });
@@ -201,6 +204,7 @@ await app.register(
       await adminApp.register(userRoutes, { prefix: '/api' });
       await adminApp.register(promptAdminRoutes, { prefix: '/api' });
       await adminApp.register(aiDiagnosticRoutes, { prefix: '/api' });
+      await adminApp.register(adminRoutes, { prefix: '/api' });
     });
 
     // 项目作用域：technical-plan/export/tasks（标书生成基础设施，默认开放）。

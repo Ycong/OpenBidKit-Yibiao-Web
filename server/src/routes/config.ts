@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fast
 import type { JwtPayload } from '../auth/middleware';
 import type { PrismaClient } from '@prisma/client';
 import { buildMerged, redactSecrets, saveAppConfig, saveUserConfig } from '../config/store';
+import { fetchModelInfo } from '../config/modelInfo';
 
 // 受保护路由（需登录）：真实配置读写。
 // GET  /api/config       → 合并 AppConfig+UserConfig 并归一化；非管理员脱敏 AI key
@@ -16,6 +17,18 @@ export async function configRoutes(app: FastifyInstance, _opts: FastifyPluginOpt
     const config = user.role === 'admin' ? merged : redactSecrets(merged);
     app.log.info({ username: user.username, role: user.role }, 'load config');
     return { config };
+  });
+
+  // 模型信息探测（供设置页自动带入思考强度/上限/模态/温度支持/并发/请求模式）。
+  app.get('/config/model-info', async (req, reply) => {
+    const query = ((req as FastifyRequest & { query?: Record<string, unknown> }).query) || {};
+    const modelName = String(query.modelName ?? query.model_name ?? '').trim();
+    try {
+      return await fetchModelInfo(modelName);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '获取模型信息失败';
+      return reply.code(502).send({ success: false, message, modelName, model: null, syncedAt: '' });
+    }
   });
 
   app.put('/config', async (req, reply) => {
