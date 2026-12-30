@@ -159,6 +159,7 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
       key: 'code',
       header: '编号',
       width: '140px',
+      className: 'whitespace-nowrap',
       render: (p) => <code className="text-xs text-ink-secondary">{p.projectCode}</code>,
     },
     {
@@ -194,7 +195,7 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
         </div>
       ),
     },
-    { key: 'owner', header: '创建人', width: '100px', render: (p) => p.ownerName || '—' },
+    { key: 'owner', header: '创建人', width: '100px', className: 'whitespace-nowrap', render: (p) => p.ownerName || '—' },
     {
       key: 'status',
       header: '状态',
@@ -217,7 +218,7 @@ function DashboardPage({ onSectionChange }: DashboardPageProps) {
         </div>
       ),
     },
-    { key: 'updated', header: '更新时间', width: '115px', render: (p) => <span className="text-xs text-ink-secondary">{formatDate(p.updatedAt)}</span> },
+    { key: 'updated', header: '更新时间', width: '115px', className: 'whitespace-nowrap', render: (p) => <span className="text-xs text-ink-secondary">{formatDate(p.updatedAt)}</span> },
     {
       key: 'actions',
       header: '操作',
