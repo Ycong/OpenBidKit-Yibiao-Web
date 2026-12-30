@@ -8,6 +8,8 @@ import {
   validateAiImageFileList,
   type ImageAttachmentDraft,
 } from '../ai/imageAttachments';
+import { cn } from '../lib/cn';
+import { Button } from './primitives';
 import { useToast } from './ToastProvider';
 
 export interface ImageAttachmentPickerProps {
@@ -76,17 +78,20 @@ export default function ImageAttachmentPicker({
   const removeDraft = (key: string) => onChange(drafts.filter((draft) => draft.key !== key));
 
   return (
-    <div className="image-attachment-field">
-      <div className="image-attachment-head">
+    <div className="flex flex-col gap-2 rounded-lg border border-line bg-surface-subtle p-3">
+      <div className="flex items-center justify-between gap-3 text-[13px] text-ink">
         <strong>参考图片（可选）</strong>
-        <span>{drafts.length}/{AI_IMAGE_MAX_COUNT}</span>
+        <span className="text-xs text-ink-muted">{drafts.length}/{AI_IMAGE_MAX_COUNT}</span>
       </div>
       {disabled ? (
-        <p className="image-attachment-hint is-disabled">{disabledHint}</p>
+        <p className="m-0 text-xs leading-[1.5] text-[var(--status-warning)]">{disabledHint}</p>
       ) : (
         <>
           <div
-            className={`image-attachment-dropzone${dragOver ? ' is-dragover' : ''}`}
+            className={cn(
+              'flex flex-wrap items-center gap-2.5 rounded-[10px] border border-dashed border-line p-2.5 text-xs text-ink-muted outline-none transition-colors hover:border-brand hover:bg-brand-subtle focus-visible:border-brand focus-visible:bg-brand-subtle',
+              dragOver && 'border-brand bg-brand-subtle',
+            )}
             role="group"
             aria-label="添加参考图片：点击选择、拖拽图片到此处，或聚焦后粘贴"
             tabIndex={0}
@@ -95,30 +100,30 @@ export default function ImageAttachmentPicker({
             onDragLeave={() => setDragOver(false)}
             onDrop={handleDrop}
           >
-            <button type="button" className="secondary-action" onClick={() => void chooseFiles()} disabled={reading || drafts.length >= AI_IMAGE_MAX_COUNT}>
+            <Button variant="secondary" size="md" onClick={() => void chooseFiles()} disabled={reading || drafts.length >= AI_IMAGE_MAX_COUNT}>
               {reading ? '读取中...' : '选择图片'}
-            </button>
+            </Button>
             <span>点击选择、拖拽图片到此处，或聚焦后粘贴</span>
           </div>
-          <p className="image-attachment-hint">
+          <p className="m-0 text-xs leading-[1.5] text-ink-muted">
             最多 {AI_IMAGE_MAX_COUNT} 张，单张不超过 {formatAiImageSize(10 * 1024 * 1024)}，支持 PNG、JPEG、WebP、GIF、BMP。图片会随本次请求发送给多模态模型，仅作临时参考，不写入项目状态。
           </p>
         </>
       )}
       {drafts.length > 0 && (
-        <div className="image-attachment-list" aria-label="已添加的参考图片">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2" aria-label="已添加的参考图片">
           {drafts.map((draft) => (
-            <div className="image-attachment-item" key={draft.key}>
+            <div className="relative flex min-w-0 items-center gap-2 rounded-[10px] border border-line bg-surface p-1.5" key={draft.key}>
               {draft.previewUrl
-                ? <img src={draft.previewUrl} alt={draft.name} title={draft.name} />
-                : <div className="image-attachment-placeholder">{draft.name.slice(0, 2) || '图'}</div>}
-              <div className="image-attachment-meta">
-                <span title={draft.name}>{draft.name}</span>
-                <small>{formatAiImageSize(draft.size)}</small>
+                ? <img className="h-11 w-11 shrink-0 rounded-md object-cover" src={draft.previewUrl} alt={draft.name} title={draft.name} />
+                : <div className="grid h-11 w-11 shrink-0 place-items-center rounded-md bg-surface-subtle text-xs text-ink-muted">{draft.name.slice(0, 2) || '图'}</div>}
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="truncate text-xs text-ink" title={draft.name}>{draft.name}</span>
+                <small className="text-[11px] text-ink-muted">{formatAiImageSize(draft.size)}</small>
               </div>
               <button
                 type="button"
-                className="image-attachment-remove"
+                className="ml-auto h-[22px] w-[22px] shrink-0 rounded-full border border-line bg-transparent p-0 leading-none text-ink-muted enabled:hover:border-current enabled:hover:text-[var(--status-danger)] disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label={`移除图片 ${draft.name}`}
                 title="移除图片"
                 onClick={() => removeDraft(draft.key)}

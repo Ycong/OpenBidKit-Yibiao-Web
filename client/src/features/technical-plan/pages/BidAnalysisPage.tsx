@@ -43,6 +43,10 @@ const modeOptions: Array<{ id: 'key' | 'full'; title: string; badge: string }> =
 ];
 
 const GROUP_ORDER = ['关键项', '采购与响应', '投标流程', '评审要求', '主体与合同'];
+const DIALOG_ACTIONS_CLASS = 'flex shrink-0 flex-wrap justify-end gap-2.5';
+const SECTION_MODE_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] flex max-h-[min(720px,calc(100vh_-_40px))] w-[min(560px,100%)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg focus:outline-none';
+const SECTION_MODE_TITLE_CLASS = 'm-0 shrink-0 text-[22px] font-semibold tracking-[-0.02em] text-ink';
+const SECTION_MODE_DESCRIPTION_CLASS = 'm-0 min-h-0 flex-1 overflow-auto leading-[1.7] text-ink-secondary';
 
 function groupOrderKey(groupName: string): string {
   const idx = GROUP_ORDER.indexOf(groupName);
@@ -863,7 +867,7 @@ function BidAnalysisPage({
               </section>
             </div>
 
-            <div className="content-regenerate-actions pt-0.5 max-[860px]:flex-wrap">
+            <div className={`${DIALOG_ACTIONS_CLASS} pt-0.5 max-[860px]:flex-wrap`}>
               <Dialog.Close asChild>
                 <Button variant="secondary" size="lg">取消</Button>
               </Dialog.Close>
@@ -899,14 +903,14 @@ function BidAnalysisPage({
       <Dialog.Root open={Boolean(sectionModeWarning)} onOpenChange={(open) => { if (!open) setSectionModeWarning(null); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-regenerate-card">
-            <Dialog.Title className="content-regenerate-title">投标范围确认</Dialog.Title>
-            <Dialog.Description className="content-regenerate-description">
+          <Dialog.Content className={SECTION_MODE_CARD_CLASS}>
+            <Dialog.Title className={SECTION_MODE_TITLE_CLASS}>投标范围确认</Dialog.Title>
+            <Dialog.Description className={SECTION_MODE_DESCRIPTION_CLASS}>
               {sectionModeWarning?.type === 'single-suspected-multiple'
                 ? '系统检测到招标文件疑似包含多个标段，建议切换为多标段解析，先选择本次投标范围后再解析。'
                 : '系统没有通过规则检测到明确多标段结构，是否仍继续使用 AI 识别多标段？'}
             </Dialog.Description>
-            <div className="content-regenerate-actions">
+            <div className={DIALOG_ACTIONS_CLASS}>
               {sectionModeWarning?.type === 'single-suspected-multiple' ? (
                 <>
                   <Button variant="secondary" size="lg" onClick={() => continueFromSectionModeWarning('single')}>继续单标段</Button>

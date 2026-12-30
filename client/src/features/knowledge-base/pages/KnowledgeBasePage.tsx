@@ -1,9 +1,8 @@
 import { Profiler, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowLeft, Folder, GripVertical, Search, Upload } from 'lucide-react';
 import { isLibreOfficeRequiredMessage, MarkdownFullscreenViewer, MarkdownRenderer, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
-import { Badge, Button, Input, PageHeader } from '../../../shared/ui/primitives';
+import { Badge, Button, DialogContent, Input, PageHeader } from '../../../shared/ui/primitives';
 import { pageShell, panelCard, textAction, textActionDanger, toolbarBar } from '../../../shared/ui/patterns';
 import type { KnowledgeAnalysisSnapshot, KnowledgeBaseIndex, KnowledgeBaseMigrationStatus, KnowledgeBaseSearchPage, KnowledgeBaseSearchResult, KnowledgeDocument, KnowledgeItem } from '../types';
 
@@ -1244,57 +1243,84 @@ interface KnowledgeMigrationDialogProps {
   onConfirm: () => void;
 }
 
+function KnowledgeEmptyBox({
+  title,
+  description,
+  large,
+  spinner,
+  bare,
+  descriptionRole,
+}: {
+  title: ReactNode;
+  description: ReactNode;
+  large?: boolean;
+  spinner?: boolean;
+  bare?: boolean;
+  descriptionRole?: 'alert';
+}) {
+  return (
+    <div
+      className={`flex flex-col items-center justify-center gap-1.5 rounded-lg text-center text-[13px] text-ink-secondary ${
+        large ? 'px-6 py-12' : 'px-5 py-7'
+      } ${bare ? 'border-0 bg-transparent' : 'border border-dashed border-line bg-surface-subtle'}`}
+    >
+      {spinner ? (
+        <span className="inline-block h-[15px] w-[15px] animate-spin rounded-full border-2 border-brand-subtle border-t-brand" aria-hidden="true" />
+      ) : null}
+      <strong className="text-sm font-semibold text-ink">{title}</strong>
+      <p className="m-0 text-xs" role={descriptionRole}>{description}</p>
+    </div>
+  );
+}
+
 function KnowledgeMigrationDialog({ open, status, running, onCancel, onConfirm }: KnowledgeMigrationDialogProps) {
   const { total, completed, skipped } = getMigrationCounts(status);
 
   return (
-    <Dialog.Root open={open} onOpenChange={(nextOpen) => !nextOpen && onCancel()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="knowledge-migration-card">
-          <div className="knowledge-migration-head">
-            <span className="section-kicker">数据迁移</span>
-            <Dialog.Title>知识库数据迁移</Dialog.Title>
-            <Dialog.Description>知识库已升级为本地数据库管理，读写更高效，大量知识库也不卡</Dialog.Description>
+    <DialogContent
+      open={open}
+      onOpenChange={(nextOpen) => { if (!nextOpen) onCancel(); }}
+      title="知识库数据迁移"
+      description="知识库已升级为本地数据库管理，读写更高效，大量知识库也不卡"
+      footer={(
+        <>
+          <Button variant="outline" onClick={onCancel} disabled={running}>暂不迁移</Button>
+          <Button onClick={onConfirm} disabled={running} loading={running}>
+            {running ? '迁移中...' : '开始迁移'}
+          </Button>
+        </>
+      )}
+    >
+      <div className="flex flex-col gap-3">
+        <section className={`rounded-md border px-3.5 py-3${skipped ? ' border-[var(--status-warning)] bg-[var(--status-warning-bg)]' : ' border-line bg-surface-subtle'}`}>
+          <strong className="text-[13px] text-ink">迁移规则</strong>
+          <p className="m-0 text-[13px] leading-[1.6] text-ink-secondary">
+            本次只迁移状态为“已完成”的文档；未完成或处理中的文档会被丢弃，不会迁移到新版本知识库。
+          </p>
+        </section>
+        <section className="rounded-md border border-line bg-surface-subtle px-3.5 py-3">
+          <strong className="text-[13px] text-ink">进行中文档处理方式</strong>
+          <p className="m-0 text-[13px] leading-[1.6] text-ink-secondary">
+            如果旧版知识库里还有未处理完成的文档，请先重新安装v2.4版本，将所有知识库文档解析为“已完成”状态后，再更新至v2.5以上版本执行迁移。
+          </p>
+        </section>
+
+        <div className="grid grid-cols-3 gap-2.5" aria-label="旧知识库迁移统计">
+          <div className="flex flex-col gap-1 rounded-md border border-line bg-surface px-3 py-2.5">
+            <span className="text-xs text-ink-secondary">旧文档总数</span>
+            <strong className="text-xl font-semibold tabular-nums text-ink">{total}</strong>
           </div>
-
-          <div className="knowledge-migration-body">
-                        <section className={`knowledge-migration-warning${skipped ? ' is-warning' : ''}`}>
-              <strong>迁移规则</strong>
-              <p>本次只迁移状态为“已完成”的文档；未完成或处理中的文档会被丢弃，不会迁移到新版本知识库。</p>
-            </section>
-            <section className="knowledge-migration-lead">
-              <strong>进行中文档处理方式</strong>
-              <p>如果旧版知识库里还有未处理完成的文档，请先重新安装v2.4版本，将所有知识库文档解析为“已完成”状态后，再更新至v2.5以上版本执行迁移。</p>
-            </section>
-
-
-
-            <div className="knowledge-migration-stats" aria-label="旧知识库迁移统计">
-              <div>
-                <span>旧文档总数</span>
-                <strong>{total}</strong>
-              </div>
-              <div>
-                <span>可迁移：已完成</span>
-                <strong>{completed}</strong>
-              </div>
-              <div className={skipped ? 'is-warning' : ''}>
-                <span>将跳过：未完成/处理中</span>
-                <strong>{skipped}</strong>
-              </div>
-            </div>
+          <div className="flex flex-col gap-1 rounded-md border border-line bg-surface px-3 py-2.5">
+            <span className="text-xs text-ink-secondary">可迁移：已完成</span>
+            <strong className="text-xl font-semibold tabular-nums text-ink">{completed}</strong>
           </div>
-
-          <div className="content-regenerate-actions knowledge-migration-actions">
-            <button type="button" className="secondary-action" onClick={onCancel} disabled={running}>暂不迁移</button>
-            <button type="button" className="primary-action" onClick={onConfirm} disabled={running}>
-              {running ? '迁移中...' : '开始迁移'}
-            </button>
+          <div className="flex flex-col gap-1 rounded-md border border-line bg-surface px-3 py-2.5">
+            <span className="text-xs text-ink-secondary">将跳过：未完成/处理中</span>
+            <strong className={`text-xl font-semibold tabular-nums ${skipped ? 'text-[var(--status-warning)]' : 'text-ink'}`}>{skipped}</strong>
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </div>
+      </div>
+    </DialogContent>
   );
 }
 
@@ -1407,24 +1433,52 @@ function KnowledgeDocumentViewer({
   };
 
   return (
-    <div className="page-stack knowledge-viewer-page">
-      <section className="knowledge-workspace-bar knowledge-viewer-bar">
-        <div className="knowledge-breadcrumb">
+    <div className="flex min-h-0 flex-col gap-4 text-ink">
+      <section className={toolbarBar}>
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-secondary">
           <span>知识库</span>
-          <strong>{document.file_name}</strong>
-          {developerMode && <code className="knowledge-entity-id">文档ID：{document.id}</code>}
-          <small>{mode === 'analysis' ? '分析调试' : mode === 'items' ? `${document.item_count || 0} 条知识` : 'Markdown 原文'}</small>
+          <strong className="font-semibold text-ink">{document.file_name}</strong>
+          {developerMode && <code className="inline-block font-mono text-[11px] text-ink-muted">文档ID：{document.id}</code>}
+          <small className="text-xs tabular-nums text-ink-muted">{mode === 'analysis' ? '分析调试' : mode === 'items' ? `${document.item_count || 0} 条知识` : 'Markdown 原文'}</small>
         </div>
-        <div className="knowledge-toolbar-actions">
-          <button type="button" className="secondary-action" onClick={onBack}>返回知识库</button>
-          {developerMode && <button type="button" className="secondary-action" onClick={() => void copyDebugLogs()}>复制调试日志</button>}
-          {developerMode && <button type="button" className={`secondary-action ${mode === 'analysis' ? 'is-active' : ''}`} onClick={() => onModeChange('analysis')}>分析调试</button>}
-          <button type="button" className={`secondary-action ${mode === 'items' ? 'is-active' : ''}`} onClick={() => onModeChange('items')} disabled={document.status !== 'success'}>知识条目</button>
-          <button type="button" className={`secondary-action ${mode === 'markdown' ? 'is-active' : ''}`} onClick={() => onModeChange('markdown')} disabled={!canOpenMarkdown(document)}>Markdown</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={onBack}>返回知识库</Button>
+          {developerMode && <Button variant="outline" size="sm" onClick={() => void copyDebugLogs()}>复制调试日志</Button>}
+          {developerMode && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-pressed={mode === 'analysis'}
+              className={mode === 'analysis' ? 'border-brand/30 bg-brand-subtle text-brand' : undefined}
+              onClick={() => onModeChange('analysis')}
+            >
+              分析调试
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            aria-pressed={mode === 'items'}
+            className={mode === 'items' ? 'border-brand/30 bg-brand-subtle text-brand' : undefined}
+            onClick={() => onModeChange('items')}
+            disabled={document.status !== 'success'}
+          >
+            知识条目
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-pressed={mode === 'markdown'}
+            className={mode === 'markdown' ? 'border-brand/30 bg-brand-subtle text-brand' : undefined}
+            onClick={() => onModeChange('markdown')}
+            disabled={!canOpenMarkdown(document)}
+          >
+            Markdown
+          </Button>
         </div>
       </section>
 
-      <section className="knowledge-viewer-panel">
+      <section className="flex min-h-0 flex-col gap-3.5 text-ink">
         {mode === 'analysis' && developerMode ? (
           <KnowledgeAnalysisView
             document={document}
@@ -1437,13 +1491,10 @@ function KnowledgeDocumentViewer({
           />
         ) : mode === 'items' ? (
           viewerLoading ? (
-            <div className="knowledge-empty-box">
-              <strong>正在读取知识条目...</strong>
-              <p>条目较多时需要稍等片刻。</p>
-            </div>
+            <KnowledgeEmptyBox title="正在读取知识条目..." description="条目较多时需要稍等片刻。" />
           ) : (
             <DebuggableMarkdownContent
-              className="knowledge-item-list knowledge-viewer-item-list"
+              className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3"
               debugTrace={mode === 'items' ? viewerTrace : null}
               developerMode={developerMode}
               profilerId="knowledge-items-list"
@@ -1455,30 +1506,24 @@ function KnowledgeDocumentViewer({
                   developerMode={developerMode}
                   onOpenSource={() => openSourceItem(item)}
                 />
-              )) : <div className="knowledge-empty-box"><strong>暂无知识条目</strong><p>文档完成整理后会显示结果。</p></div>}
+              )) : <KnowledgeEmptyBox title="暂无知识条目" description="文档完成整理后会显示结果。" />}
             </DebuggableMarkdownContent>
           )
         ) : (
           <MarkdownFullscreenViewer
-            className="markdown-viewer knowledge-viewer-markdown"
+            className="markdown-viewer"
             title={`${document.file_name}全屏查看`}
             fullscreenChildren={viewerLoading ? (
-              <div className="knowledge-empty-box large">
-                <strong>正在读取 Markdown...</strong>
-                <p>原文内容较大时需要稍等片刻。</p>
-              </div>
+              <KnowledgeEmptyBox large title="正在读取 Markdown..." description="原文内容较大时需要稍等片刻。" />
             ) : (
               <MarkdownRenderer>{markdownPreview || '暂无 Markdown 内容'}</MarkdownRenderer>
             )}
           >
             {viewerLoading ? (
-              <div className="knowledge-empty-box large">
-                <strong>正在读取 Markdown...</strong>
-                <p>原文内容较大时需要稍等片刻。</p>
-              </div>
+              <KnowledgeEmptyBox large title="正在读取 Markdown..." description="原文内容较大时需要稍等片刻。" />
             ) : (
               <DebuggableMarkdownContent
-                className="knowledge-markdown-debug-content"
+                className=""
                 debugTrace={mode === 'markdown' ? viewerTrace : null}
                 developerMode={developerMode}
                 profilerId="knowledge-document-markdown"
@@ -1490,20 +1535,16 @@ function KnowledgeDocumentViewer({
         )}
       </section>
 
-      <Dialog.Root open={Boolean(sourceItem)} onOpenChange={(open) => !open && closeSourceItem()}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="knowledge-source-modal" />
-          {sourceItem && (
-            <KnowledgeItemSourceDialog
-              item={sourceItem}
-              developerMode={developerMode}
-              rendering={sourceRendering}
-              debugTrace={sourceTrace}
-              onClose={closeSourceItem}
-            />
-          )}
-        </Dialog.Portal>
-      </Dialog.Root>
+      {sourceItem && (
+        <KnowledgeItemSourceDialog
+          open
+          item={sourceItem}
+          developerMode={developerMode}
+          rendering={sourceRendering}
+          debugTrace={sourceTrace}
+          onClose={closeSourceItem}
+        />
+      )}
     </div>
   );
 }
@@ -1516,16 +1557,17 @@ interface KnowledgeItemCardProps {
 
 function KnowledgeItemCard({ item, developerMode, onOpenSource }: KnowledgeItemCardProps) {
   return (
-    <article className="knowledge-item-card">
-      {developerMode && <code className="knowledge-entity-id">条目ID：{item.id}</code>}
-      <strong>{item.title}</strong>
-      <p>{item.resume}</p>
-      <button type="button" className="knowledge-item-source-action" onClick={onOpenSource}>查看原文</button>
+    <article className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-4 py-3.5 text-ink">
+      {developerMode && <code className="inline-block font-mono text-[11px] text-ink-muted">条目ID：{item.id}</code>}
+      <strong className="text-sm font-semibold text-ink">{item.title}</strong>
+      <p className="m-0 text-[13px] leading-[1.6] text-ink-secondary">{item.resume}</p>
+      <button type="button" className={`${textAction} self-start`} onClick={onOpenSource}>查看原文</button>
     </article>
   );
 }
 
 interface KnowledgeItemSourceViewerProps {
+  open: boolean;
   item: KnowledgeItem;
   developerMode: boolean;
   rendering: boolean;
@@ -1533,7 +1575,7 @@ interface KnowledgeItemSourceViewerProps {
   onClose: () => void;
 }
 
-function KnowledgeItemSourceDialog({ item, developerMode, rendering, debugTrace, onClose }: KnowledgeItemSourceViewerProps) {
+function KnowledgeItemSourceDialog({ open, item, developerMode, rendering, debugTrace, onClose }: KnowledgeItemSourceViewerProps) {
   useLayoutEffect(() => {
     if (!developerMode || !debugTrace || !rendering) return;
     logRenderDebug(debugTrace, 'loading:commit');
@@ -1548,45 +1590,44 @@ function KnowledgeItemSourceDialog({ item, developerMode, rendering, debugTrace,
   }, [debugTrace, developerMode, rendering]);
 
   return (
-    <Dialog.Content className="knowledge-source-dialog-card knowledge-source-viewer">
-      <div className="knowledge-source-head">
-        <div>
-          <span>知识条目原文</span>
-          <Dialog.Title>{item.title}</Dialog.Title>
-          <Dialog.Description>查看该知识条目对应的原始 Markdown 片段。</Dialog.Description>
-          {developerMode && <code className="knowledge-entity-id">条目ID：{item.id}</code>}
-        </div>
-        <button type="button" className="secondary-action" onClick={onClose}>关闭</button>
+    <DialogContent
+      open={open}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      title={item.title}
+      description="查看该知识条目对应的原始 Markdown 片段。"
+      size="lg"
+      className="max-w-[860px]"
+      footer={<Button variant="outline" onClick={onClose}>关闭</Button>}
+    >
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-ink-secondary">知识条目原文</span>
+        {developerMode && <code className="inline-block font-mono text-[11px] text-ink-muted">条目ID：{item.id}</code>}
       </div>
       {rendering ? (
-        <div className="knowledge-empty-box large knowledge-source-loading">
-          <span className="inline-spinner" aria-hidden="true" />
-          <strong>正在渲染原文...</strong>
-          <p>内容较大时需要稍等片刻。</p>
-        </div>
+        <KnowledgeEmptyBox bare large spinner title="正在渲染原文..." description="内容较大时需要稍等片刻。" />
       ) : (
         <MarkdownFullscreenViewer
-          className="markdown-viewer knowledge-source-content"
+          className="markdown-viewer min-h-[240px] max-h-[60vh] overflow-y-auto"
           title={`${item.title}原文全屏查看`}
           fullscreenChildren={(
-            <MarkdownRenderer enableGfm={false} linkMode="text" linkTextClassName="knowledge-item-link-text" imageMode="lazy">
+            <MarkdownRenderer enableGfm={false} linkMode="text" linkTextClassName="text-brand" imageMode="lazy">
               {item.content || '暂无原文内容'}
             </MarkdownRenderer>
           )}
         >
           <DebuggableMarkdownContent
-            className="knowledge-source-debug-content"
+            className=""
             debugTrace={debugTrace}
             developerMode={developerMode}
             profilerId="knowledge-item-source"
           >
-            <MarkdownRenderer enableGfm={false} linkMode="text" linkTextClassName="knowledge-item-link-text" imageMode="lazy">
+            <MarkdownRenderer enableGfm={false} linkMode="text" linkTextClassName="text-brand" imageMode="lazy">
               {item.content || '暂无原文内容'}
             </MarkdownRenderer>
           </DebuggableMarkdownContent>
         </MarkdownFullscreenViewer>
       )}
-    </Dialog.Content>
+    </DialogContent>
   );
 }
 
@@ -1645,15 +1686,18 @@ function KnowledgeAnalysisView({ document, snapshot, batchSize, startingMatching
   const canStart = ['ready_for_matching', 'success', 'error'].includes(document.status) && Boolean(snapshot?.candidate_items.length);
 
   return (
-    <div className="knowledge-analysis-view">
-      <div className="knowledge-analysis-command">
+    <div className="flex min-h-0 flex-col gap-3.5 text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3.5">
         <div>
           <strong>分批段落匹配</strong>
-          <p>候选条目已由 AI 两轮抽取生成。这里设置每批投入多少条知识条目，程序会用稳定全文前缀循环匹配段落并执行补漏。</p>
+          <p className="mt-1 text-xs text-ink-secondary">
+            候选条目已由 AI 两轮抽取生成。这里设置每批投入多少条知识条目，程序会用稳定全文前缀循环匹配段落并执行补漏。
+          </p>
         </div>
-        <label>
+        <label className="flex items-center gap-2 text-xs text-ink-secondary">
           <span>每批条目数</span>
-          <input
+          <Input
+            className="h-8 w-20 px-2 tabular-nums"
             type="number"
             min={1}
             max={100}
@@ -1661,13 +1705,13 @@ function KnowledgeAnalysisView({ document, snapshot, batchSize, startingMatching
             onChange={(event) => onBatchSizeChange(Number(event.target.value) || 1)}
           />
         </label>
-        <button type="button" className="primary-action" onClick={onStartMatching} disabled={!canStart || startingMatching}>
+        <Button onClick={onStartMatching} disabled={!canStart || startingMatching}>
           {startingMatching ? '提交中...' : document.status === 'success' ? '重新匹配' : '开始匹配'}
-        </button>
-        <button type="button" className="secondary-action" onClick={onRefresh}>刷新</button>
+        </Button>
+        <Button variant="outline" onClick={onRefresh}>刷新</Button>
       </div>
 
-      <div className="knowledge-analysis-stats">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2.5">
         <StatCard label="有效 block" value={snapshot?.block_count ?? document.block_count ?? 0} />
         <StatCard label="筛除 block" value={snapshot?.filtered_blocks_count ?? document.filtered_block_count ?? 0} />
         <StatCard label="候选条目" value={snapshot?.candidate_items.length ?? document.candidate_item_count ?? 0} />
@@ -1681,7 +1725,7 @@ function KnowledgeAnalysisView({ document, snapshot, batchSize, startingMatching
       </div>
 
       {report && (
-        <div className="knowledge-analysis-report">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface-subtle px-3.5 py-2.5 text-xs tabular-nums text-ink-secondary">
           <strong>处理报告</strong>
           <span>已匹配 {report.matched_blocks_count} 个 block</span>
           <span>AI 舍弃 {report.discarded_blocks_count} 个 block</span>
@@ -1692,44 +1736,44 @@ function KnowledgeAnalysisView({ document, snapshot, batchSize, startingMatching
       )}
 
       {snapshot?.debug_log_path && (
-        <div className="knowledge-analysis-debug-log">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface-subtle px-3.5 py-2.5 text-xs tabular-nums text-ink-secondary">
           <strong>开发者日志</strong>
-          <code>{snapshot.debug_log_path}</code>
+          <code className="font-mono text-[11px] text-ink-muted">{snapshot.debug_log_path}</code>
         </div>
       )}
 
-      <div className="knowledge-analysis-grid">
-        <section className="knowledge-analysis-section">
-          <div className="knowledge-panel-head">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-3.5">
+        <section className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
             <strong>候选知识条目</strong>
             <span>{snapshot?.candidate_items.length || 0} 条</span>
           </div>
-          <div className="knowledge-candidate-list">
+          <div className="flex flex-col gap-2">
             {snapshot?.candidate_items.length ? snapshot.candidate_items.map((item) => (
-              <article className="knowledge-candidate-card" key={item.id}>
-                <small>{item.id}</small>
-                <strong>{item.title}</strong>
-                <p>{item.summary}</p>
+              <article className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-4 py-3.5 text-ink" key={item.id}>
+                <small className="text-[11px] tabular-nums text-ink-muted">{item.id}</small>
+                <strong className="text-sm font-semibold text-ink">{item.title}</strong>
+                <p className="m-0 text-[13px] leading-[1.6] text-ink-secondary">{item.summary}</p>
               </article>
-            )) : <div className="knowledge-empty-box"><strong>暂无候选条目</strong><p>上传处理完成后会显示 AI 提取出的知识条目。</p></div>}
+            )) : <KnowledgeEmptyBox title="暂无候选条目" description="上传处理完成后会显示 AI 提取出的知识条目。" />}
           </div>
         </section>
 
-        <section className="knowledge-analysis-section">
-          <div className="knowledge-panel-head">
+        <section className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
             <strong>舍弃记录</strong>
             <span>{(snapshot?.discarded.length || 0) + (snapshot?.system_discarded_after_retry.length || 0)} 组</span>
           </div>
-          <div className="knowledge-candidate-list">
+          <div className="flex flex-col gap-2">
             {snapshot && (snapshot.discarded.length || snapshot.system_discarded_after_retry.length) ? (
               [...snapshot.discarded, ...snapshot.system_discarded_after_retry].map((item, index) => (
-                <article className="knowledge-candidate-card" key={`${item.reason}-${index}`}>
-                  <small>{item.block_ids.length} 个 block</small>
-                  <strong>{item.reason}</strong>
-                  <p>{item.block_ids.join('、')}</p>
+                <article className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-4 py-3.5 text-ink" key={`${item.reason}-${index}`}>
+                  <small className="text-[11px] tabular-nums text-ink-muted">{item.block_ids.length} 个 block</small>
+                  <strong className="text-sm font-semibold text-ink">{item.reason}</strong>
+                  <p className="m-0 text-[13px] leading-[1.6] text-ink-secondary">{item.block_ids.join('、')}</p>
                 </article>
               ))
-            ) : <div className="knowledge-empty-box"><strong>暂无舍弃记录</strong><p>完成段落匹配和补漏后会显示。</p></div>}
+            ) : <KnowledgeEmptyBox title="暂无舍弃记录" description="完成段落匹配和补漏后会显示。" />}
           </div>
         </section>
       </div>
@@ -1747,9 +1791,9 @@ function formatPercent(value?: number) {
 
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="knowledge-stat-card">
-      <span>{label}</span>
-      <strong>{value}</strong>
+    <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-4 py-3.5 text-ink">
+      <span className="text-xs text-ink-secondary">{label}</span>
+      <strong className="text-xl font-semibold tabular-nums text-ink">{value}</strong>
     </div>
   );
 }
@@ -1797,69 +1841,60 @@ function KnowledgeSearchResults({ keyword, resultPage, error, loading, onPageCha
   const totalPages = resultPage ? Math.max(1, Math.ceil(resultPage.total / resultPage.pageSize)) : 1;
 
   return (
-    <section className="knowledge-search-panel" aria-busy={loading}>
-      <div className="knowledge-panel-head">
+    <section className="flex min-h-0 flex-col gap-3.5 text-ink" aria-busy={loading}>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
         <strong>“{keyword}”的检索结果</strong>
         <span aria-live="polite">
           {loading ? '正在检索' : resultPage ? `共 ${resultPage.total} 条知识` : '检索失败'}
         </span>
       </div>
       {resultPage ? (
-        <div className="knowledge-search-result-list" ref={listRef}>
+        <div className="flex max-h-[68vh] flex-col gap-2.5 overflow-y-auto" ref={listRef}>
           {error && <p role="alert">检索失败，仍显示上次成功的结果。请重新检索或翻页。{error}</p>}
           {results.length ? results.map((result) => (
-            <article className="knowledge-search-result-card" key={`${result.document_id}:${result.item_id}`}>
-              <div className="knowledge-search-result-path">
+            <article className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-4 py-3.5 text-ink" key={`${result.document_id}:${result.item_id}`}>
+              <div className="flex gap-1.5 text-xs text-ink-muted">
                 <span>{result.folder_name}</span>
                 <span aria-hidden="true">/</span>
-                <strong>{result.file_name}</strong>
+                <strong className="text-ink-secondary">{result.file_name}</strong>
               </div>
-              <h3>{result.title}</h3>
-              <p>{result.snippet || result.resume || '该条目暂无可显示片段'}</p>
-              <button type="button" className="knowledge-item-source-action" onClick={() => onOpenResult(result)}>
+              <h3 className="text-sm font-semibold text-ink">{result.title}</h3>
+              <p className="m-0 text-[13px] leading-[1.6] text-ink-secondary">{result.snippet || result.resume || '该条目暂无可显示片段'}</p>
+              <button type="button" className={`${textAction} self-start`} onClick={() => onOpenResult(result)}>
                 打开知识条目
               </button>
             </article>
           )) : (
-            <div className="knowledge-empty-box large">
-              <strong>没有找到相关知识</strong>
-              <p>请更换关键字，或确认相关文档已经完成知识整理。</p>
-            </div>
+            <KnowledgeEmptyBox large title="没有找到相关知识" description="请更换关键字，或确认相关文档已经完成知识整理。" />
           )}
         </div>
       ) : loading ? (
-        <div className="knowledge-empty-box large">
-          <strong>正在检索全部知识库...</strong>
-          <p>检索完成后会显示对应文档和知识片段。</p>
-        </div>
+        <KnowledgeEmptyBox large title="正在检索全部知识库..." description="检索完成后会显示对应文档和知识片段。" />
       ) : (
-        <div className="knowledge-empty-box large">
-          <strong>知识库检索失败</strong>
-          <p role="alert">{error} 请点击“检索”重试。</p>
-        </div>
+        <KnowledgeEmptyBox large title="知识库检索失败" description={`${error} 请点击“检索”重试。`} descriptionRole="alert" />
       )}
       {resultPage && resultPage.total > 0 && (
-        <div className="knowledge-search-pagination">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line pt-2.5 text-xs tabular-nums text-ink-secondary">
           <span>
             第 {resultPage.page} / {totalPages} 页 · 当前显示 {(resultPage.page - 1) * resultPage.pageSize + 1}–{(resultPage.page - 1) * resultPage.pageSize + results.length} 条
           </span>
-          <div>
-            <button
-              type="button"
-              className="secondary-action"
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
               disabled={loading || resultPage.page <= 1}
               onClick={() => onPageChange(resultPage.page - 1)}
             >
               上一页
-            </button>
-            <button
-              type="button"
-              className="secondary-action"
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               disabled={loading || resultPage.page >= totalPages}
               onClick={() => onPageChange(resultPage.page + 1)}
             >
               下一页
-            </button>
+            </Button>
           </div>
         </div>
       )}

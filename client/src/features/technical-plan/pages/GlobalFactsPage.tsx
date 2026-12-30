@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
-import { Button, Card } from '../../../shared/ui/primitives';
+import { Button, buttonVariants, Card } from '../../../shared/ui/primitives';
 import type { OutlineData } from '../../../shared/types';
 import type { BackgroundTaskState, GlobalFactGroupState } from '../types';
 import type { SubjectReplacement } from '../../../shared/api/projects';
@@ -467,8 +467,8 @@ function GlobalFactsPage({
         </article>
       </Card>
 
-      <section className="global-facts-credential-card" aria-label="资信库引用">
-        <div className="global-facts-credential-head">
+      <section className="flex flex-col gap-2.5 rounded-lg border border-line bg-surface px-4 py-3.5 text-ink" aria-label="资信库引用">
+        <div className="text-sm font-semibold">
           <div>
             <span className="inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand">资信库引用</span>
             <strong>投标人资信资料</strong>
@@ -486,9 +486,9 @@ function GlobalFactsPage({
           </Button>
         </div>
         {credentialAvailableSections.length ? (
-          <div className="global-facts-credential-options">
+          <div className="flex flex-wrap gap-2">
             {credentialAvailableSections.map((section) => (
-              <label key={section} className="global-facts-credential-option">
+              <label key={section} className="rounded-md border border-line bg-surface-subtle px-2.5 py-1.5 text-[13px]">
                 <input
                   type="checkbox"
                   checked={effectiveCredentialSections.includes(section)}
@@ -500,11 +500,11 @@ function GlobalFactsPage({
               </label>
             ))}
             {!effectiveCredentialSections.length && (
-              <small className="global-facts-credential-hint">当前未勾选任何类别，生成时将不引用资信库。</small>
+              <small className="text-xs text-ink-secondary">当前未勾选任何类别，生成时将不引用资信库。</small>
             )}
           </div>
         ) : (
-          <p className="global-facts-credential-empty">
+          <p className="text-xs text-ink-secondary">
             资信库暂无可引用内容。在「知识库 → 资信库」填写企业基本信息、资质证书、员工档案或项目业绩后，这里会自动出现可选类别。
           </p>
         )}
@@ -520,14 +520,14 @@ function GlobalFactsPage({
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] grid max-h-[min(780px,calc(100vh_-_40px))] w-[min(860px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] gap-4 overflow-hidden rounded-[10px] border border-line bg-surface p-6 shadow-lg" aria-describedby={undefined}>
-            <div className="content-regenerate-card-head grid grid-cols-[minmax(0,1fr)_auto] items-start">
+            <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 [&_h2]:m-0 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-ink [&_p]:leading-[1.7] [&_p]:text-ink-secondary">
               <div>
                 <Dialog.Title>确认投标主体与代称替换</Dialog.Title>
                 <Dialog.Description className="mt-1.5">
                   系统会基于招标文件自动建议代称，确认后用于正文落库前的确定性替换。
                 </Dialog.Description>
               </div>
-              <Dialog.Close className="detail-help-close" type="button" aria-label="关闭主体确认弹窗" disabled={identitySaving}>×</Dialog.Close>
+              <Dialog.Close className={buttonVariants({ variant: 'ghost', size: 'icon' })} type="button" aria-label="关闭主体确认弹窗" disabled={identitySaving}>×</Dialog.Close>
             </div>
 
             <div className="grid grid-cols-2 gap-3.5 max-[900px]:grid-cols-1">

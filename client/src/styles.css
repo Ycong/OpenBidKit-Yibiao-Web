@@ -1,7 +1,7 @@
 /* 全局样式入口：CSS Cascade Layers 隔离架构（P0）
  * 严格声明级联层顺序：legacy 永远低于 Tailwind 的 components 和 utilities。
- * 旧样式与第三方 Word 编辑器样式统一归入 legacy 层，保证未重构业务页零破坏，
- * 新编写的 Tailwind 工具类天然可覆盖旧样式。
+ * 第三方 Word 编辑器与 Markdown 排版统一归入 legacy 层，避免被 Tailwind 工具类覆盖；
+ * 其余页面样式全部由组件内 Tailwind 语义类承担。
  */
 @layer theme, base, legacy, components, utilities;
 
@@ -10,11 +10,9 @@
 /* 将 Tailwind dark: 变体绑定到现有 html[data-theme="soc-dark"] 机制 */
 @custom-variant dark (&:where([data-theme="soc-dark"], [data-theme="soc-dark"] *));
 
-/* 第三方 Word 编辑器与未迁移旧样式全部归入 legacy 层 */
+/* 第三方 Word 编辑器与 Markdown 排版归入 legacy 层 */
 @import '@docx-editor.dev/core/styles/editor.css' layer(legacy);
-@import './styles/legacy-bundle.css' layer(legacy);
+@import './styles/shared-markdown.css' layer(legacy);
 
 /* 语义设计令牌与旧 --yb-* 桥接（位于 components 层，优先级高于 legacy 变量定义） */
 @import './styles/design-tokens.css' layer(components);
-@import './styles/enterprise-p3-compat.css' layer(legacy);
-@import './styles/enterprise-p4-compat.css' layer(legacy);

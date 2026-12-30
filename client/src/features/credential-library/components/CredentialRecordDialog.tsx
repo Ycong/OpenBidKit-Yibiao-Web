@@ -1,7 +1,7 @@
 // 资信库记录编辑弹窗：其他证书 / 项目业绩 / 其他资料。
-import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useToast } from '../../../shared/ui';
+import { Button, DialogContent, Input, Select, Textarea } from '../../../shared/ui/primitives';
 import {
   saveCredentialCertificate,
   saveCredentialOtherMaterial,
@@ -26,10 +26,10 @@ interface CredentialRecordDialogProps {
 
 function FormField({ label, hint, wide, children }: { label: string; hint?: string; wide?: boolean; children: ReactNode }) {
   return (
-    <label className={`credential-form-field${wide ? ' is-wide' : ''}`}>
-      <span>{label}</span>
+    <label className={`flex flex-col gap-1.5 text-xs text-ink-secondary${wide ? ' col-span-full' : ''}`}>
+      <span className="font-medium">{label}</span>
       {children}
-      {hint ? <small>{hint}</small> : null}
+      {hint ? <small className="text-[11px] text-ink-muted">{hint}</small> : null}
     </label>
   );
 }
@@ -103,85 +103,78 @@ function CredentialRecordDialog({ open, type, record, onClose, onSnapshot }: Cre
   const validityMode = draft.validityMode || '';
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="credential-dialog" aria-describedby={undefined}>
-          <header className="credential-dialog-head">
-            <div>
-              <Dialog.Title>{isEdit ? '编辑' : '新增'}{titleOf(type)}</Dialog.Title>
-              <Dialog.Description>所有字段均为选填；保存后可继续维护证书、业绩或资料的分类图片。</Dialog.Description>
-            </div>
-            <Dialog.Close className="detail-help-close" type="button" aria-label="关闭" disabled={saving}>×</Dialog.Close>
-          </header>
-          <div className="credential-dialog-body">
-            {type === 'certificate' ? (
-              <div className="credential-form-grid">
-                <FormField label="名称"><input value={draft.name || ''} onChange={(e) => setField('name', e.target.value)} /></FormField>
-                <FormField label="编号"><input value={draft.number || ''} onChange={(e) => setField('number', e.target.value)} /></FormField>
-                <FormField label="有效期方式">
-                  <select
-                    value={validityMode}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setDraft((current) => ({
-                        ...current,
-                        validityMode: next,
-                        ...(next === 'range' ? {} : { validFrom: '', validTo: '' }),
-                      }));
-                    }}
-                  >
-                    <option value="">未设置</option>
-                    <option value="range">日期范围</option>
-                    <option value="long-term">长期</option>
-                  </select>
-                </FormField>
-                {validityMode === 'range' ? (
-                  <>
-                    <FormField label="有效期开始"><input type="date" value={draft.validFrom || ''} onChange={(e) => setField('validFrom', e.target.value)} /></FormField>
-                    <FormField label="有效期结束"><input type="date" value={draft.validTo || ''} onChange={(e) => setField('validTo', e.target.value)} /></FormField>
-                  </>
-                ) : null}
-                <FormField label="备注" wide><textarea rows={3} value={draft.notes || ''} onChange={(e) => setField('notes', e.target.value)} /></FormField>
-              </div>
-            ) : null}
-            {type === 'project' ? (
-              <div className="credential-form-grid">
-                <FormField label="项目名称"><input value={draft.projectName || ''} onChange={(e) => setField('projectName', e.target.value)} /></FormField>
-                <FormField label="项目编号"><input value={draft.projectNumber || ''} onChange={(e) => setField('projectNumber', e.target.value)} /></FormField>
-                <FormField label="客户名称"><input value={draft.customerName || ''} onChange={(e) => setField('customerName', e.target.value)} /></FormField>
-                <FormField label="项目类型">
-                  <select value={draft.projectType || ''} onChange={(e) => setField('projectType', e.target.value)}>
-                    <option value="">未选择</option>
-                    <option value="service">服务</option>
-                    <option value="goods">货物</option>
-                    <option value="construction">工程</option>
-                  </select>
-                </FormField>
-                <FormField label="项目负责人"><input value={draft.projectManager || ''} onChange={(e) => setField('projectManager', e.target.value)} /></FormField>
-                <FormField label="合同金额"><input value={draft.contractAmount || ''} placeholder="如：128.6万元" onChange={(e) => setField('contractAmount', e.target.value)} /></FormField>
-                <FormField label="开始日期"><input type="date" value={draft.startDate || ''} onChange={(e) => setField('startDate', e.target.value)} /></FormField>
-                <FormField label="结束日期"><input type="date" value={draft.endDate || ''} onChange={(e) => setField('endDate', e.target.value)} /></FormField>
-                <FormField label="项目状态"><input value={draft.projectStatus || ''} onChange={(e) => setField('projectStatus', e.target.value)} /></FormField>
-                <FormField label="项目介绍" wide><textarea rows={5} value={draft.introduction || ''} onChange={(e) => setField('introduction', e.target.value)} /></FormField>
-              </div>
-            ) : null}
-            {type === 'other' ? (
-              <div className="credential-form-grid">
-                <FormField label="资料名称"><input value={draft.name || ''} onChange={(e) => setField('name', e.target.value)} /></FormField>
-                <FormField label="备注" wide><textarea rows={4} value={draft.note || ''} onChange={(e) => setField('note', e.target.value)} /></FormField>
-              </div>
-            ) : null}
-          </div>
-          <footer className="credential-dialog-actions">
-            <button type="button" className="secondary-action" onClick={onClose} disabled={saving}>取消</button>
-            <button type="button" className="primary-action" onClick={() => void handleSave()} disabled={saving}>
-              {saving ? '保存中…' : '保存'}
-            </button>
-          </footer>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <DialogContent
+      open={open}
+      onOpenChange={(next) => { if (!next && !saving) onClose(); }}
+      title={`${isEdit ? '编辑' : '新增'}${titleOf(type)}`}
+      description="所有字段均为选填；保存后可继续维护证书、业绩或资料的分类图片。"
+      footer={(
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>取消</Button>
+          <Button loading={saving} onClick={() => void handleSave()}>
+            {saving ? '保存中…' : '保存'}
+          </Button>
+        </>
+      )}
+    >
+      {type === 'certificate' ? (
+        <div className="grid grid-cols-2 gap-3">
+          <FormField label="名称"><Input value={draft.name || ''} onChange={(e) => setField('name', e.target.value)} /></FormField>
+          <FormField label="编号"><Input value={draft.number || ''} onChange={(e) => setField('number', e.target.value)} /></FormField>
+          <FormField label="有效期方式">
+            <Select
+              value={validityMode}
+              onChange={(e) => {
+                const next = e.target.value;
+                setDraft((current) => ({
+                  ...current,
+                  validityMode: next,
+                  ...(next === 'range' ? {} : { validFrom: '', validTo: '' }),
+                }));
+              }}
+            >
+              <option value="">未设置</option>
+              <option value="range">日期范围</option>
+              <option value="long-term">长期</option>
+            </Select>
+          </FormField>
+          {validityMode === 'range' ? (
+            <>
+              <FormField label="有效期开始"><Input type="date" value={draft.validFrom || ''} onChange={(e) => setField('validFrom', e.target.value)} /></FormField>
+              <FormField label="有效期结束"><Input type="date" value={draft.validTo || ''} onChange={(e) => setField('validTo', e.target.value)} /></FormField>
+            </>
+          ) : null}
+          <FormField label="备注" wide><Textarea rows={3} className="min-h-[72px]" value={draft.notes || ''} onChange={(e) => setField('notes', e.target.value)} /></FormField>
+        </div>
+      ) : null}
+      {type === 'project' ? (
+        <div className="grid grid-cols-2 gap-3">
+          <FormField label="项目名称"><Input value={draft.projectName || ''} onChange={(e) => setField('projectName', e.target.value)} /></FormField>
+          <FormField label="项目编号"><Input value={draft.projectNumber || ''} onChange={(e) => setField('projectNumber', e.target.value)} /></FormField>
+          <FormField label="客户名称"><Input value={draft.customerName || ''} onChange={(e) => setField('customerName', e.target.value)} /></FormField>
+          <FormField label="项目类型">
+            <Select value={draft.projectType || ''} onChange={(e) => setField('projectType', e.target.value)}>
+              <option value="">未选择</option>
+              <option value="service">服务</option>
+              <option value="goods">货物</option>
+              <option value="construction">工程</option>
+            </Select>
+          </FormField>
+          <FormField label="项目负责人"><Input value={draft.projectManager || ''} onChange={(e) => setField('projectManager', e.target.value)} /></FormField>
+          <FormField label="合同金额"><Input value={draft.contractAmount || ''} placeholder="如：128.6万元" onChange={(e) => setField('contractAmount', e.target.value)} /></FormField>
+          <FormField label="开始日期"><Input type="date" value={draft.startDate || ''} onChange={(e) => setField('startDate', e.target.value)} /></FormField>
+          <FormField label="结束日期"><Input type="date" value={draft.endDate || ''} onChange={(e) => setField('endDate', e.target.value)} /></FormField>
+          <FormField label="项目状态"><Input value={draft.projectStatus || ''} onChange={(e) => setField('projectStatus', e.target.value)} /></FormField>
+          <FormField label="项目介绍" wide><Textarea rows={5} className="min-h-[72px]" value={draft.introduction || ''} onChange={(e) => setField('introduction', e.target.value)} /></FormField>
+        </div>
+      ) : null}
+      {type === 'other' ? (
+        <div className="grid grid-cols-2 gap-3">
+          <FormField label="资料名称"><Input value={draft.name || ''} onChange={(e) => setField('name', e.target.value)} /></FormField>
+          <FormField label="备注" wide><Textarea rows={4} className="min-h-[72px]" value={draft.note || ''} onChange={(e) => setField('note', e.target.value)} /></FormField>
+        </div>
+      ) : null}
+    </DialogContent>
   );
 }
 

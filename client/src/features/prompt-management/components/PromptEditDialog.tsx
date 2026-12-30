@@ -1,6 +1,4 @@
 // 提示词编辑弹窗：按 item 类型差异化字段（system 仅 label+promptText；builtin 全字段+恢复默认；custom 全字段+删除）。
-// 弹窗遵循项目规范：fixed + overflow-y-auto + 10vh padding，禁 items-center。
-import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState } from 'react';
 import {
   usePromptDetail,
@@ -11,6 +9,18 @@ import {
 } from '../api/prompts';
 import { useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
+import {
+  Badge,
+  Button,
+  DialogClose,
+  DialogContent,
+  Field,
+  Input,
+  Select,
+  Textarea,
+} from '../../../shared/ui/primitives';
+import { textAction, textActionDanger } from '../../../shared/ui/patterns';
+import { cn } from '../../../shared/lib/cn';
 
 interface PromptEditDialogProps {
   promptId: string | null;
@@ -133,108 +143,131 @@ function PromptEditDialog({ promptId, onClose }: PromptEditDialogProps) {
 
   return (
     <>
-    <Dialog.Root open={Boolean(promptId)} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Content className="prompt-edit-modal" aria-describedby={undefined}>
-          <div className="prompt-edit-card">
-          <Dialog.Title className="prompt-edit-title">
-            {item ? `编辑提示词 · ${item.label}` : '编辑提示词'}
-          </Dialog.Title>
-          <Dialog.Description className="sr-only">编辑提示词的标签、正文与元数据。</Dialog.Description>
-
-          {isLoading || !item ? (
-            <div className="prompt-edit-loading">加载中…</div>
-          ) : (
-            <>
-              <div className="prompt-edit-meta">
-                <span className="prompt-edit-tag">{item.runnerKey === 'bid-analysis' ? '招标解析' : '废标检查'}</span>
-                <span className="prompt-edit-tag">{item.itemKey}</span>
-                {isSystem && <span className="prompt-edit-tag is-system">系统</span>}
-                {builtin ? <span className="prompt-edit-tag is-builtin">内置</span> : <span className="prompt-edit-tag is-custom">自定义</span>}
-              </div>
-
-              <div className="prompt-edit-body">
-                <label className="prompt-field">
-                  <span className="prompt-field-label">标签</span>
-                  <input type="text" value={label} onChange={(e) => handleField(setLabel)(e.target.value)} />
-                </label>
-
-                {!isSystem && (
-                  <>
-                    <label className="prompt-field">
-                      <span className="prompt-field-label">说明</span>
-                      <input type="text" value={description} onChange={(e) => handleField(setDescription)(e.target.value)} />
-                    </label>
-                    <div className="prompt-field-row">
-                      <label className="prompt-field">
-                        <span className="prompt-field-label">分组</span>
-                        <input type="text" value={groupName} onChange={(e) => handleField(setGroupName)(e.target.value)} />
-                      </label>
-                      <label className="prompt-field">
-                        <span className="prompt-field-label">输出格式</span>
-                        <select value={output} onChange={(e) => handleField(setOutput)(e.target.value as PromptOutput)}>
-                          {OUTPUT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                        </select>
-                      </label>
-                    </div>
-                    <div className="prompt-field-row">
-                      <label className={`prompt-checkbox${item.builtin && item.required ? ' is-locked' : ''}`}>
-                        <input
-                          type="checkbox"
-                          checked={required}
-                          disabled={item.builtin && item.required}
-                          onChange={(e) => handleField(setRequired)(e.target.checked)}
-                        />
-                        必填项
-                        {item.builtin && item.required ? <small>（内置必填，不可关闭）</small> : null}
-                      </label>
-                      <label className="prompt-checkbox">
-                        <input type="checkbox" checked={enabled} onChange={(e) => handleField(setEnabled)(e.target.checked)} />
-                        启用
-                      </label>
-                    </div>
-                  </>
-                )}
-
-                <label className="prompt-field prompt-field-text">
-                  <span className="prompt-field-label">提示词正文</span>
-                  <textarea
-                    value={promptText}
-                    onChange={(e) => handleField(setPromptText)(e.target.value)}
-                    rows={18}
-                    spellCheck={false}
-                  />
-                </label>
-              </div>
-
-              <div className="prompt-edit-actions">
-                <div className="prompt-edit-actions-left">
-                  {builtin && (
-                    <button type="button" className="text-button" onClick={() => void handleReset()} disabled={busy}>
-                      恢复默认
-                    </button>
-                  )}
-                  {!builtin && (
-                    <button type="button" className="text-button is-danger" onClick={() => void handleDelete()} disabled={busy}>
-                      删除
-                    </button>
-                  )}
-                </div>
-                <div className="prompt-edit-actions-right">
-                  <Dialog.Close asChild>
-                    <button type="button" className="secondary-action" disabled={busy}>取消</button>
-                  </Dialog.Close>
-                  <button type="button" className="primary-action" onClick={() => void handleSave()} disabled={busy || !dirty}>
-                    {busy ? '保存中…' : '保存'}
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
+    <DialogContent
+      open={Boolean(promptId)}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      title={item ? `编辑提示词 · ${item.label}` : '编辑提示词'}
+      description={<span className="sr-only">编辑提示词的标签、正文与元数据。</span>}
+      size="lg"
+      className="max-w-[820px]"
+      footer={item ? (
+        <>
+          <div className="mr-auto flex items-center gap-3">
+            {builtin ? (
+              <button type="button" className={textAction} onClick={() => void handleReset()} disabled={busy}>
+                恢复默认
+              </button>
+            ) : (
+              <button type="button" className={textActionDanger} onClick={() => void handleDelete()} disabled={busy}>
+                删除
+              </button>
+            )}
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={busy}>取消</Button>
+          </DialogClose>
+          <Button loading={busy} onClick={() => void handleSave()} disabled={busy || !dirty}>
+            {busy ? '保存中…' : '保存'}
+          </Button>
+        </>
+      ) : undefined}
+    >
+      {isLoading || !item ? (
+        <div className="py-10 text-center text-[13.5px] text-ink-muted">加载中…</div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="neutral">{item.runnerKey === 'bid-analysis' ? '招标解析' : '废标检查'}</Badge>
+            <Badge tone="neutral" className="font-mono">{item.itemKey}</Badge>
+            {isSystem && <Badge tone="brand">系统</Badge>}
+            {builtin ? <Badge tone="success">内置</Badge> : <Badge tone="warning">自定义</Badge>}
+          </div>
+
+          <div className="mt-3.5 flex flex-col gap-3">
+            <Field label="标签" htmlFor="prompt-edit-label">
+              <Input
+                id="prompt-edit-label"
+                type="text"
+                value={label}
+                onChange={(e) => handleField(setLabel)(e.target.value)}
+              />
+            </Field>
+
+            {!isSystem && (
+              <>
+                <Field label="说明" htmlFor="prompt-edit-description">
+                  <Input
+                    id="prompt-edit-description"
+                    type="text"
+                    value={description}
+                    onChange={(e) => handleField(setDescription)(e.target.value)}
+                  />
+                </Field>
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <Field label="分组" htmlFor="prompt-edit-group">
+                    <Input
+                      id="prompt-edit-group"
+                      type="text"
+                      value={groupName}
+                      onChange={(e) => handleField(setGroupName)(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="输出格式" htmlFor="prompt-edit-output">
+                    <Select
+                      id="prompt-edit-output"
+                      value={output}
+                      onChange={(e) => handleField(setOutput)(e.target.value as PromptOutput)}
+                    >
+                      {OUTPUT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </Select>
+                  </Field>
+                </div>
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <label
+                    className={cn(
+                      'flex h-10 items-center gap-2 text-[13px] font-semibold text-ink-secondary',
+                      item.builtin && item.required && 'opacity-70',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-brand disabled:cursor-not-allowed"
+                      checked={required}
+                      disabled={item.builtin && item.required}
+                      onChange={(e) => handleField(setRequired)(e.target.checked)}
+                    />
+                    必填项
+                    {item.builtin && item.required ? <small className="font-medium text-ink-muted">（内置必填，不可关闭）</small> : null}
+                  </label>
+                  <label className="flex h-10 items-center gap-2 text-[13px] font-semibold text-ink-secondary">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 cursor-pointer accent-brand"
+                      checked={enabled}
+                      onChange={(e) => handleField(setEnabled)(e.target.checked)}
+                    />
+                    启用
+                  </label>
+                </div>
+              </>
+            )}
+
+            <Field label="提示词正文" htmlFor="prompt-edit-text">
+              <Textarea
+                id="prompt-edit-text"
+                className="min-h-[320px] resize-y font-mono text-[12.5px] leading-[1.6]"
+                value={promptText}
+                onChange={(e) => handleField(setPromptText)(e.target.value)}
+                rows={18}
+                spellCheck={false}
+              />
+            </Field>
+          </div>
+        </>
+      )}
+    </DialogContent>
     {confirmDialog}
     </>
   );

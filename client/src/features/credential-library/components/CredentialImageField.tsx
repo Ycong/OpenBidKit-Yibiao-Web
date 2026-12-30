@@ -1,6 +1,8 @@
 // 资信库分类图片字段：多图上传、带鉴权缩略图、自定义名称、删除。
 // 复用于企业档案（profile）、员工（employee）、证书/业绩/其他资料（AssetItem）图片。
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '../../../shared/ui/primitives';
+import { textActionDanger } from '../../../shared/ui/patterns';
 import { useCredentialFileUrl } from '../api/credentialLibrary';
 import type { CredentialImage } from '../types';
 
@@ -30,14 +32,14 @@ function CredentialImageTile({ image, disabled, onDelete, onRename }: Credential
   const displayName = image.customName || image.originalName;
 
   return (
-    <figure className="credential-image-tile">
-      <div className="credential-image-thumb">
+    <figure className="m-0 flex flex-col gap-1.5 rounded-md border border-line bg-surface-subtle p-1.5 text-xs text-ink-secondary">
+      <div className="h-[84px] w-full rounded bg-surface">
         {url ? (
           <a href={url} target="_blank" rel="noreferrer" title={`查看原图：${displayName}`}>
             <img src={url} alt={displayName} />
           </a>
         ) : (
-          <span className="credential-image-loading">加载中…</span>
+          <span className="text-xs text-ink-muted">加载中…</span>
         )}
       </div>
       <figcaption>
@@ -58,7 +60,7 @@ function CredentialImageTile({ image, disabled, onDelete, onRename }: Credential
         )}
         <button
           type="button"
-          className="text-button is-danger"
+          className={textActionDanger}
           disabled={disabled}
           onClick={() => void onDelete(image)}
         >
@@ -101,22 +103,21 @@ function CredentialImageField({
   };
 
   return (
-    <section className={`credential-image-field${wide ? ' is-wide' : ''}`}>
-      <header className="credential-image-field-head">
+    <section className={`flex flex-col gap-2.5 rounded-lg border border-line bg-surface px-4 py-3.5${wide ? ' col-span-full' : ''}`}>
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <strong>{title}</strong>
           {hint ? <small>{hint}</small> : null}
         </div>
-        <div className="credential-image-field-actions">
-          <span className="credential-image-count">{images.length} 张</span>
-          <button
-            type="button"
-            className="secondary-action"
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-ink-muted">{images.length} 张</span>
+          <Button
+            variant="outline"
             disabled={disabled || busy}
             onClick={() => inputRef.current?.click()}
           >
             {busy ? '上传中…' : '上传图片'}
-          </button>
+          </Button>
           <input
             ref={inputRef}
             type="file"
@@ -127,9 +128,9 @@ function CredentialImageField({
           />
         </div>
       </header>
-      {error ? <p className="credential-image-error" role="alert">{error}</p> : null}
+      {error ? <p className="text-xs text-ink-muted" role="alert">{error}</p> : null}
       {images.length ? (
-        <div className="credential-image-grid">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2.5">
           {images.map((image) => (
             <CredentialImageTile
               key={image.imageId}
@@ -141,7 +142,7 @@ function CredentialImageField({
           ))}
         </div>
       ) : (
-        <p className="credential-image-empty">暂无图片</p>
+        <p className="text-xs text-ink-muted">暂无图片</p>
       )}
     </section>
   );

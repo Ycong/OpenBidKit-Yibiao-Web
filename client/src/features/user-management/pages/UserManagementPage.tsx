@@ -1,6 +1,5 @@
 // 用户管理：注册审批 + 状态切换 + 编辑账号 + 删除（禁删自己）。对标 92 Users.vue。
 // 视觉沿用应用设计令牌与既有面板/表格/弹窗词汇，不再使用内联深色样式。
-import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -16,8 +15,21 @@ import {
 import { useAuth } from '../../../shared/api/auth';
 import { useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
-import { Badge, DataTable, PageHeader, Tabs, type DataTableColumn } from '../../../shared/ui/primitives';
+import {
+  Badge,
+  Button,
+  DataTable,
+  DialogClose,
+  DialogContent,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Tabs,
+  type DataTableColumn,
+} from '../../../shared/ui/primitives';
 import { pageShell, textAction, textActionDanger } from '../../../shared/ui/patterns';
+import { cn } from '../../../shared/lib/cn';
 import { ASSIGNABLE_MODULES, GRANTABLE_MODULE_IDS } from '../../../shared/permissions';
 
 type TabKey = 'all' | 'pending' | 'active' | 'disabled';
@@ -170,20 +182,9 @@ interface EditUserModalProps {
 }
 
 function EditUserModal({ target, onClose, onSaved, onError }: EditUserModalProps) {
+  if (!target) return null;
   return (
-    <Dialog.Root
-      open={Boolean(target)}
-      onOpenChange={(o) => {
-        if (!o) onClose();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        {target ? (
-          <EditUserForm key={target.id} target={target} onClose={onClose} onSaved={onSaved} onError={onError} />
-        ) : null}
-      </Dialog.Portal>
-    </Dialog.Root>
+    <EditUserForm key={target.id} target={target} onClose={onClose} onSaved={onSaved} onError={onError} />
   );
 }
 
@@ -236,31 +237,54 @@ function EditUserForm({ target, onClose, onSaved, onError }: EditUserFormProps) 
   };
 
   return (
-    <Dialog.Content className="edit-user-dialog">
-      <Dialog.Title>编辑账号</Dialog.Title>
-      <Dialog.Description className="sr-only">编辑账号的姓名、部门、角色、模块权限或重置密码。</Dialog.Description>
-      <p className="edit-user-dialog-sub">手机号：{target.phone || target.username}（不可修改）</p>
-      <div className="edit-user-dialog-body">
-        <label className="user-mgmt-field">
-          姓名
-          <input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-        </label>
-        <label className="user-mgmt-field">
-          部门
-          <input type="text" value={department} onChange={(e) => setDepartment(e.target.value)} />
-        </label>
-        <label className="user-mgmt-field">
-          角色
-          <select value={role} onChange={(e) => setRole(e.target.value)}>
+    <DialogContent
+      open
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      title="编辑账号"
+      description={<span className="sr-only">编辑账号的姓名、部门、角色、模块权限或重置密码。</span>}
+      size="sm"
+      footer={(
+        <>
+          <DialogClose asChild>
+            <Button variant="outline">取消</Button>
+          </DialogClose>
+          <Button loading={busy} onClick={() => void submit()}>
+            {busy ? '保存中…' : '保存'}
+          </Button>
+        </>
+      )}
+    >
+      <div className="flex flex-col gap-3.5">
+        <p className="m-0 text-xs text-ink-muted">手机号：{target.phone || target.username}（不可修改）</p>
+        <Field label="姓名" htmlFor="edit-user-name">
+          <Input
+            id="edit-user-name"
+            type="text"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+          />
+        </Field>
+        <Field label="部门" htmlFor="edit-user-department">
+          <Input
+            id="edit-user-department"
+            type="text"
+            value={department}
+            onChange={(e) => setDepartment(e.target.value)}
+          />
+        </Field>
+        <Field label="角色" htmlFor="edit-user-role">
+          <Select id="edit-user-role" value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="admin">管理员</option>
             <option value="user">普通用户</option>
-          </select>
-        </label>
+          </Select>
+        </Field>
 
-        <div className="user-mgmt-checkbox-group">
-          <span className="user-mgmt-checkbox-title">功能模块权限</span>
+        <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-brand-subtle p-3.5">
+          <span className="text-[13px] font-bold text-ink">功能模块权限</span>
           {role === 'admin' ? (
-            <p className="user-mgmt-checkbox-hint">管理员拥有全部功能模块权限。</p>
+            <p className="m-0 text-[12.5px] leading-[1.6] text-ink-muted">管理员拥有全部功能模块权限。</p>
           ) : (
             ASSIGNABLE_MODULES.map((m) => {
               const grantable = (GRANTABLE_MODULE_IDS as string[]).includes(m.id);
@@ -268,36 +292,37 @@ function EditUserForm({ target, onClose, onSaved, onError }: EditUserFormProps) 
               return (
                 <label
                   key={m.id}
-                  className={`user-mgmt-checkbox${grantable ? '' : ' is-disabled'}`}
+                  className={cn(
+                    'flex items-center gap-2.5 text-[13px] font-medium text-ink',
+                    grantable ? 'cursor-pointer' : 'cursor-not-allowed text-ink-muted',
+                  )}
                 >
                   <input
                     type="checkbox"
+                    className={cn('h-4 w-4 accent-brand', grantable ? 'cursor-pointer' : 'cursor-not-allowed')}
                     checked={checked}
                     disabled={!grantable}
                     onChange={() => grantable && toggleModule(m.id)}
                   />
                   {m.label}
-                  {!grantable ? <small>（仅管理员）</small> : null}
+                  {!grantable ? <small className="text-[11.5px] font-medium text-ink-muted">（仅管理员）</small> : null}
                 </label>
               );
             })
           )}
         </div>
 
-        <label className="user-mgmt-field">
-          重置密码（留空不改，至少 8 位）
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
-        </label>
+        <Field label="重置密码（留空不改，至少 8 位）" htmlFor="edit-user-password">
+          <Input
+            id="edit-user-password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+          />
+        </Field>
       </div>
-      <div className="user-mgmt-dialog-actions">
-        <Dialog.Close asChild>
-          <button type="button" className="secondary-action">取消</button>
-        </Dialog.Close>
-        <button type="button" className="primary-action" onClick={() => void submit()} disabled={busy}>
-          {busy ? '保存中…' : '保存'}
-        </button>
-      </div>
-    </Dialog.Content>
+    </DialogContent>
   );
 }
 

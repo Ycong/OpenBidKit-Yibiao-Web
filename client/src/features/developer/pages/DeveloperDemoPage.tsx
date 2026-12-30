@@ -76,66 +76,70 @@ export function isDeveloperDemoSection(sectionId: SectionId): sectionId is Devel
   return sectionId === 'developer-prompt-lab' || sectionId === 'developer-parser-sandbox' || sectionId === 'developer-export-preview';
 }
 
+const SECTION_TITLE = 'flex items-center gap-3 px-5 py-5 min-[861px]:px-9';
+const SECTION_TITLE_BAR = 'h-6 w-1 shrink-0 rounded-full bg-brand';
+const PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-6 shadow-[var(--yb-shadow)] max-[860px]:px-5 max-[860px]:py-[22px]';
+
 function DeveloperDemoPage({ sectionId }: DeveloperDemoPageProps) {
   const config = demoConfigs[sectionId];
 
   return (
-    <div className={`${pageShell} developer-secondary-demo-page`}>
+    <div className={`${pageShell} h-full min-h-0 overflow-hidden max-[1100px]:overflow-auto`}>
       <PageHeader title={config.title} subtitle={config.description} />
-      <section className="panel developer-secondary-hero">
-        <div className="developer-secondary-accent-card">
-          <span>演示入口</span>
-          <strong>{config.accent}</strong>
-          <small>用于观察二级菜单页跳转后的页面承载效果。</small>
+      <section className="grid grid-cols-[minmax(0,1fr)_minmax(240px,340px)] gap-6 overflow-hidden rounded-lg border border-line bg-surface p-8 shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1 max-[860px]:px-5 max-[860px]:py-[22px]">
+        <div className="grid min-h-[190px] content-end gap-2.5 rounded-lg bg-surface p-6 text-ink shadow-[var(--yb-shadow-lg)]">
+          <span className="text-ink-secondary">演示入口</span>
+          <strong className="text-[26px] font-semibold leading-[1.25]">{config.accent}</strong>
+          <small className="text-xs text-ink-secondary">用于观察二级菜单页跳转后的页面承载效果。</small>
         </div>
       </section>
 
-      <div className="developer-secondary-grid">
-        <section className="panel developer-secondary-panel">
-          <div className="settings-section-title">
-            <span />
-            <strong>调试指标</strong>
+      <div className="grid min-h-0 grid-cols-[minmax(280px,0.85fr)_minmax(340px,1fr)_minmax(260px,0.72fr)] gap-[18px] overflow-auto max-[1100px]:grid-cols-1">
+        <section className={PANEL}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">调试指标</strong>
           </div>
-          <div className="developer-secondary-metrics">
+          <div className="mt-[18px] grid gap-3">
             {config.metrics.map((metric) => (
-              <article key={metric.label}>
-                <span>{metric.label}</span>
-                <strong>{metric.value}</strong>
-                <small>{metric.detail}</small>
+              <article key={metric.label} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 rounded-lg border border-line bg-surface p-4">
+                <span className="text-ink-secondary">{metric.label}</span>
+                <strong className="row-span-2 text-[28px] leading-none text-brand">{metric.value}</strong>
+                <small className="text-ink-secondary">{metric.detail}</small>
               </article>
             ))}
           </div>
         </section>
 
-        <section className="panel developer-secondary-panel">
-          <div className="settings-section-title">
-            <span />
-            <strong>预期流程</strong>
+        <section className={PANEL}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">预期流程</strong>
           </div>
-          <div className="developer-secondary-steps">
+          <div className="mt-[18px] grid gap-3">
             {config.steps.map((step, index) => (
-              <article key={step.title}>
-                <span>{String(index + 1).padStart(2, '0')}</span>
+              <article key={step.title} className="grid grid-cols-[46px_minmax(0,1fr)] gap-3.5 rounded-lg border border-line bg-surface p-4">
+                <span className="grid h-[42px] w-[42px] place-items-center rounded-lg bg-surface font-black text-ink">{String(index + 1).padStart(2, '0')}</span>
                 <div>
-                  <strong>{step.title}</strong>
-                  <p>{step.text}</p>
+                  <strong className="text-ink">{step.title}</strong>
+                  <p className="mt-1.5 text-[13px] leading-[1.7] text-ink-secondary">{step.text}</p>
                 </div>
               </article>
             ))}
           </div>
         </section>
 
-        <aside className="panel developer-secondary-panel developer-secondary-preview">
-          <div className="settings-section-title">
-            <span />
-            <strong>结果预览</strong>
+        <aside className={`${PANEL} flex flex-col`}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">结果预览</strong>
           </div>
-          <div className="developer-secondary-preview-list">
+          <div className="mt-[18px] grid gap-3">
             {config.preview.map((item) => (
-              <span key={item}>{item}</span>
+              <span key={item} className="rounded-lg border border-line bg-surface px-4 py-3.5 text-ink-secondary">{item}</span>
             ))}
           </div>
-          <p>此页当前只用于二级菜单效果演示，不接入真实业务执行。</p>
+          <p className="mt-auto pt-[18px] leading-[1.7] text-ink-secondary">此页当前只用于二级菜单效果演示，不接入真实业务执行。</p>
         </aside>
       </div>
     </div>

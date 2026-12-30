@@ -338,7 +338,11 @@ const ADJUSTMENT_STATE_TONE_CLASS: Record<string, string> = {
 const CONFIG_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] rounded-lg border border-line bg-surface-subtle p-4 [&_span]:grid [&_span]:gap-1.5 [&_strong]:text-[15px] [&_strong]:text-ink';
 const CONFIG_NOTE_CLASS = 'col-span-full m-0 min-h-0 overflow-auto rounded-lg border border-[var(--status-warning)]/20 bg-[var(--status-warning-bg)] px-3.5 py-3 text-[13px] leading-[1.65] text-ink-secondary';
 const CONFIG_CONTROL_CLASS = 'w-[110px] rounded-lg border border-line bg-surface px-3 py-2.5 text-ink';
-const CONFIG_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[min(760px,calc(100vh-40px))] w-[min(920px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg has-[.image-attachment-field]:grid-rows-[auto_minmax(0,1fr)_auto_auto]';
+const CONFIG_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[min(760px,calc(100vh-40px))] w-[min(920px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg';
+const REGENERATE_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] flex max-h-[min(720px,calc(100vh_-_40px))] w-[min(560px,100%)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg focus:outline-none';
+const REGENERATE_HEAD_CLASS = 'grid shrink-0 gap-2 [&_h2]:m-0 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-ink [&_p]:m-0 [&_p]:leading-[1.7] [&_p]:text-ink-secondary';
+const REGENERATE_ACTIONS_CLASS = 'flex shrink-0 flex-wrap justify-end gap-2.5';
+const REGENERATE_TEXTAREA_CLASS = 'w-full resize-y rounded-lg border border-line bg-brand-subtle px-4 py-3.5 leading-[1.7] text-ink outline-none focus:border-brand/40 focus:bg-surface focus:ring-4 focus:ring-brand-subtle';
 const CONFIG_LIST_CLASS = 'grid min-h-0 grid-cols-2 gap-3 overflow-auto pr-1 [scrollbar-gutter:stable] max-[860px]:grid-cols-1';
 const CONFIG_CONTROL_ROW_CLASS = 'flex items-center gap-3';
 const CONFIG_IMAGE_TITLE_CLASS = 'flex min-w-0 items-center gap-2';
@@ -1502,7 +1506,7 @@ function ContentEditPage({
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className={CONFIG_CARD_CLASS} aria-describedby={undefined}>
-            <div className="content-regenerate-card-head">
+            <div className={REGENERATE_HEAD_CLASS}>
               <Dialog.Title>正文生成配置</Dialog.Title>
             </div>
             <div className={CONFIG_LIST_CLASS}>
@@ -1739,7 +1743,7 @@ function ContentEditPage({
               onChange={setGenerationAttachments}
               disabled={!multimodalEnabled || generationStrategyLocked}
             />
-            <div className="content-regenerate-actions">
+            <div className={REGENERATE_ACTIONS_CLASS}>
               <Dialog.Close asChild>
                 <Button variant="secondary" size="lg">取消</Button>
               </Dialog.Close>
@@ -1755,17 +1759,17 @@ function ContentEditPage({
       <Dialog.Root open={htmlImageTypesDialogOpen} onOpenChange={setHtmlImageTypesDialogOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[120] bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-regenerate-card z-[121] w-[min(640px,calc(100vw-40px))]" aria-describedby={undefined}>
-            <div className="content-regenerate-card-head">
+          <Dialog.Content className={cn(REGENERATE_CARD_CLASS, 'z-[121] w-[min(640px,calc(100vw-40px))]')} aria-describedby={undefined}>
+            <div className={REGENERATE_HEAD_CLASS}>
               <Dialog.Title>HTML 可生成的图片类型</Dialog.Title>
             </div>
             <textarea
-              className="min-h-[260px]"
+              className={cn(REGENERATE_TEXTAREA_CLASS, 'min-h-[260px] flex-auto overflow-auto')}
               value={htmlImageTypesDraft}
               onChange={(event) => setHtmlImageTypesDraft(event.target.value)}
               aria-label="HTML 可生成的图片类型"
             />
-            <div className="content-regenerate-actions">
+            <div className={REGENERATE_ACTIONS_CLASS}>
               <Dialog.Close asChild>
                 <Button variant="secondary" size="lg">取消</Button>
               </Dialog.Close>
@@ -1787,7 +1791,7 @@ function ContentEditPage({
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
           <Dialog.Content className={CONFIG_CARD_CLASS}>
-            <div className="content-regenerate-card-head">
+            <div className={REGENERATE_HEAD_CLASS}>
               <span className={SECTION_KICKER_CLASS}>补齐字数</span>
               <Dialog.Title>正文已生成，是否继续补齐字数？</Dialog.Title>
               <Dialog.Description>
@@ -1802,7 +1806,7 @@ function ContentEditPage({
               onChange={setGenerationAttachments}
               disabled={!multimodalEnabled}
             />
-            <div className="content-regenerate-actions">
+            <div className={REGENERATE_ACTIONS_CLASS}>
               <Dialog.Close asChild>
                 <Button variant="secondary" size="lg">取消</Button>
               </Dialog.Close>
@@ -1819,15 +1823,15 @@ function ContentEditPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-regenerate-card">
-            <div className="content-regenerate-card-head">
+          <Dialog.Content className={REGENERATE_CARD_CLASS}>
+            <div className={REGENERATE_HEAD_CLASS}>
               <span className={SECTION_KICKER_CLASS}>AI 调整</span>
               <Dialog.Title>启用正文 AI 调整？</Dialog.Title>
               <Dialog.Description>
                 启用后，目录与正文的修改由 AI 调整任务承担：可输入调整要求让 Agent 修改并同步目录/正文，也可在导出失败后一键修复。启用状态会持久化；手动编辑将关闭，需要手动修改时请重置正文阶段（会清空已生成正文，目录与全局事实保留）。项目权限隔离保持不变。
               </Dialog.Description>
             </div>
-            <div className="content-regenerate-actions">
+            <div className={REGENERATE_ACTIONS_CLASS}>
               <Dialog.Close asChild>
                 <Button variant="secondary" size="lg" disabled={enableAdjustmentSubmitting}>取消</Button>
               </Dialog.Close>
@@ -1845,15 +1849,15 @@ function ContentEditPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-regenerate-card">
-            <div className="content-regenerate-card-head">
+          <Dialog.Content className={REGENERATE_CARD_CLASS}>
+            <div className={REGENERATE_HEAD_CLASS}>
               <span className={SECTION_KICKER_CLASS}>重置正文</span>
               <Dialog.Title>重置正文阶段？</Dialog.Title>
               <Dialog.Description>
                 将清空已生成正文、正文编排缓存与正文/调整任务，并退出 AI 调整恢复手动修改模式。目录、全局事实与生成配置会保留。此操作不可撤销。
               </Dialog.Description>
             </div>
-            <div className="content-regenerate-actions">
+            <div className={REGENERATE_ACTIONS_CLASS}>
               <Dialog.Close asChild>
                 <Button variant="secondary" size="lg" disabled={resetSubmitting}>取消</Button>
               </Dialog.Close>
@@ -1877,13 +1881,14 @@ function ContentEditPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-regenerate-card">
-            <div className="content-regenerate-card-head">
+          <Dialog.Content className={REGENERATE_CARD_CLASS}>
+            <div className={REGENERATE_HEAD_CLASS}>
               <span className={SECTION_KICKER_CLASS}>{documentAdjustmentEnabled ? 'AI 调整' : '重新生成'}</span>
               <Dialog.Title>{requirementItem?.id} {requirementItem?.title}</Dialog.Title>
               <Dialog.Description>{documentAdjustmentEnabled ? '输入本次小节修改要求，AI 调整会同步修改当前小节正文与目录（如标题/描述），未要求的内容保持不变。' : '输入本次重新生成的具体要求，AI 会只覆盖当前小节正文。'}</Dialog.Description>
             </div>
             <textarea
+              className={cn(REGENERATE_TEXTAREA_CLASS, 'min-h-0 flex-auto overflow-auto')}
               value={regenerateRequirement}
               onChange={(event) => setRegenerateRequirement(event.target.value)}
               placeholder="例如：强化实施步骤，减少背景描述，突出设备配置与运维响应。"
@@ -1893,7 +1898,7 @@ function ContentEditPage({
               onChange={setRegenerateAttachments}
               disabled={!multimodalEnabled || taskBlocksGeneration}
             />
-            <div className="content-regenerate-actions">
+            <div className={REGENERATE_ACTIONS_CLASS}>
               <Dialog.Close asChild>
                 <Button variant="secondary" size="lg">取消</Button>
               </Dialog.Close>

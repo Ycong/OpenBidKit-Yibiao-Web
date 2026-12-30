@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useProject } from '../../../app/ProjectContext';
 import { useToast } from '../../../shared/ui';
 import type { DeveloperExpansionReplaceTestResult, DeveloperExpansionReplaceTestStatus } from '../../../shared/types/ipc';
 import type { OutlineItem } from '../../../shared/types/outline';
-import { Button, PageHeader } from '../../../shared/ui/primitives';
+import { Button, PageHeader, Select, Textarea } from '../../../shared/ui/primitives';
 import { pageShell } from '../../../shared/ui/patterns';
 
 interface DeveloperReplaceTestSection {
@@ -23,6 +24,12 @@ const developerReplaceTestStatusLabels: Record<DeveloperExpansionReplaceTestStat
   'replace-success': '替换成功，target_text 唯一命中',
   blocked: '应用失败，未写入模拟结果',
 };
+
+const SECTION_TITLE = 'flex items-center gap-3 px-5 py-5 min-[861px]:px-9';
+const SECTION_TITLE_BAR = 'h-6 w-1 shrink-0 rounded-full bg-brand';
+const PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-[22px] shadow-[var(--yb-shadow)]';
+const PRE_CLASS = 'mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-surface-subtle bg-brand-subtle p-4 text-xs leading-6 text-brand';
+const PRE_WIDE_CLASS = 'mt-4 max-h-[520px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-surface-subtle bg-brand-subtle p-4 text-xs leading-6 text-brand';
 
 function developerReplaceTestFlattenOutline(items: OutlineItem[] = [], parentTitles: string[] = []): DeveloperReplaceTestSection[] {
   return items.flatMap((item) => {
@@ -64,14 +71,15 @@ function developerReplaceTestFormatJson(value: unknown) {
 }
 
 function developerReplaceTestGetStatusTone(status?: DeveloperExpansionReplaceTestStatus) {
-  if (status === 'blocked') return 'is-danger';
-  if (status === 'replace-success') return 'is-success';
-  return 'is-muted';
+  if (status === 'blocked') return 'text-[var(--status-danger)]';
+  if (status === 'replace-success') return 'text-[var(--status-success)]';
+  return 'text-ink-secondary';
 }
 
 // 开发者测试页：局部调用正式正文扩写 replace patch runtime，不保存正文、不更新技术方案状态。
 function ContentExpansionReplaceTestPage() {
   const { showToast } = useToast();
+  const { resolved: projectResolved, activeProjectId } = useProject();
   const [loadingState, setLoadingState] = useState(false);
   const [running, setRunning] = useState(false);
   const [sections, setSections] = useState<DeveloperReplaceTestSection[]>([]);
@@ -125,8 +133,11 @@ function ContentExpansionReplaceTestPage() {
   };
 
   useEffect(() => {
+    // 等项目上下文解析并注入 X-Project-Id 后再读取技术方案，避免首次挂载请求 400。
+    if (!projectResolved || activeProjectId == null) return;
     void loadTechnicalPlanState();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectResolved, activeProjectId]);
 
   const handleSectionChange = (sectionId: string) => {
     const section = sections.find((item) => item.id === sectionId) || null;
@@ -183,12 +194,12 @@ function ContentExpansionReplaceTestPage() {
   };
 
   return (
-    <div className={`${pageShell} developer-expansion-replace-test-page`}>
+    <div className={`${pageShell} h-full min-h-0 overflow-hidden`}>
       <PageHeader
         title="扩写替换测试"
         subtitle="这是开发者专用局部测试页：直接复用当前正式正文扩写 patch 解析、校验、修复和 applyContentExpansionPatch 应用逻辑。测试只做模拟应用，不保存正文，也不修改数据库。"
         actions={
-          <div className="developer-expansion-replace-actions">
+          <div className="flex flex-wrap justify-end gap-2.5">
             <Button variant="outline" onClick={loadTechnicalPlanState} disabled={loadingState || running}>
               {loadingState ? '读取中...' : '重新读取正文'}
             </Button>
@@ -199,117 +210,117 @@ function ContentExpansionReplaceTestPage() {
         }
       />
 
-      <div className="developer-expansion-replace-grid">
-        <section className="panel developer-expansion-replace-panel developer-expansion-replace-config">
-          <div className="settings-section-title">
-            <span />
-            <strong>测试输入</strong>
+      <div className="grid min-h-0 grid-cols-[minmax(340px,0.95fr)_minmax(320px,1fr)] gap-[18px] overflow-auto">
+        <section className={PANEL}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">测试输入</strong>
           </div>
 
-          <label className="developer-expansion-replace-field">
-            <span>正文小节</span>
-            <select value={selectedSection?.id || ''} onChange={(event) => handleSectionChange(event.target.value)} disabled={running || !sections.length}>
+          <label className="mt-4 grid gap-2">
+            <span className="text-[13px] text-ink-secondary">正文小节</span>
+            <Select className="h-[42px]" value={selectedSection?.id || ''} onChange={(event) => handleSectionChange(event.target.value)} disabled={running || !sections.length}>
               {sections.map((section) => (
                 <option key={section.id} value={section.id}>{section.path}</option>
               ))}
-            </select>
+            </Select>
           </label>
 
-          <label className="developer-expansion-replace-field">
-              <span>待替换目标块</span>
-            <select value={selectedParagraphId} onChange={(event) => handleParagraphChange(event.target.value)} disabled={running || !paragraphOptions.length}>
+          <label className="mt-4 grid gap-2">
+            <span className="text-[13px] text-ink-secondary">待替换目标块</span>
+            <Select className="h-[42px]" value={selectedParagraphId} onChange={(event) => handleParagraphChange(event.target.value)} disabled={running || !paragraphOptions.length}>
               {paragraphOptions.map((paragraph) => (
                 <option key={paragraph.id} value={paragraph.id}>{paragraph.label}</option>
               ))}
-            </select>
+            </Select>
           </label>
 
-          <label className="developer-expansion-replace-field">
-            <span>目标块原文，可手动调整</span>
-            <textarea value={selectedText} onChange={(event) => setSelectedText(event.target.value)} rows={8} disabled={running} />
+          <label className="mt-4 grid gap-2">
+            <span className="text-[13px] text-ink-secondary">目标块原文，可手动调整</span>
+            <Textarea className="min-h-[150px] resize-y leading-[1.7]" value={selectedText} onChange={(event) => setSelectedText(event.target.value)} rows={8} disabled={running} />
           </label>
 
-          <div className="developer-expansion-replace-source-note">
-            <strong>数据来源</strong>
-            <span>只读取 window.yibiao.technicalPlan.loadState() 返回的 outlineData.outline[*].content。</span>
+          <div className="mt-[18px] grid gap-1.5 rounded-lg border border-[var(--status-warning)]/20 bg-[var(--status-warning-bg)] px-4 py-3.5">
+            <strong className="text-[13px] font-bold text-[var(--status-danger)]">数据来源</strong>
+            <span className="text-[13px] leading-[1.7] text-ink-secondary">只读取 window.yibiao.technicalPlan.loadState() 返回的 outlineData.outline[*].content。</span>
           </div>
         </section>
 
-        <section className="panel developer-expansion-replace-panel developer-expansion-replace-diagnostics">
-          <div className="settings-section-title">
-            <span />
-            <strong>诊断结果</strong>
+        <section className={PANEL}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">诊断结果</strong>
           </div>
 
-          <div className={`developer-expansion-replace-status ${developerReplaceTestGetStatusTone(result?.status)}`}>
-            <span>状态</span>
-            <strong>{result ? developerReplaceTestStatusLabels[result.status] : '尚未运行'}</strong>
+          <div className="mt-4 grid gap-2 rounded-lg border border-line bg-brand-subtle p-[18px]">
+            <span className="text-[13px] text-ink-secondary">状态</span>
+            <strong className={`text-xl leading-[1.35] ${developerReplaceTestGetStatusTone(result?.status)}`}>{result ? developerReplaceTestStatusLabels[result.status] : '尚未运行'}</strong>
           </div>
 
-          <div className="developer-expansion-replace-metrics">
-            <article>
-              <span>逻辑模式</span>
-              <strong>正式业务逻辑</strong>
+          <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+            <article className="grid gap-1.5 rounded-lg border border-line bg-surface p-3.5">
+              <span className="text-[13px] text-ink-secondary">逻辑模式</span>
+              <strong className="text-xl text-brand">正式业务逻辑</strong>
             </article>
-            <article>
-              <span>匹配策略</span>
-              <strong>{result?.diagnostics.matchStrategy || '-'}</strong>
+            <article className="grid gap-1.5 rounded-lg border border-line bg-surface p-3.5">
+              <span className="text-[13px] text-ink-secondary">匹配策略</span>
+              <strong className="text-xl text-brand">{result?.diagnostics.matchStrategy || '-'}</strong>
             </article>
-            <article>
-              <span>小节数</span>
-              <strong>{sections.length}</strong>
+            <article className="grid gap-1.5 rounded-lg border border-line bg-surface p-3.5">
+              <span className="text-[13px] text-ink-secondary">小节数</span>
+              <strong className="text-xl text-brand">{sections.length}</strong>
             </article>
-            <article>
-              <span>段落数</span>
-              <strong>{paragraphOptions.length}</strong>
+            <article className="grid gap-1.5 rounded-lg border border-line bg-surface p-3.5">
+              <span className="text-[13px] text-ink-secondary">段落数</span>
+              <strong className="text-xl text-brand">{paragraphOptions.length}</strong>
             </article>
-            <article>
-              <span>target_text 命中</span>
-              <strong>{result ? String(result.diagnostics.targetTextMatched) : '-'}</strong>
+            <article className="grid gap-1.5 rounded-lg border border-line bg-surface p-3.5">
+              <span className="text-[13px] text-ink-secondary">target_text 命中</span>
+              <strong className="text-xl text-brand">{result ? String(result.diagnostics.targetTextMatched) : '-'}</strong>
             </article>
-            <article>
-              <span>候选命中数</span>
-              <strong>{result?.diagnostics.candidateCount ?? '-'}</strong>
+            <article className="grid gap-1.5 rounded-lg border border-line bg-surface p-3.5">
+              <span className="text-[13px] text-ink-secondary">候选命中数</span>
+              <strong className="text-xl text-brand">{result?.diagnostics.candidateCount ?? '-'}</strong>
             </article>
-            <article>
-              <span>字数变化</span>
-              <strong>{result ? result.diagnostics.deltaChars : '-'}</strong>
+            <article className="grid gap-1.5 rounded-lg border border-line bg-surface p-3.5">
+              <span className="text-[13px] text-ink-secondary">字数变化</span>
+              <strong className="text-xl text-brand">{result ? result.diagnostics.deltaChars : '-'}</strong>
             </article>
           </div>
 
-          <pre>{result ? developerReplaceTestFormatJson(result.diagnostics) : '运行后展示 target_text 命中、正式匹配策略和字数变化。'}</pre>
+          <pre className={PRE_CLASS}>{result ? developerReplaceTestFormatJson(result.diagnostics) : '运行后展示 target_text 命中、正式匹配策略和字数变化。'}</pre>
         </section>
 
-        <section className="panel developer-expansion-replace-panel">
-          <div className="settings-section-title">
-            <span />
-            <strong>模型原始 replace patch</strong>
+        <section className={PANEL}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">模型原始 replace patch</strong>
           </div>
-          <pre>{result ? developerReplaceTestFormatJson(result.rawPatch) : '暂无 patch。'}</pre>
+          <pre className={PRE_CLASS}>{result ? developerReplaceTestFormatJson(result.rawPatch) : '暂无 patch。'}</pre>
         </section>
 
-        <section className="panel developer-expansion-replace-panel">
-          <div className="settings-section-title">
-            <span />
-            <strong>实际应用 patch</strong>
+        <section className={PANEL}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">实际应用 patch</strong>
           </div>
-          <pre>{result ? developerReplaceTestFormatJson(result.appliedPatch) : '这里会显示传入正式 applyContentExpansionPatch 的 patch。'}</pre>
+          <pre className={PRE_CLASS}>{result ? developerReplaceTestFormatJson(result.appliedPatch) : '这里会显示传入正式 applyContentExpansionPatch 的 patch。'}</pre>
         </section>
 
-        <section className="panel developer-expansion-replace-panel is-wide">
-          <div className="settings-section-title">
-            <span />
-            <strong>target_text 命中的原文块</strong>
+        <section className={`${PANEL} col-span-full`}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">target_text 命中的原文块</strong>
           </div>
-          <pre>{result?.diagnostics.matchedText || 'target_text 未命中时这里为空。'}</pre>
+          <pre className={PRE_WIDE_CLASS}>{result?.diagnostics.matchedText || 'target_text 未命中时这里为空。'}</pre>
         </section>
 
-        <section className="panel developer-expansion-replace-panel is-wide">
-          <div className="settings-section-title">
-            <span />
-            <strong>模拟应用后的正文</strong>
+        <section className={`${PANEL} col-span-full`}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">模拟应用后的正文</strong>
           </div>
-          <pre>{result?.nextContent || result?.applyError || '测试结果只在这里预览，不会写入真实正文。'}</pre>
+          <pre className={PRE_WIDE_CLASS}>{result?.nextContent || result?.applyError || '测试结果只在这里预览，不会写入真实正文。'}</pre>
         </section>
       </div>
     </div>

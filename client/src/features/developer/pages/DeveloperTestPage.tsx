@@ -12,6 +12,11 @@ import { requestOutlineGeneration } from '../../technical-plan/services/outlineW
 
 type RunningMode = 'text' | 'json' | null;
 
+const SECTION_TITLE = 'flex items-center gap-3 px-5 py-5 min-[861px]:px-9';
+const SECTION_TITLE_BAR = 'h-6 w-1 shrink-0 rounded-full bg-brand';
+const TEST_PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-6 shadow-[var(--yb-shadow)] max-[860px]:px-5 max-[860px]:py-[22px]';
+const TEST_PRE = 'mt-[18px] max-h-[300px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-surface-subtle bg-brand-subtle p-4 text-xs leading-6 text-brand';
+
 const sampleTenderContent = `# 金盾测试项目招标文件
 
 项目名称：金盾测试项目。
@@ -148,7 +153,7 @@ function DeveloperTestPage() {
   const running = runningMode !== null;
 
   return (
-    <div className={`${pageShell} developer-test-page`}>
+    <div className={pageShell}>
       <PageHeader
         title="Json请求测试"
         subtitle="这里复用项目真实业务请求来复现 response_format 兼容问题：文本按钮使用招标文件解析任务，Json 按钮使用目录生成任务。"
@@ -163,43 +168,43 @@ function DeveloperTestPage() {
           </div>
         }
       />
-      <section className="panel developer-test-hero">
-        <div className="hero-copy">
+      <section className="rounded-lg border border-line bg-surface p-[28px_34px] shadow-[var(--yb-shadow)] max-[860px]:px-5 max-[860px]:py-[22px]">
+        <div className="max-w-none">
           <ImageAttachmentPicker drafts={attachments} onChange={setAttachments} />
         </div>
       </section>
 
-      <div className="developer-test-grid">
-        <section className="panel developer-test-panel">
-          <div className="settings-section-title">
-            <span />
-            <strong>文本复用入口</strong>
+      <div className="grid grid-cols-2 gap-[22px] max-[1100px]:grid-cols-1">
+        <section className={TEST_PANEL}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">文本复用入口</strong>
           </div>
-          <pre>{JSON.stringify({ service: 'aiClient.chat', task: textTask?.id, sample: sampleTenderContent }, null, 2)}</pre>
+          <pre className={TEST_PRE}>{JSON.stringify({ service: 'aiClient.chat', task: textTask?.id, sample: sampleTenderContent }, null, 2)}</pre>
         </section>
 
-        <section className="panel developer-test-panel">
-          <div className="settings-section-title">
-            <span />
-            <strong>JSON 复用入口</strong>
+        <section className={TEST_PANEL}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">JSON 复用入口</strong>
           </div>
-          <pre>{JSON.stringify({ service: 'requestOutlineGeneration', input: sampleOutlineInput }, null, 2)}</pre>
+          <pre className={TEST_PRE}>{JSON.stringify({ service: 'requestOutlineGeneration', input: sampleOutlineInput }, null, 2)}</pre>
         </section>
 
-        <section className="panel developer-test-panel is-wide">
-          <div className="settings-section-title">
-            <span />
-            <strong>事件日志</strong>
+        <section className={`${TEST_PANEL} col-span-full`}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">事件日志</strong>
           </div>
-          <pre>{events.length ? events.join('\n') : '尚未开始请求。'}</pre>
+          <pre className={TEST_PRE}>{events.length ? events.join('\n') : '尚未开始请求。'}</pre>
         </section>
 
-        <section className="panel developer-test-panel is-wide">
-          <div className="settings-section-title">
-            <span />
-            <strong>返回内容</strong>
+        <section className={`${TEST_PANEL} col-span-full`}>
+          <div className={SECTION_TITLE}>
+            <span className={SECTION_TITLE_BAR} aria-hidden="true" />
+            <strong className="text-[22px] font-semibold leading-[1.2] text-ink">返回内容</strong>
           </div>
-          <pre>{content || result || '暂无内容。'}</pre>
+          <pre className={TEST_PRE}>{content || result || '暂无内容。'}</pre>
         </section>
       </div>
     </div>

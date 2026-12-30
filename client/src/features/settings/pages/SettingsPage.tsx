@@ -24,6 +24,10 @@ const SETTINGS_STATUS_PILL = 'shrink-0 rounded-full px-3 py-2 text-sm font-black
 const SETTINGS_RESULT = 'grid gap-4 rounded-lg border bg-surface p-5 shadow-sm max-[860px]:mx-5 min-[861px]:mx-9';
 const SETTINGS_RESULT_HEAD = 'flex flex-col items-stretch justify-between gap-4 min-[861px]:flex-row min-[861px]:items-start';
 const SETTINGS_RESULT_COPY = 'grid min-w-0 gap-1.5 [&_strong]:text-lg [&_strong]:font-semibold [&_strong]:text-ink [&_small]:leading-[1.55] [&_small]:text-ink-secondary [&_span]:text-sm [&_span]:leading-[1.55] [&_span]:text-ink-secondary';
+const SETTINGS_SWITCH = 'relative inline-flex h-[34px] w-[58px] shrink-0 items-center justify-self-end';
+const SETTINGS_SWITCH_INPUT = 'peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0';
+const SETTINGS_SWITCH_TRACK = 'pointer-events-none absolute inset-0 block rounded-full border border-line-strong bg-brand-subtle shadow-sm transition-[background,border-color,box-shadow] duration-150 peer-checked:border-brand/35 peer-checked:bg-surface peer-checked:shadow-sm peer-focus-visible:[outline:3px_solid_var(--brand-subtle)] peer-focus-visible:[outline-offset:3px]';
+const SETTINGS_SWITCH_THUMB = 'pointer-events-none relative ml-1 block h-[26px] w-[26px] rounded-full bg-surface shadow-sm transition-transform duration-200 peer-checked:translate-x-6';
 
 const IMAGE_STATUS_PILL: Record<ImageModelStatus, string> = {
   untested: 'bg-brand-subtle text-brand',
@@ -1361,15 +1365,15 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <strong>开发者模式</strong>
                 <span>会打乱既有工作流，生成大量日志占用磁盘空间，<strong>非专业人士请勿开启</strong></span>
               </div>
-              <span className="yb-switch-control">
+              <span className={SETTINGS_SWITCH}>
                 <input
                   type="checkbox"
+                  className={SETTINGS_SWITCH_INPUT}
                   checked={state.general.developer_mode}
                   onChange={(event) => updateDeveloperMode(event.target.checked)}
                 />
-                <span className="yb-switch-track" aria-hidden="true">
-                  <span className="yb-switch-thumb" />
-                </span>
+                <span className={SETTINGS_SWITCH_TRACK} aria-hidden="true" />
+                <span className={SETTINGS_SWITCH_THUMB} aria-hidden="true" />
               </span>
             </label>
             {state.general.developer_mode && (
@@ -1379,15 +1383,15 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                     <strong>默认打开 Token 统计小窗</strong>
                     <span>开启后，应用下次启动时自动打开开发者 Token 统计悬浮窗</span>
                   </div>
-                  <span className="yb-switch-control">
+                  <span className={SETTINGS_SWITCH}>
                     <input
                       type="checkbox"
+                      className={SETTINGS_SWITCH_INPUT}
                       checked={state.general.developer_token_stats_auto_open}
                       onChange={(event) => updateDeveloperTokenStatsAutoOpen(event.target.checked)}
                     />
-                    <span className="yb-switch-track" aria-hidden="true">
-                      <span className="yb-switch-thumb" />
-                    </span>
+                    <span className={SETTINGS_SWITCH_TRACK} aria-hidden="true" />
+                    <span className={SETTINGS_SWITCH_THUMB} aria-hidden="true" />
                   </span>
                 </label>
                 <div className={SETTINGS_ROW}>
@@ -1524,16 +1528,16 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <strong>支持图片输入（多模态）</strong>
                 <span>开启后可把标书里的图片交给当前文本模型查看画面；需所选模型本身支持图片输入</span>
               </div>
-              <span className="yb-switch-control">
+              <span className={SETTINGS_SWITCH}>
                 <input
                   type="checkbox"
+                  className={SETTINGS_SWITCH_INPUT}
                   aria-label="支持图片输入（多模态）"
                   checked={state.textModel.multimodal_enabled}
                   onChange={(event) => updateTextModelConfig({ multimodal_enabled: event.target.checked })}
                 />
-                <span className="yb-switch-track" aria-hidden="true">
-                  <span className="yb-switch-thumb" />
-                </span>
+                <span className={SETTINGS_SWITCH_TRACK} aria-hidden="true" />
+                <span className={SETTINGS_SWITCH_THUMB} aria-hidden="true" />
               </span>
             </label>
             <label className={SETTINGS_ROW}>
@@ -1930,15 +1934,15 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <strong>已有方案扩写-旧目录提取</strong>
                 <span>开启后，已有方案扩写会把原方案交给智能体完成旧目录提取和补漏；关闭后使用原有分段提取流程。</span>
               </div>
-              <span className="yb-switch-control">
+              <span className={SETTINGS_SWITCH}>
                 <input
                   type="checkbox"
+                  className={SETTINGS_SWITCH_INPUT}
                   checked={state.agentModeScenarios.existing_plan_expansion_original_outline_extraction}
                   onChange={(event) => updateAgentModeScenario('existing_plan_expansion_original_outline_extraction', event.target.checked)}
                 />
-                <span className="yb-switch-track" aria-hidden="true">
-                  <span className="yb-switch-thumb" />
-                </span>
+                <span className={SETTINGS_SWITCH_TRACK} aria-hidden="true" />
+                <span className={SETTINGS_SWITCH_THUMB} aria-hidden="true" />
               </span>
             </label>
           </div>

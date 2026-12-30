@@ -3,8 +3,10 @@ import { useProject } from '../../../app/ProjectContext';
 import { useAuth } from '../../../shared/api/auth';
 import { sseManager } from '../../../shared/api/sse';
 import { useToast } from '../../../shared/ui';
-import { AlertBanner, Button, PageHeader } from '../../../shared/ui/primitives';
+import { AlertBanner, Badge, Button, Card, PageHeader } from '../../../shared/ui/primitives';
+import type { BadgeProps } from '../../../shared/ui/primitives';
 import { pageShell } from '../../../shared/ui/patterns';
+import { cn } from '../../../shared/lib/cn';
 import { dualLayerPdfApi, dualLayerPdfError } from '../api';
 import type {
   DualLayerPdfEnvironment,
@@ -77,21 +79,58 @@ function taskStatusLabel(task: DualLayerPdfTaskState): string {
   }
 }
 
+function itemStatusTone(status: DualLayerPdfItemStatus): BadgeProps['tone'] {
+  switch (status) {
+    case 'done':
+      return 'success';
+    case 'error':
+      return 'danger';
+    case 'canceled':
+      return 'warning';
+    case 'converting':
+    case 'rendering':
+    case 'ocr':
+      return 'brand';
+    default:
+      return 'neutral';
+  }
+}
+
+function taskStatusTone(status: DualLayerPdfTaskState['status']): BadgeProps['tone'] {
+  switch (status) {
+    case 'success':
+      return 'success';
+    case 'error':
+      return 'danger';
+    case 'running':
+      return 'brand';
+    default:
+      return 'warning';
+  }
+}
+
 function EnvBadge({ ok, children }: { ok: boolean; children: string }) {
-  return <span className={`dual-layer-pdf-badge ${ok ? 'is-ok' : 'is-danger'}`}>{children}</span>;
+  return <Badge tone={ok ? 'success' : 'danger'}>{children}</Badge>;
 }
 
 function ProgressBar({ value, active = false, label }: { value: number; active?: boolean; label: string }) {
+  const clamped = Math.max(0, Math.min(100, value));
   return (
     <div
-      className={`dual-layer-pdf-progress${active ? ' is-active' : ''}`}
+      className="relative h-[7px] overflow-hidden rounded-full bg-brand-subtle"
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(value)}
     >
-      <span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+      <span
+        className={cn(
+          'block h-full rounded-full bg-brand transition-[width] duration-200',
+          active && 'animate-pulse motion-reduce:animate-none',
+        )}
+        style={{ width: `${clamped}%` }}
+      />
     </div>
   );
 }
@@ -99,27 +138,35 @@ function ProgressBar({ value, active = false, label }: { value: number; active?:
 function TaskPanel({ task }: { task: DualLayerPdfTaskState }) {
   const logs = task.logs.slice(-8);
   return (
-    <section className={`panel dual-layer-pdf-task is-${task.status}`} aria-live="polite" aria-label="任务进度">
-      <div className="dual-layer-pdf-task-head">
-        <div>
-          <span className="dual-layer-pdf-kicker">任务进度</span>
-          <strong>{task.message || taskStatusLabel(task)}</strong>
+    <Card
+      className={cn(
+        'grid gap-2.5 px-[22px] py-[18px]',
+        task.status === 'success' && 'border-[var(--status-success)]/30',
+        task.status === 'error' && 'border-[var(--status-danger)]/30',
+      )}
+      aria-live="polite"
+      aria-label="任务进度"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <span className="text-xs font-bold uppercase tracking-[0.08em] text-brand">任务进度</span>
+          <strong className="text-sm">{task.message || taskStatusLabel(task)}</strong>
         </div>
-        <div className="dual-layer-pdf-task-meta">
-          <span className={`dual-layer-pdf-badge is-${task.status}`}>{taskStatusLabel(task)}</span>
-          <span className="dual-layer-pdf-percent">{task.progress}%</span>
+        <div className="flex items-center gap-2.5">
+          <Badge tone={taskStatusTone(task.status)}>{taskStatusLabel(task)}</Badge>
+          <span className="text-xs tabular-nums text-ink-secondary">{task.progress}%</span>
         </div>
       </div>
       <ProgressBar value={task.progress} active={task.status === 'running'} label="转换任务进度" />
-      <div className="dual-layer-pdf-task-time">
+      <div className="text-[11.5px] text-ink-muted">
         开始于 {formatClock(task.startedAt)} · 更新于 {formatClock(task.updatedAt)}
       </div>
       {logs.length ? (
-        <ul className="dual-layer-pdf-task-logs">
+        <ul className="m-0 grid max-h-[150px] list-none gap-1 overflow-auto rounded-lg bg-surface-subtle px-3.5 py-2.5 text-xs leading-[1.6] text-ink-secondary">
           {logs.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
         </ul>
       ) : null}
-    </section>
+    </Card>
   );
 }
 
@@ -263,19 +310,19 @@ function DualLayerPdfPage() {
 
   if (activeProjectId == null) {
     return (
-      <div className="dual-layer-pdf-page">
-        <div className="dual-layer-pdf-empty">
-          <span className="dual-layer-pdf-kicker">其他功能</span>
-          <h2>双层 PDF 与离线 OCR</h2>
-          <p>请先在左上角选择或创建一个项目，再上传 PDF / Word 文件。</p>
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+        <div className="m-auto grid max-w-[620px] justify-items-center gap-2.5 p-10 text-center">
+          <span className="text-xs font-bold uppercase tracking-[0.08em] text-brand">其他功能</span>
+          <h2 className="m-0 text-[30px] tracking-[-0.03em] text-ink">双层 PDF 与离线 OCR</h2>
+          <p className="m-0 leading-[1.75] text-ink-secondary">请先在左上角选择或创建一个项目，再上传 PDF / Word 文件。</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className={`${pageShell} dual-layer-pdf-page`}>
-      <div className="dual-layer-pdf-scroll">
+    <div className={`${pageShell} h-full min-h-0 w-full overflow-hidden`}>
+      <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto p-[18px] px-4 min-[720px]:px-8 min-[720px]:pb-[22px] min-[720px]:pt-7">
         <PageHeader
           title="双层 PDF 与离线 OCR"
           subtitle="把 PDF 或 Word（需服务端安装 LibreOffice）转换为可搜索的双层 PDF：页面图片上叠加位置对齐的不可见文字层，保留正文文字与书签；扫描件、图片中的文字由服务端 Chromium 加载离线 OCR 模型识别。"
@@ -294,13 +341,13 @@ function DualLayerPdfPage() {
           </AlertBanner>
         ) : null}
 
-        <section className="panel dual-layer-pdf-card">
-          <div className="dual-layer-pdf-card-head">
+        <Card className="grid gap-4 p-[18px] px-4 min-[720px]:px-6 min-[720px]:py-[22px]">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <span className="dual-layer-pdf-kicker">01 · 选择文件</span>
-              <h3>上传 PDF / Word</h3>
+              <span className="text-xs font-bold uppercase tracking-[0.08em] text-brand">01 · 选择文件</span>
+              <h3 className="mb-0 mt-[5px] text-xl tracking-[-0.02em] text-ink">上传 PDF / Word</h3>
             </div>
-            <div className="dual-layer-pdf-head-actions">
+            <div className="flex flex-wrap items-center gap-3">
               <Button
                 variant="outline"
                 size="sm"
@@ -322,13 +369,17 @@ function DualLayerPdfPage() {
           <input
             ref={fileInputRef}
             type="file"
-            className="dual-layer-pdf-hidden-input"
+            className="hidden"
             accept=".pdf,.docx,.doc,.wps,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             multiple
             onChange={onPickFiles}
           />
           <div
-            className={`dual-layer-pdf-dropzone${dragging ? ' is-dragging' : ''}${running ? ' is-disabled' : ''}`}
+            className={cn(
+              'grid cursor-pointer gap-2 rounded-lg border-[1.5px] border-dashed border-brand/35 bg-surface p-[26px] px-6 text-ink outline-none transition-[border-color,background-color,transform] duration-[140ms] hover:border-brand hover:bg-brand-subtle focus-visible:border-brand focus-visible:bg-brand-subtle',
+              dragging && 'border-brand bg-brand-subtle -translate-y-px',
+              running && 'cursor-not-allowed opacity-60',
+            )}
             role="button"
             tabIndex={0}
             aria-disabled={running || uploading}
@@ -338,22 +389,23 @@ function DualLayerPdfPage() {
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
           >
-            <strong>{uploading ? '正在上传并校验文件…' : '点击添加，或把 PDF / DOCX / DOC / WPS 拖到这里'}</strong>
-            <span>可多份；单个文件不超过 100 MB。文件按项目工作区隔离保存，同名文件不会互相覆盖。</span>
-            {items.length ? <small>已添加 {items.length} 份，{doneCount} 份已完成，{pendingCount} 份等待转换</small> : null}
+            <strong className="text-[15px]">{uploading ? '正在上传并校验文件…' : '点击添加，或把 PDF / DOCX / DOC / WPS 拖到这里'}</strong>
+            <span className="text-[12.5px] leading-[1.6] text-ink-secondary">可多份；单个文件不超过 100 MB。文件按项目工作区隔离保存，同名文件不会互相覆盖。</span>
+            {items.length ? <small className="text-[12.5px] leading-[1.6] text-ink-secondary">已添加 {items.length} 份，{doneCount} 份已完成，{pendingCount} 份等待转换</small> : null}
           </div>
-          {loading ? <div className="dual-layer-pdf-loading">正在读取项目状态…</div> : null}
-        </section>
+          {loading ? <div className="text-[12.5px] text-ink-muted">正在读取项目状态…</div> : null}
+        </Card>
 
-        <section className="panel dual-layer-pdf-card">
-          <div className="dual-layer-pdf-card-head">
+        <Card className="grid gap-4 p-[18px] px-4 min-[720px]:px-6 min-[720px]:py-[22px]">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <span className="dual-layer-pdf-kicker">02 · 处理参数与运行环境</span>
-              <h3>文字层与离线 OCR</h3>
+              <span className="text-xs font-bold uppercase tracking-[0.08em] text-brand">02 · 处理参数与运行环境</span>
+              <h3 className="mb-0 mt-[5px] text-xl tracking-[-0.02em] text-ink">文字层与离线 OCR</h3>
             </div>
-            <label className={`dual-layer-pdf-switch${running ? ' is-disabled' : ''}`}>
+            <label className={cn('inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink', running && 'cursor-not-allowed opacity-60')}>
               <input
                 type="checkbox"
+                className="h-4 w-4 accent-brand"
                 checked={state?.ocrEnabled ?? true}
                 disabled={running || loading || !state}
                 onChange={(event) => {
@@ -364,73 +416,73 @@ function DualLayerPdfPage() {
               <span>对图片/扫描页运行离线 OCR</span>
             </label>
           </div>
-          <p className="dual-layer-pdf-hint">
+          <p className="m-0 text-[13px] leading-[1.65] text-ink-secondary">
             关闭后只保留原 PDF 的正文文字层，不做图片文字识别；不安装 OCR 依赖同样可以转换，缺模型时不会阻断整份文件。
           </p>
-          <div className="dual-layer-pdf-env-grid">
-            <div className="dual-layer-pdf-env-row">
-              <div>
-                <strong>PDF 页面渲染</strong>
-                <small title={environment?.mutool.path || ''}>复用服务端打包的 mutool（150 dpi 输出页面图片）</small>
+          <div className="grid grid-cols-1 gap-x-3.5 gap-y-2.5 min-[961px]:grid-cols-2">
+            <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
+              <div className="grid min-w-0 gap-1">
+                <strong className="text-[13.5px]">PDF 页面渲染</strong>
+                <small className="break-words text-xs leading-[1.55] text-ink-secondary" title={environment?.mutool.path || ''}>复用服务端打包的 mutool（150 dpi 输出页面图片）</small>
               </div>
-              {!environment ? <span className="dual-layer-pdf-badge">检查中</span> : environment.mutool.available
+              {!environment ? <Badge>检查中</Badge> : environment.mutool.available
                 ? <EnvBadge ok>可用</EnvBadge>
                 : <EnvBadge ok={false}>未找到 mutool</EnvBadge>}
             </div>
-            <div className="dual-layer-pdf-env-row">
-              <div>
-                <strong>Word 转 PDF</strong>
-                <small>doc / docx / wps 依赖服务端 LibreOffice 无头转换</small>
+            <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
+              <div className="grid min-w-0 gap-1">
+                <strong className="text-[13.5px]">Word 转 PDF</strong>
+                <small className="break-words text-xs leading-[1.55] text-ink-secondary">doc / docx / wps 依赖服务端 LibreOffice 无头转换</small>
               </div>
-              {!environment ? <span className="dual-layer-pdf-badge">检查中</span> : environment.libreoffice.available
+              {!environment ? <Badge>检查中</Badge> : environment.libreoffice.available
                 ? <EnvBadge ok>可用（LibreOffice）</EnvBadge>
                 : <EnvBadge ok={false}>未安装 LibreOffice</EnvBadge>}
             </div>
-            <div className="dual-layer-pdf-env-row">
-              <div>
-                <strong>离线 OCR 引擎</strong>
-                <small>
+            <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
+              <div className="grid min-w-0 gap-1">
+                <strong className="text-[13.5px]">离线 OCR 引擎</strong>
+                <small className="break-words text-xs leading-[1.55] text-ink-secondary">
                   {ocr?.available
                     ? `已安装 ${ocr.version ? `v${ocr.version}` : ''}${ocr.source === 'upload' ? '（管理员上传）' : '（YIBIAO_OCR_DIR）'}；模型：${ocr.models?.detection || '检测'} / ${ocr.models?.recognition || '识别'} / ${ocr.models?.orientation || '方向'}`
                     : ocr?.message || '未检测到文字识别组件'}
                 </small>
               </div>
-              {!environment ? <span className="dual-layer-pdf-badge">检查中</span> : ocr?.available
+              {!environment ? <Badge>检查中</Badge> : ocr?.available
                 ? <EnvBadge ok>可用</EnvBadge>
                 : <EnvBadge ok={false}>未安装</EnvBadge>}
             </div>
-            <div className="dual-layer-pdf-env-row">
-              <div>
-                <strong>Chromium 运行环境</strong>
-                <small>离线 OCR 在无头 Chromium 中加载 onnxruntime-web 与 ocr-v1 模型</small>
+            <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
+              <div className="grid min-w-0 gap-1">
+                <strong className="text-[13.5px]">Chromium 运行环境</strong>
+                <small className="break-words text-xs leading-[1.55] text-ink-secondary">离线 OCR 在无头 Chromium 中加载 onnxruntime-web 与 ocr-v1 模型</small>
               </div>
-              {!environment ? <span className="dual-layer-pdf-badge">检查中</span> : environment.chromium.available
+              {!environment ? <Badge>检查中</Badge> : environment.chromium.available
                 ? <EnvBadge ok>可用</EnvBadge>
                 : <EnvBadge ok={false}>未找到 Chromium</EnvBadge>}
             </div>
           </div>
           {environment && (!environment.mutool.available || !environment.chromium.available) ? (
-            <p className="dual-layer-pdf-warning" role="status">
+            <p className="m-0 rounded-lg bg-[var(--status-warning-bg)] px-3.5 py-2.5 text-[12.5px] leading-[1.65] text-[var(--status-warning)]" role="status">
               {!environment.mutool.available ? 'PDF 渲染工具 mutool 不可用，无法开始转换：请设置 YIBIAO_MUTOOL_PATH 或检查镜像打包。' : ''}
               {!environment.mutool.available && !environment.chromium.available ? ' ' : ''}
               {!environment.chromium.available ? '未找到 Chromium：OCR 不可用（仍可生成保留正文文字层的双层 PDF）。' : ''}
             </p>
           ) : null}
           {environment && !environment.libreoffice.available ? (
-            <p className="dual-layer-pdf-warning" role="status">
+            <p className="m-0 rounded-lg bg-[var(--status-warning-bg)] px-3.5 py-2.5 text-[12.5px] leading-[1.65] text-[var(--status-warning)]" role="status">
               未安装 LibreOffice：可转换 PDF，Word 文件会失败。安装 LibreOffice 并设置 YIBIAO_LIBREOFFICE_PATH 后可支持 Word。
             </p>
           ) : null}
           {ocr && !ocr.available ? (
-            <p className="dual-layer-pdf-warning" role="status">
+            <p className="m-0 rounded-lg bg-[var(--status-warning-bg)] px-3.5 py-2.5 text-[12.5px] leading-[1.65] text-[var(--status-warning)]" role="status">
               {ocr.message}
               {` 支持上传 ocr-v1 依赖包（zip，当前包上限 ${formatBytes(ocr.limits.packageBytes)}），或由运维把解压后的目录配置到 YIBIAO_OCR_DIR。`}
             </p>
           ) : null}
-          <div className="dual-layer-pdf-ocr-install">
-            <div>
-              <strong>文字识别组件（ocr-v1）</strong>
-              <small>
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-3.5">
+            <div className="grid max-w-[720px] gap-1">
+              <strong className="text-[13.5px]">文字识别组件（ocr-v1）</strong>
+              <small className="text-xs leading-[1.6] text-ink-secondary">
                 包格式与桌面端一致：onnxruntime-web 运行库 + PP-OCRv5 检测/识别模型 + 方向分类模型 + 字典。
                 模型不随仓库分发，上传后保存到服务器数据目录，对所有项目生效。
               </small>
@@ -440,7 +492,7 @@ function DualLayerPdfPage() {
                 <input
                   ref={ocrInputRef}
                   type="file"
-                  className="dual-layer-pdf-hidden-input"
+                  className="hidden"
                   accept=".zip,application/zip"
                   onChange={(event) => void onPickOcrPackage(event)}
                 />
@@ -454,59 +506,65 @@ function DualLayerPdfPage() {
                 </Button>
               </>
             ) : (
-              <span className="dual-layer-pdf-readonly">仅管理员可以上传或更新文字识别组件</span>
+              <span className="text-xs text-ink-muted">仅管理员可以上传或更新文字识别组件</span>
             )}
           </div>
-        </section>
+        </Card>
 
         {state?.task ? <TaskPanel task={state.task} /> : null}
 
-        <section className="panel dual-layer-pdf-card dual-layer-pdf-list-card">
-          <div className="dual-layer-pdf-card-head">
+        <Card className="grid content-start gap-4 p-[18px] px-4 min-[720px]:px-6 min-[720px]:py-[22px]">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <span className="dual-layer-pdf-kicker">03 · 转换队列</span>
-              <h3>文件与结果</h3>
+              <span className="text-xs font-bold uppercase tracking-[0.08em] text-brand">03 · 转换队列</span>
+              <h3 className="mb-0 mt-[5px] text-xl tracking-[-0.02em] text-ink">文件与结果</h3>
             </div>
-            <span className="dual-layer-pdf-count">{items.length ? `${items.length} 份文件` : '暂无文件'}</span>
+            <span className="text-[12.5px] text-ink-muted">{items.length ? `${items.length} 份文件` : '暂无文件'}</span>
           </div>
           {!items.length ? (
-            <div className="dual-layer-pdf-list-empty">还没有上传文件。添加 PDF 或 Word 后，会在上方队列中显示进度与警告。</div>
+            <div className="rounded-lg border border-dashed border-line p-4 py-7 text-center text-[13px] text-ink-secondary">还没有上传文件。添加 PDF 或 Word 后，会在上方队列中显示进度与警告。</div>
           ) : (
-            <ul className="dual-layer-pdf-items">
+            <ul className="m-0 grid list-none gap-2.5 p-0">
               {items.map((item) => {
                 const active = ACTIVE_STATUSES.includes(item.status);
                 const progress = itemProgress(item);
                 const actionDisabled = running || Boolean(busyAction);
                 return (
-                  <li key={item.id} className={`dual-layer-pdf-item is-${item.status}`}>
-                    <div className="dual-layer-pdf-item-main">
-                      <div className="dual-layer-pdf-item-title">
-                        <strong title={item.fileName}>{item.fileName}</strong>
-                        <span className={`dual-layer-pdf-status is-${item.status}`}>{STATUS_LABELS[item.status]}</span>
-                        <small>{formatBytes(item.size)}{item.backendLabel ? ` · ${item.backendLabel}` : ''}</small>
+                  <li
+                    key={item.id}
+                    className={cn(
+                      'flex flex-wrap items-start justify-between gap-[18px] rounded-lg border border-line bg-surface-subtle px-4 py-3.5',
+                      item.status === 'done' && 'border-[var(--status-success)]/25',
+                      item.status === 'error' && 'border-[var(--status-danger)]/30',
+                    )}
+                  >
+                    <div className="grid min-w-[240px] flex-1 gap-[7px]">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <strong className="break-all text-sm" title={item.fileName}>{item.fileName}</strong>
+                        <Badge tone={itemStatusTone(item.status)}>{STATUS_LABELS[item.status]}</Badge>
+                        <small className="text-xs text-ink-muted">{formatBytes(item.size)}{item.backendLabel ? ` · ${item.backendLabel}` : ''}</small>
                       </div>
-                      <div className="dual-layer-pdf-item-desc">{describeItem(item)}</div>
+                      <div className="text-[12.5px] leading-[1.55] text-ink-secondary">{describeItem(item)}</div>
                       {active || item.status === 'done' ? (
                         <ProgressBar value={progress} active={active} label={`${item.fileName} 转换进度`} />
                       ) : null}
                       {item.status === 'ocr' && item.ocrFailedPages > 0 ? (
-                        <div className="dual-layer-pdf-item-warning">已有 {item.ocrFailedPages} 页图片文字识别失败</div>
+                        <div className="text-xs leading-[1.55] text-[var(--status-warning)]">已有 {item.ocrFailedPages} 页图片文字识别失败</div>
                       ) : null}
                       {item.warnings.map((warning) => (
-                        <div key={warning} className="dual-layer-pdf-item-warning" role="status">{warning}</div>
+                        <div key={warning} className="text-xs leading-[1.55] text-[var(--status-warning)]" role="status">{warning}</div>
                       ))}
                       {item.status === 'done' && item.outputName ? (
-                        <div className="dual-layer-pdf-item-output" title={item.outputName}>
+                        <div className="break-all text-xs text-ink-secondary" title={item.outputName}>
                           双层 PDF：{item.outputName}
                           {item.ocrImagePages > 0 ? `（含 ${item.ocrImagePages} 页图片${item.ocrFailedPages ? `，${item.ocrFailedPages} 页 OCR 失败` : '，已执行 OCR'}）` : ''}
                         </div>
                       ) : null}
                     </div>
-                    <div className="dual-layer-pdf-item-actions">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       {item.status === 'done' ? (
                         <Button
-                          size="sm"
-                          className="dual-layer-pdf-download"
+                          size="md"
                           disabled={busyAction === `download-${item.id}`}
                           onClick={() => void runAction(`download-${item.id}`, () => dualLayerPdfApi.download(item.id, item.outputName), '下载失败')}
                         >
@@ -540,18 +598,18 @@ function DualLayerPdfPage() {
               })}
             </ul>
           )}
-        </section>
+        </Card>
       </div>
 
-      <footer className="dual-layer-pdf-footer">
-        <div className="dual-layer-pdf-footer-note">
+      <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-surface px-4 py-2.5 backdrop-blur-md min-[720px]:px-8 min-[720px]:py-3">
+        <div className="text-[12.5px] text-ink-secondary">
           {state?.running
             ? `${canceling ? '正在取消…' : '任务运行中'} · 已完成 ${doneCount}/${items.length} 份 · 离开页面任务仍会继续`
             : pendingCount
               ? `${pendingCount} 份文件等待转换`
               : '所有文件已处理完成'}
         </div>
-        <div className="dual-layer-pdf-footer-actions">
+        <div className="flex items-center gap-3">
           {state?.running ? (
             <Button
               variant="danger"

@@ -53,6 +53,10 @@ interface ExistingPlanExpandPageProps {
 }
 
 const SECTION_KICKER_CLASS = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
+const CHAPTER_REGENERATE_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] flex max-h-[min(720px,calc(100vh_-_40px))] w-[min(560px,100%)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg focus:outline-none';
+const CHAPTER_REGENERATE_HEAD_CLASS = 'grid shrink-0 gap-2 [&_h2]:m-0 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-ink [&_p]:m-0 [&_p]:leading-[1.7] [&_p]:text-ink-secondary';
+const CHAPTER_REGENERATE_TEXTAREA_CLASS = 'min-h-0 w-full flex-auto resize-y overflow-auto rounded-lg border border-line bg-brand-subtle px-4 py-3.5 leading-[1.7] text-ink outline-none focus:border-brand/40 focus:bg-surface focus:ring-4 focus:ring-brand-subtle';
+const CHAPTER_REGENERATE_ACTIONS_CLASS = 'flex shrink-0 flex-wrap justify-end gap-2.5';
 const PAGE_BODY_CLASS = 'relative grid h-full min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden';
 const COMMAND_BAR_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] p-[22px_24px] max-[1100px]:grid-cols-1 max-[860px]:items-stretch';
 const COMMAND_STATS_CLASS = 'flex flex-wrap justify-end gap-2 max-[860px]:justify-start [&_span]:inline-flex [&_span]:items-baseline [&_span]:gap-[5px] [&_span]:rounded-full [&_span]:border [&_span]:border-brand-subtle [&_span]:bg-brand-subtle [&_span]:px-[11px] [&_span]:py-[9px] [&_span]:text-xs [&_span]:font-extrabold [&_span]:text-ink-secondary [&_strong]:m-0 [&_strong]:block [&_strong]:text-base [&_strong]:font-bold [&_strong]:tracking-normal [&_strong]:text-brand';
@@ -1086,13 +1090,14 @@ function ExistingPlanExpandPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-          <Dialog.Content className="content-regenerate-card w-[min(640px,100%)]">
-            <div className="content-regenerate-card-head">
+          <Dialog.Content className={cn(CHAPTER_REGENERATE_CARD_CLASS, 'w-[min(640px,100%)]')}>
+            <div className={CHAPTER_REGENERATE_HEAD_CLASS}>
               <span className={SECTION_KICKER_CLASS}>章节扩写</span>
               <Dialog.Title>{requirementItem ? `${requirementItem.id} ${requirementItem.title}` : '扩写本章'}</Dialog.Title>
               <Dialog.Description>可填写本次扩写重点；留空则按当前全局事实与章节计划扩写。原方案还原内容会作为底稿保留。</Dialog.Description>
             </div>
             <textarea
+              className={CHAPTER_REGENERATE_TEXTAREA_CLASS}
               value={requirement}
               onChange={(event) => setRequirement(event.target.value)}
               placeholder="例如：补充实施步骤、质量保障与风险应对；结合项目实际，不要编造资质或业绩。"
@@ -1103,7 +1108,7 @@ function ExistingPlanExpandPage({
               onChange={setChapterAttachments}
               disabled={!multimodalEnabled || actionBusy === 'chapter'}
             />
-            <div className="content-regenerate-actions">
+            <div className={CHAPTER_REGENERATE_ACTIONS_CLASS}>
               <Button
                 variant="secondary"
                 size="lg"

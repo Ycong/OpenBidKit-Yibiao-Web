@@ -5,8 +5,9 @@ import { useMemo, useState } from 'react';
 import { usePromptCatalog, useUpdatePrompt, useResetAllPrompts, type PromptCatalogItem, type PromptRunnerKey } from '../api/prompts';
 import { useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
-import { Button, PageHeader } from '../../../shared/ui/primitives';
-import { pageShell } from '../../../shared/ui/patterns';
+import { Badge, Button, PageHeader } from '../../../shared/ui/primitives';
+import { pageShell, textAction } from '../../../shared/ui/patterns';
+import { cn } from '../../../shared/lib/cn';
 import PromptEditDialog from '../components/PromptEditDialog';
 import CreatePromptDialog from '../components/CreatePromptDialog';
 
@@ -30,29 +31,44 @@ interface ItemRowProps {
 }
 
 function ItemRow({ item, onEdit, onToggleEnabled }: ItemRowProps) {
-  const requireLocked = item.builtin && item.required;
   return (
-    <tr className={`prompt-row${item.enabled ? '' : ' is-disabled'}`}>
-      <td className="prompt-row-label">
-        <strong>{item.label}</strong>
-        {item.isSystem && <span className="prompt-pill is-system">系统</span>}
-        {item.builtin ? <span className="prompt-pill is-builtin">内置</span> : <span className="prompt-pill is-custom">自定义</span>}
-        {item.required && <span className="prompt-pill is-required">必填</span>}
+    <tr className={cn(item.enabled ? '' : 'opacity-[0.55]')}>
+      <td className="px-3.5 py-[11px] align-middle text-ink">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="font-bold text-ink">{item.label}</strong>
+          {item.isSystem && <Badge tone="brand">系统</Badge>}
+          {item.builtin ? <Badge tone="success">内置</Badge> : <Badge tone="warning">自定义</Badge>}
+          {item.required && <Badge tone="danger">必填</Badge>}
+        </div>
       </td>
-      <td className="prompt-row-key">{item.itemKey}</td>
-      <td className="prompt-row-output">{item.output.toUpperCase()}</td>
-      <td className="prompt-row-toggle">
-        <label className="prompt-switch">
+      <td className="px-3.5 py-[11px] align-middle font-mono text-xs text-ink-muted">{item.itemKey}</td>
+      <td className="px-3.5 py-[11px] align-middle text-xs font-bold text-ink-secondary">{item.output.toUpperCase()}</td>
+      <td className="w-14 px-3.5 py-[11px] align-middle">
+        <label className="relative inline-flex cursor-pointer items-center">
           <input
             type="checkbox"
+            className="peer sr-only"
+            aria-label={`启用 ${item.label}`}
             checked={item.enabled}
             onChange={(e) => onToggleEnabled(item, e.target.checked)}
           />
-          <span className="prompt-switch-track"><span className="prompt-switch-thumb" /></span>
+          <span
+            className={cn(
+              'inline-block h-[22px] w-[38px] rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--focus-ring)]',
+              item.enabled ? 'bg-brand' : 'bg-ink/20',
+            )}
+          >
+            <span
+              className={cn(
+                'ml-0.5 mt-0.5 block h-[18px] w-[18px] rounded-full bg-surface shadow-[0_1px_3px_rgba(15,23,42,0.28)] transition-transform',
+                item.enabled && 'translate-x-4',
+              )}
+            />
+          </span>
         </label>
       </td>
-      <td className="prompt-row-actions">
-        <button type="button" className="text-button" onClick={() => onEdit(item.id)}>编辑</button>
+      <td className="whitespace-nowrap px-3.5 py-[11px] align-middle">
+        <button type="button" className={textAction} onClick={() => onEdit(item.id)}>编辑</button>
       </td>
     </tr>
   );
@@ -129,7 +145,7 @@ function PromptManagementPage() {
   const busy = updateMut.isPending || resetAllMut.isPending;
 
   return (
-    <div className={`${pageShell} prompt-mgmt-page`}>
+    <div className={pageShell}>
       <PageHeader
         title="招标解析与废标检查提示词"
         subtitle="编辑招标解析（18 项 + 系统提示词）与废标检查的提示词正文。内置项可恢复默认，可新增自定义项。解析管线不变。"
@@ -140,47 +156,51 @@ function PromptManagementPage() {
           </>
         )}
       />
-      <div className="prompt-mgmt-shell">
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-[18px]">
 
-        {isLoading && <div className="prompt-mgmt-empty">加载中…</div>}
-        {!isLoading && (items?.length ?? 0) === 0 && <div className="prompt-mgmt-empty">暂无提示词（未 seed？runner 将走硬编码兜底）。</div>}
+        {isLoading && <div className="py-10 text-center text-[13.5px] text-ink-muted">加载中…</div>}
+        {!isLoading && (items?.length ?? 0) === 0 && <div className="py-10 text-center text-[13.5px] text-ink-muted">暂无提示词（未 seed？runner 将走硬编码兜底）。</div>}
 
         {grouped.map((section) => (
-          <section key={section.runnerKey} className="prompt-section">
-            <h3 className="prompt-section-title">{RUNNER_LABEL[section.runnerKey]}</h3>
+          <section key={section.runnerKey} className="flex flex-col gap-3">
+            <h3 className="m-0 text-[17px] font-bold tracking-[-0.01em] text-ink">{RUNNER_LABEL[section.runnerKey]}</h3>
 
             {section.system && (
-              <table className="prompt-table prompt-table-system">
-                <tbody>
-                  <ItemRow item={section.system} onEdit={setEditingId} onToggleEnabled={handleToggleEnabled} />
-                </tbody>
-              </table>
+              <div className="overflow-x-auto rounded-lg border border-line bg-surface text-[13.5px]">
+                <table className="w-full border-collapse text-left">
+                  <tbody>
+                    <ItemRow item={section.system} onEdit={setEditingId} onToggleEnabled={handleToggleEnabled} />
+                  </tbody>
+                </table>
+              </div>
             )}
 
             {section.groups.map((group) => (
-              <div key={group.name} className="prompt-group">
-                <h4 className="prompt-group-title">{group.name}</h4>
-                <table className="prompt-table">
-                  <thead>
-                    <tr>
-                      <th>名称</th>
-                      <th>itemKey</th>
-                      <th>输出</th>
-                      <th>启用</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {group.items.map((it) => (
-                      <ItemRow key={it.id} item={it} onEdit={setEditingId} onToggleEnabled={handleToggleEnabled} />
-                    ))}
-                  </tbody>
-                </table>
+              <div key={group.name} className="flex flex-col gap-1.5">
+                <h4 className="mx-0.5 mt-2 text-[12.5px] font-bold text-ink-secondary">{group.name}</h4>
+                <div className="overflow-x-auto rounded-lg border border-line bg-surface text-[13.5px]">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="bg-surface-subtle">
+                        <th className="border-b border-line px-3.5 py-[11px] text-left text-xs font-bold text-ink-muted">名称</th>
+                        <th className="border-b border-line px-3.5 py-[11px] text-left text-xs font-bold text-ink-muted">itemKey</th>
+                        <th className="border-b border-line px-3.5 py-[11px] text-left text-xs font-bold text-ink-muted">输出</th>
+                        <th className="w-14 border-b border-line px-3.5 py-[11px] text-left text-xs font-bold text-ink-muted">启用</th>
+                        <th className="border-b border-line px-3.5 py-[11px] text-left text-xs font-bold text-ink-muted">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {group.items.map((it) => (
+                        <ItemRow key={it.id} item={it} onEdit={setEditingId} onToggleEnabled={handleToggleEnabled} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ))}
 
             {section.groups.length === 0 && !section.system && (
-              <div className="prompt-mgmt-empty">该模块暂无提示词。</div>
+              <div className="py-10 text-center text-[13.5px] text-ink-muted">该模块暂无提示词。</div>
             )}
           </section>
         ))}
