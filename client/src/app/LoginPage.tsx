@@ -1,4 +1,4 @@
-// 登录/注册页：企业级左右分栏布局，保留首次强制改密与开源归属声明。
+// 登录/注册页：企业级左右分栏布局，保留首次强制改密流程。
 // 注册成功后账号 status=pending，需管理员审批。
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, FileSearch, FileText, ShieldCheck } from 'lucide-react';
@@ -197,8 +197,9 @@ export default function LoginPage() {
           </p>
 
           <Tabs
-            className="mt-6 w-full"
+            className="mt-6"
             variant="segmented"
+            fullWidth
             value={mode}
             onChange={switchMode}
             ariaLabel="登录或注册"

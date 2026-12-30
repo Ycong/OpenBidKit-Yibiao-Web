@@ -13,6 +13,8 @@ export interface TabsProps<T extends string = string> {
   value: T;
   onChange: (value: T) => void;
   variant?: 'underline' | 'segmented';
+  /** segmented 变体下等分铺满容器（用于登录/注册等主切换） */
+  fullWidth?: boolean;
   className?: string;
   ariaLabel?: string;
 }
@@ -22,6 +24,7 @@ export function Tabs<T extends string = string>({
   value,
   onChange,
   variant = 'underline',
+  fullWidth = false,
   className,
   ariaLabel,
 }: TabsProps<T>) {
@@ -30,7 +33,11 @@ export function Tabs<T extends string = string>({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className={cn('inline-flex items-center gap-0.5 rounded-md border border-line bg-surface-subtle p-0.5', className)}
+        className={cn(
+          'inline-flex items-center gap-1 rounded-lg border border-line bg-surface-subtle p-1',
+          fullWidth && 'flex w-full',
+          className,
+        )}
       >
         {items.map((item) => (
           <button
@@ -41,10 +48,11 @@ export function Tabs<T extends string = string>({
             disabled={item.disabled}
             onClick={() => onChange(item.id)}
             className={cn(
-              'h-7 rounded px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-50',
+              'rounded-md border text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-50',
+              fullWidth ? 'h-9 flex-1' : 'h-7 px-3',
               value === item.id
-                ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
-                : 'text-ink-secondary hover:text-ink',
+                ? 'border-line bg-surface text-ink shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                : 'border-transparent text-ink-secondary hover:text-ink',
             )}
           >
             {item.label}
