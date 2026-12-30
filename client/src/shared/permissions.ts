@@ -11,8 +11,6 @@ export const ASSIGNABLE_MODULES: AssignableModule[] = [
   { id: 'template-settings', label: '格式管理' },
   { id: 'knowledge-base', label: '知识库' },
   { id: 'bid-check', label: '标书检查' },
-  { id: 'docs', label: '使用文档' },
-  { id: 'faq', label: '问题FAQ' },
   { id: 'user-management', label: '用户管理' },
 ];
 
@@ -21,8 +19,6 @@ export const GRANTABLE_MODULE_IDS: SectionId[] = [
   'template-settings',
   'knowledge-base',
   'bid-check',
-  'docs',
-  'faq',
 ];
 
 // 默认对所有登录用户开放的模块（不进授予集）。
@@ -45,9 +41,6 @@ const SECTION_TO_MODULE: Partial<Record<SectionId, SectionId>> = {
   'duplicate-check': 'bid-check',
   'rejection-check': 'bid-check',
   'blind-check': 'bid-check',
-  // 使用文档（faq 顶层 id 经 ASSIGNABLE_MODULES 回退解析，无需在此映射）
-  'docs-usage': 'docs',
-  'docs-config': 'docs',
 };
 
 // 返回 section 所属的可授予模块 id；null 表示默认开放/非模块门禁（如 dashboard/标书生成/settings）。

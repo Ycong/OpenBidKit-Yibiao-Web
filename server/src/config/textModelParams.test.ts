@@ -11,8 +11,8 @@ test('normalizeConfig：输出上限/思考强度/温度参数默认值与归一
   assert.equal(defaults.reasoning_effort, '');
   assert.equal(defaults.temperature_enabled, false);
   assert.equal(defaults.temperature, 0.7);
-  assert.equal(defaults.text_model_profiles.jinlong.output_token_limit, 128000);
-  assert.equal(defaults.text_model_profiles.jinlong.temperature, 0.7);
+  assert.equal(defaults.text_model_profiles.volcengine.output_token_limit, 128000);
+  assert.equal(defaults.text_model_profiles.volcengine.temperature, 0.7);
 
   const custom = normalizeConfig({
     text_model_provider: 'deepseek',

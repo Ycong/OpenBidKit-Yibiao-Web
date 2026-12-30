@@ -40,7 +40,7 @@ export function WorkflowActionBar({ groups, status, label }: WorkflowActionBarPr
   const actions = groups.flatMap((group) => group.actions);
   return (
     <StickyActionBar
-      status={status ?? <span aria-label={label}>{actions.find((a) => a.tooltip)?.tooltip ?? '流程操作'}</span>}
+      status={status ?? (actions.find((a) => a.tooltip)?.tooltip ? <span aria-label={label}>{actions.find((a) => a.tooltip)?.tooltip}</span> : null)}
       actions={actions.map((action) => (
         <Button
           key={action.id}

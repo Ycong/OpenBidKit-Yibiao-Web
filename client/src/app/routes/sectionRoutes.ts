@@ -13,7 +13,6 @@ export interface SectionRouteParams {
   step?: string;
   tab?: string;
   section?: string;
-  articleId?: string;
   tool?: string;
 }
 
@@ -78,15 +77,6 @@ export const SECTION_PATHS: Record<SectionId, string> = {
   'developer-expansion-replace-test': '/developer/expansion-replace-test',
   'developer-opencode-agent-test': '/developer/opencode-agent-test',
   settings: '/settings/:tab?',
-  docs: '/docs',
-  'docs-usage': '/docs/usage/:articleId?',
-  'docs-config': '/docs/config/:articleId?',
-  faq: '/faq',
-  'service-center': '/service-center',
-  notices: '/service-center/notices',
-  changelogs: '/service-center/changelogs',
-  'featured-resources': '/service-center/featured-resources',
-  'plugin-guide': '/service-center/plugin-guide',
   'user-management': '/admin/users',
   'prompt-management': '/admin/prompts',
 };
@@ -102,7 +92,6 @@ export function sectionIdToPath(section: SectionId, params: SectionRouteParams =
     ':step': params.step ? encodeURIComponent(params.step) : undefined,
     ':tab': params.tab ? encodeURIComponent(params.tab) : undefined,
     ':section': params.section ? encodeURIComponent(params.section) : undefined,
-    ':articleId': params.articleId ? encodeURIComponent(params.articleId) : undefined,
     ':templateId': params.templateId ? encodeURIComponent(params.templateId) : undefined,
     ':tool': params.tool ? encodeURIComponent(params.tool) : undefined,
   };
@@ -123,8 +112,6 @@ export function pathToSectionId(pathname: string): SectionId {
 
   if (normalized.startsWith('/templates/mine/') && normalized.endsWith('/edit')) return 'my-templates';
   if (normalized.startsWith('/projects/') && normalized.endsWith('/summary')) return 'project-summary';
-  if (normalized.startsWith('/docs/usage')) return 'docs-usage';
-  if (normalized.startsWith('/docs/config')) return 'docs-config';
   if (normalized.startsWith('/settings/')) return 'settings';
   if (normalized.startsWith('/developer/')) {
     const tool = normalized.slice('/developer/'.length);
@@ -152,6 +139,9 @@ export function parseEditingTemplateId(pathname: string): string | null {
 
 /** 面包屑标题：优先使用菜单项标签，缺失时回退到 SectionId。 */
 export function getSectionBreadcrumb(section: SectionId, developerMode: boolean) {
+  if (section === 'settings') {
+    return { groupLabel: undefined, title: '系统设置' };
+  }
   const parent = getParentMenuItemBySection(section, developerMode);
   const isChild = parent && parent.id !== section;
   return {

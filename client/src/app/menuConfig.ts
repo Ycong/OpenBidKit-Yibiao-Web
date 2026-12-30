@@ -138,61 +138,6 @@ export const appMenuItems: AppMenuItem[] = [
     ],
   },
   {
-    id: 'docs',
-    label: '使用文档',
-    description: '使用教程与配置说明',
-    children: [
-      {
-        id: 'docs-usage',
-        label: '使用',
-        description: '功能使用教程',
-        icon: 'document',
-      },
-      {
-        id: 'docs-config',
-        label: '配置',
-        description: '模型与系统配置说明',
-        icon: 'document',
-      },
-    ],
-  },
-  {
-    id: 'faq',
-    label: '问题FAQ',
-    description: '问题反馈与解答',
-  },
-  {
-    id: 'service-center',
-    label: '服务与资源',
-    description: '公告、更新日志、精选资源与扩展说明',
-    children: [
-      {
-        id: 'notices',
-        label: '公告',
-        description: '查看产品公告、维护通知与活动信息',
-        icon: 'document',
-      },
-      {
-        id: 'changelogs',
-        label: '更新日志',
-        description: '查看各版本更新内容与发布时间',
-        icon: 'document',
-      },
-      {
-        id: 'featured-resources',
-        label: '精选资源',
-        description: '安装包、资料与工具下载说明',
-        icon: 'file',
-      },
-      {
-        id: 'plugin-guide',
-        label: '插件说明',
-        description: '桌面插件机制与 Web 版替代入口',
-        icon: 'tool',
-      },
-    ],
-  },
-  {
     id: 'user-management',
     label: '用户管理',
     description: '账号审批与权限',

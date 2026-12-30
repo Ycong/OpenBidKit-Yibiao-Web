@@ -17,8 +17,5 @@ done
 echo "[entrypoint] seeding default administrator and prompts..."
 ./node_modules/.bin/tsx src/db/seed.ts
 
-echo "[entrypoint] seeding built-in docs..."
-./node_modules/.bin/tsx prisma/seed-docs.ts
-
 echo "[entrypoint] starting server..."
 exec ./node_modules/.bin/tsx src/index.ts

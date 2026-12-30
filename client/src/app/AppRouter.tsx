@@ -27,16 +27,10 @@ import PersonnelLibraryPage from '../features/personnel/pages/PersonnelLibraryPa
 import RejectionCheckPage from '../features/rejection-check/pages/RejectionCheckPage';
 import BlindCheckPage from '../features/blind-check/pages/BlindCheckPage';
 import SettingsPage from '../features/settings/pages/SettingsPage';
-import DocsPage from '../features/docs/pages/DocsPage';
-import FaqPage from '../features/feedback/pages/FaqPage';
 import TechnicalPlanHome from '../features/technical-plan/pages/TechnicalPlanHome';
 import FeasibilityReportHome from '../features/feasibility-report/pages/FeasibilityReportHome';
 import SecondaryMenuPage from '../shared/ui/SecondaryMenuPage';
 import ResponseDeviationWorkbenchPage from '../features/response-deviation/pages/ResponseDeviationWorkbenchPage';
-import NoticesPage from '../features/remote-content/pages/NoticesPage';
-import ChangelogsPage from '../features/remote-content/pages/ChangelogsPage';
-import FeaturedResourcesPage from '../features/remote-content/pages/FeaturedResourcesPage';
-import PluginGuidePage from '../features/remote-content/pages/PluginGuidePage';
 import DualLayerPdfPage from '../features/dual-layer-pdf/pages/DualLayerPdfPage';
 
 interface AppRouterProps {
@@ -51,7 +45,7 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const params = useParams<{ step?: string; tab?: string; articleId?: string; projectId?: string }>();
+  const params = useParams<{ step?: string; tab?: string; projectId?: string }>();
   const activeMenuItem = getAppMenuItemById(activeSection, developerMode);
   const editingTemplateId = parseEditingTemplateId(location.pathname);
 
@@ -165,20 +159,6 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <OpenCodeAgentTestPage />;
     case 'settings':
       return <SettingsPage onDeveloperModeChange={onDeveloperModeChange} />;
-    case 'docs-usage':
-      return <DocsPage section="usage" />;
-    case 'docs-config':
-      return <DocsPage section="config" />;
-    case 'faq':
-      return <FaqPage />;
-    case 'notices':
-      return <NoticesPage />;
-    case 'changelogs':
-      return <ChangelogsPage />;
-    case 'featured-resources':
-      return <FeaturedResourcesPage />;
-    case 'plugin-guide':
-      return <PluginGuidePage onSectionChange={onSectionChange} />;
     default:
       return null;
   }

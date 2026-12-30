@@ -29,7 +29,7 @@ const ProjectContext = createContext<ProjectContextValue | null>(null);
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
-  const { data: config } = useConfig();
+  const { data: config, isLoading: configLoading } = useConfig();
   const { data: projects, isLoading: projectsLoading } = useQuery({
     queryKey: ['projects'],
     queryFn: fetchProjects,
@@ -44,11 +44,14 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   // 首次解析：config 提示 → 首个项目 → null。仅跑一次。
   useEffect(() => {
     if (resolvedRef.current) return;
-    if (projectsLoading) return; // 等列表就绪
+    // 必须同时等列表与配置就绪：activeProjectId 来自 /config，早于它解析会把首个项目误判为当前项目。
+    if (projectsLoading || configLoading) return;
     resolvedRef.current = true;
     const hint = config?.activeProjectId ?? null;
     const valid = hint != null && list.some((p) => p.id === hint);
     if (valid) {
+      // 先同步写入请求头，再触发 resolved=true 的渲染，避免子页首轮请求早于 header 注入。
+      setActiveProjectId(hint);
       setActiveId(hint);
       return;
     }
@@ -56,17 +59,21 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       const target = list[0].id;
       // 提示缺失或失效：服务端落 activeProjectId，再切。
       void activateProject(target).catch(() => undefined);
+      setActiveProjectId(target);
       setActiveId(target);
       return;
     }
+    setActiveProjectId(null);
     setActiveId(null);
-  }, [projectsLoading, list, config?.activeProjectId]);
+  }, [projectsLoading, configLoading, list, config?.activeProjectId]);
 
   // 应用 activeId 变更：模块变量 + SSE 重连 + 工作区查询失效重取。
   useEffect(() => {
     if (activeId === undefined) return;
     setActiveProjectId(activeId);
     sseManager.reconnect();
+    // 初次解析时 SSE 尚未启动，reconnect 会直接返回；这里补一次 start 建立带 projectId 的连接。
+    sseManager.start();
     // 工作区数据按项目隔离；切项目后所有已挂载查询重取（header 已是新 projectId）。
     void qc.invalidateQueries();
     setEpoch((e) => e + 1);

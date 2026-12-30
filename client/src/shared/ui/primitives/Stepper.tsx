@@ -23,7 +23,8 @@ export function Stepper({ steps, activeId, onSelect, className, ariaLabel = '流
       {steps.map((step, index) => {
         const status: StepStatus = step.status ?? (step.id === activeId ? 'current' : 'locked');
         const isActive = step.id === activeId;
-        const clickable = Boolean(onSelect) && (status === 'completed' || status === 'current' || status === 'running');
+        // 锁定仅表示尚未完成，不作为导航禁用条件：用户可随时回看或切换工作流步骤。
+        const clickable = Boolean(onSelect);
         return (
           <div key={step.id} className="flex shrink-0 items-center">
             {index > 0 ? <span className="mx-2 h-px w-5 bg-line" aria-hidden="true" /> : null}

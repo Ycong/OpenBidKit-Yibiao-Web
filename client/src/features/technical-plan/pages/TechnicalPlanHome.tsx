@@ -595,7 +595,10 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
   useEffect(() => {
     if (!hydrated || !validStep || validStep === state.step) return;
     void switchStep(validStep, { replace: true });
-  }, [hydrated, validStep, state.step]);
+    // 只响应 URL 步骤变化（深链/前进后退），不随本地 state.step 重跑：
+    // 点击步骤时 URL 经过 useBlocker 异步更新，旧 validStep 不能把刚切换的 state 又切回去。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, validStep]);
 
   useEffect(() => {
     if (!hydrated || !onStepChange || (validStep && validStep !== state.step)) return;

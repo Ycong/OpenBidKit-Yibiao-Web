@@ -45,6 +45,9 @@ class SseManager {
     if (this.started) return;
     const token = localStorage.getItem(TOKEN_KEY);
     if (!token) return; // 未登录；AuthProvider login 成功后会再调 start()
+    // 当前服务端 /events 必须带 projectId；等 ProjectContext 选定项目并注入查询参数后再连，
+    // 避免登录/刷新瞬间发起无项目 SSE 造成 400。
+    if (getActiveProjectId() == null) return;
     this.started = true;
     this.open(token);
   }

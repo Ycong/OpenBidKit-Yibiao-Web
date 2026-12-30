@@ -46,7 +46,15 @@ export default function ProjectScopedGuard({ sectionId, children }: { sectionId:
       .finally(() => setAutoSwitching(false));
   }, [scoped, resolved, activeProjectId, projects, switchTo, showToast, autoSwitching]);
 
-  if (!scoped || !resolved || activeProjectId != null) return <>{children}</>;
+  if (!scoped || (resolved && activeProjectId != null)) return <>{children}</>;
+
+  if (!resolved) {
+    return (
+      <Card>
+        <CardBody className="py-10 text-center text-sm text-ink-secondary">正在读取当前项目…</CardBody>
+      </Card>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">

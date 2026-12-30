@@ -7,7 +7,7 @@ import { useSystemSettings, useSaveSystemSettings } from '../../../shared/api/sy
 import { useAuth } from '../../../shared/api/auth';
 import { useAgentStatus, useRunAgentSelfCheck, useRestartAgent, agentPhaseMeta, agentStepStatusMeta, type AgentSelfCheckReport } from '../../../shared/api/agent';
 import logoUrl from '../../../../assets/icon_256.png';
-import type { AgentModeScenariosConfig, AiRequestMode, ClientConfig, ConfiguredTextModelProvider, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelSize, ImageModelStatus, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateChannel } from '../../../shared/types';
+import type { AgentModeScenariosConfig, AiRequestMode, ClientConfig, ConfiguredTextModelProvider, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelSize, ImageModelStatus, TextModelConfig, TextModelProfiles, TextModelProvider } from '../../../shared/types';
 import type { SettingsPageState } from '../types';
 import { AiDiagnosticsPanel } from '../components/AiDiagnosticsPanel';
 
@@ -74,10 +74,6 @@ const defaultAgentModeScenarios: AgentModeScenariosConfig = {
   existing_plan_expansion_original_outline_extraction: true,
 };
 
-function normalizeUpdateChannel(value?: string): UpdateChannel {
-  return value === 'cloudflare' ? 'cloudflare' : 'github';
-}
-
 function normalizeAgentModeScenarios(value?: Partial<AgentModeScenariosConfig>): AgentModeScenariosConfig {
   return {
     existing_plan_expansion_original_outline_extraction: value?.existing_plan_expansion_original_outline_extraction === undefined
@@ -87,10 +83,8 @@ function normalizeAgentModeScenarios(value?: Partial<AgentModeScenariosConfig>):
 }
 
 const textModelProviders: Array<{ value: TextModelProvider; label: string }> = [
-  { value: 'jinlong', label: '金龙中转站【推荐】' },
   { value: 'volcengine', label: '火山方舟' },
   { value: 'deepseek', label: 'DeepSeek' },
-  { value: 'agnes', label: 'Agnes AI' },
   { value: 'custom', label: '自定义' },
 ];
 
@@ -106,19 +100,15 @@ const DEFAULT_TEXT_CONCURRENCY_LIMIT = 10;
 const DEFAULT_TEXT_REQUEST_QUEUE_LIMIT = 24;
 
 const textProviderDefaults: Record<ConfiguredTextModelProvider, TextModelConfig> = {
-  jinlong: { api_key: '', base_url: 'https://jlaudeapi.com/v1', model_name: 'gpt-3.5-turbo', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
   volcengine: { api_key: '', base_url: 'https://ark.cn-beijing.volces.com/api/v3', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
   deepseek: { api_key: '', base_url: 'https://api.deepseek.com', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
   longcat: { api_key: '', base_url: 'https://api.longcat.chat/openai/v1', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
-  agnes: { api_key: '', base_url: 'https://apihub.agnes-ai.com/v1', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
   custom: { api_key: '', base_url: '', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
 };
 
 const textProviderApiKeyUrls: Partial<Record<ConfiguredTextModelProvider, string>> = {
-  jinlong: 'https://s.markup.com.cn/jl',
   volcengine: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
   deepseek: 'https://platform.deepseek.com/api_keys',
-  agnes: 'https://platform.agnes-ai.com/settings/apiKeys',
 };
 
 function createDefaultTextModelProfiles(): TextModelProfiles {
@@ -208,10 +198,8 @@ function textProfileFromState(textModel: SettingsPageState['textModel']): TextMo
 }
 
 const imageProviders: Array<{ value: ImageModelProvider; label: string }> = [
-  { value: 'jinlong', label: '金龙中转站【推荐】' },
   { value: 'volcengine', label: '火山方舟' },
   { value: 'google-ai-studio', label: 'Google AI Studio' },
-  { value: 'agnes', label: 'Agnes AI' },
   { value: 'custom', label: '自定义 OpenAI-like' },
 ];
 
@@ -248,18 +236,6 @@ function normalizeImageSize(provider: ImageModelProvider, value?: string): Image
 }
 
 const imageProviderDefaults: ImageModelProfiles = {
-  jinlong: {
-    provider: 'jinlong',
-    base_url: 'https://img-api.jlaudeapi.com/v1',
-    api_key: '',
-    model_name: 'gpt-image-2',
-    image_size: '1024x1024',
-    request_mode: 'normal',
-    concurrency_limit: DEFAULT_IMAGE_CONCURRENCY_LIMIT,
-    status: 'untested',
-    tested_at: '',
-    last_error: '',
-  },
   volcengine: {
     provider: 'volcengine',
     base_url: 'https://ark.cn-beijing.volces.com/api/v3',
@@ -284,18 +260,6 @@ const imageProviderDefaults: ImageModelProfiles = {
     tested_at: '',
     last_error: '',
   },
-  agnes: {
-    provider: 'agnes',
-    base_url: 'https://apihub.agnes-ai.com/v1',
-    api_key: '',
-    model_name: '',
-    image_size: '1024x1024',
-    request_mode: 'stream',
-    concurrency_limit: DEFAULT_IMAGE_CONCURRENCY_LIMIT,
-    status: 'untested',
-    tested_at: '',
-    last_error: '',
-  },
   custom: {
     provider: 'custom',
     base_url: '',
@@ -311,49 +275,37 @@ const imageProviderDefaults: ImageModelProfiles = {
 };
 
 const imageProviderApiKeyUrls: Record<ImageModelProvider, string> = {
-  jinlong: 'https://s.markup.com.cn/jl',
   volcengine: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
   'google-ai-studio': 'https://aistudio.google.com/api-keys',
-  agnes: 'https://platform.agnes-ai.com/settings/apiKeys',
   custom: '',
 };
 
 const imageProviderLabels: Record<ImageModelProvider, string> = {
-  jinlong: '金龙中转站',
   volcengine: '火山方舟',
   'google-ai-studio': 'Google AI Studio',
-  agnes: 'Agnes AI',
   custom: '自定义生图服务',
 };
 
 function getImageBaseUrlDescription(provider: ImageModelProvider) {
-  if (provider === 'jinlong') return '金龙中转站 OpenAI 兼容接口地址';
   if (provider === 'volcengine') return '火山方舟 OpenAI 兼容接口地址';
-  if (provider === 'agnes') return 'Agnes AI OpenAI 兼容接口地址';
   if (provider === 'custom') return '填写兼容 OpenAI /images/generations 的接口地址';
   return 'Google Gemini API REST 地址';
 }
 
 function getImageApiKeyDescription(provider: ImageModelProvider) {
-  if (provider === 'jinlong') return '用于调用金龙中转站图片生成 API';
   if (provider === 'volcengine') return '用于调用火山方舟图片生成 API';
-  if (provider === 'agnes') return '用于调用 Agnes AI 图片生成 API';
   if (provider === 'custom') return '用于调用自定义 OpenAI-like 生图接口';
   return '用于调用 Google AI Studio Gemini API';
 }
 
 function getImageModelDescription(provider: ImageModelProvider) {
-  if (provider === 'jinlong') return '填写金龙中转站已开通的生图模型名称';
   if (provider === 'volcengine') return '填写火山方舟控制台中已开通的模型或推理接入点 ID';
-  if (provider === 'agnes') return '填写 Agnes AI 已开通的生图模型名称';
   if (provider === 'custom') return '填写自定义接口支持的生图模型名称';
   return '选择或填写支持图片生成的 Gemini 模型';
 }
 
 function getImageModelPlaceholder(provider: ImageModelProvider) {
-  if (provider === 'jinlong') return '请输入已开通的生图模型名称';
   if (provider === 'volcengine') return '请输入已开通的模型或推理接入点 ID';
-  if (provider === 'agnes') return '请输入 Agnes AI 生图模型名称';
   if (provider === 'custom') return '请输入 OpenAI-like 生图模型名称';
   return 'gemini-3.1-flash-image-preview';
 }
@@ -367,18 +319,17 @@ function createDefaultImageModelProfiles(): ImageModelProfiles {
 
 function normalizeImageModelProfile(provider: ImageModelProvider, profile?: Partial<ImageModelConfig>): ImageModelConfig {
   const defaults = imageProviderDefaults[provider];
-  const useProviderDefaultImageModel = provider === 'jinlong' && !String(profile?.model_name ?? '').trim();
   return {
     provider,
     base_url: provider === 'custom' ? profile?.base_url ?? defaults.base_url : defaults.base_url,
     api_key: profile?.api_key ?? defaults.api_key,
-    model_name: useProviderDefaultImageModel ? defaults.model_name : profile?.model_name ?? defaults.model_name,
-    image_size: normalizeImageSize(provider, useProviderDefaultImageModel ? defaults.image_size : profile?.image_size ?? defaults.image_size),
-    request_mode: normalizeAiRequestMode(useProviderDefaultImageModel ? defaults.request_mode : profile?.request_mode ?? defaults.request_mode),
+    model_name: profile?.model_name ?? defaults.model_name,
+    image_size: normalizeImageSize(provider, profile?.image_size ?? defaults.image_size),
+    request_mode: normalizeAiRequestMode(profile?.request_mode ?? defaults.request_mode),
     concurrency_limit: normalizeImageConcurrencyLimit(profile?.concurrency_limit ?? defaults.concurrency_limit),
-    status: useProviderDefaultImageModel ? defaults.status : profile?.status ?? defaults.status,
-    tested_at: useProviderDefaultImageModel ? defaults.tested_at : profile?.tested_at ?? defaults.tested_at,
-    last_error: useProviderDefaultImageModel ? defaults.last_error : profile?.last_error ?? defaults.last_error,
+    status: profile?.status ?? defaults.status,
+    tested_at: profile?.tested_at ?? defaults.tested_at,
+    last_error: profile?.last_error ?? defaults.last_error,
   };
 }
 
@@ -505,12 +456,12 @@ const parserOptions = [
 
 const initialState: SettingsPageState = {
   textModel: {
-    provider: 'jinlong',
-    ...textProviderDefaults.jinlong,
+    provider: 'deepseek',
+    ...textProviderDefaults.deepseek,
   },
   textModelProfiles: createDefaultTextModelProfiles(),
   imageModel: {
-    ...imageProviderDefaults.jinlong,
+    ...imageProviderDefaults.volcengine,
   },
   imageModelProfiles: createDefaultImageModelProfiles(),
   fileParser: {
@@ -526,9 +477,6 @@ const initialState: SettingsPageState = {
   general: {
     developer_mode: false,
     developer_token_stats_auto_open: false,
-    update_channel: 'github',
-    gpu_hardware_acceleration_enabled: true,
-    gpu_hardware_acceleration_configured: true,
     text_request_queue_limit: DEFAULT_TEXT_REQUEST_QUEUE_LIMIT,
   },
 };
@@ -663,9 +611,6 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
         general: {
           developer_mode: Boolean(config.developer_mode),
           developer_token_stats_auto_open: Boolean(config.developer_token_stats_auto_open),
-          update_channel: normalizeUpdateChannel(config.update_channel),
-          gpu_hardware_acceleration_enabled: Boolean(config.gpu_hardware_acceleration_enabled),
-          gpu_hardware_acceleration_configured: Boolean(config.gpu_hardware_acceleration_configured),
           text_request_queue_limit: normalizeTextRequestQueueLimit(config.text_request_queue_limit),
         },
       }));
@@ -714,9 +659,6 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       jev_model_name: state.jev.model_name.trim(),
       jev_api_key: state.jev.api_key.trim(),
       agent_mode_scenarios: state.agentModeScenarios,
-      update_channel: state.general.update_channel,
-      gpu_hardware_acceleration_enabled: state.general.gpu_hardware_acceleration_enabled,
-      gpu_hardware_acceleration_configured: state.general.gpu_hardware_acceleration_configured,
       developer_mode: state.general.developer_mode,
       developer_token_stats_auto_open: state.general.developer_token_stats_auto_open,
       text_request_queue_limit: normalizeTextRequestQueueLimit(state.general.text_request_queue_limit),
@@ -798,17 +740,6 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
     setState((prev) => ({
       ...prev,
       general: { ...prev.general, developer_token_stats_auto_open: autoOpen },
-    }));
-  };
-
-  const updateGpuHardwareAcceleration = (enabled: boolean) => {
-    setState((prev) => ({
-      ...prev,
-      general: {
-        ...prev.general,
-        gpu_hardware_acceleration_enabled: enabled,
-        gpu_hardware_acceleration_configured: true,
-      },
     }));
   };
 
@@ -1093,7 +1024,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
   const fetchImageModels = async () => {
     try {
       setLoadingModels('image');
-      if (state.imageModel.provider === 'jinlong' || state.imageModel.provider === 'volcengine' || state.imageModel.provider === 'agnes' || state.imageModel.provider === 'custom') {
+      if (state.imageModel.provider !== 'google-ai-studio') {
         const providerLabel = imageProviderLabels[state.imageModel.provider];
         const baseUrl = state.imageModel.provider === 'custom'
           ? state.imageModel.base_url || ''
@@ -1183,10 +1114,20 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       return JSON.stringify({
         provider: state.textModel.provider,
         profiles: getCurrentTextModelProfiles(),
+        jev: {
+          base_url: state.jev.base_url.trim(),
+          model_name: state.jev.model_name.trim(),
+          api_key: state.jev.api_key.trim(),
+        },
         text_request_queue_limit: normalizeTextRequestQueueLimit(state.general.text_request_queue_limit),
       }) !== JSON.stringify({
         provider: savedConfig.text_model_provider,
         profiles: normalizeTextModelProfiles(savedConfig.text_model_profiles, savedConfig.text_model_provider),
+        jev: {
+          base_url: (savedConfig.jev_base_url || DEFAULT_JEV_BASE_URL).trim(),
+          model_name: (savedConfig.jev_model_name || DEFAULT_JEV_MODEL_NAME).trim(),
+          api_key: (savedConfig.jev_api_key || '').trim(),
+        },
         text_request_queue_limit: normalizeTextRequestQueueLimit(savedConfig.text_request_queue_limit),
       });
     }
@@ -1195,15 +1136,9 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       return JSON.stringify({
         developer_mode: Boolean(state.general.developer_mode),
         developer_token_stats_auto_open: Boolean(state.general.developer_token_stats_auto_open),
-        update_channel: state.general.update_channel,
-        gpu_hardware_acceleration_enabled: Boolean(state.general.gpu_hardware_acceleration_enabled),
-        gpu_hardware_acceleration_configured: Boolean(state.general.gpu_hardware_acceleration_configured),
       }) !== JSON.stringify({
         developer_mode: Boolean(savedConfig.developer_mode),
         developer_token_stats_auto_open: Boolean(savedConfig.developer_token_stats_auto_open),
-        update_channel: normalizeUpdateChannel(savedConfig.update_channel),
-        gpu_hardware_acceleration_enabled: Boolean(savedConfig.gpu_hardware_acceleration_enabled),
-        gpu_hardware_acceleration_configured: Boolean(savedConfig.gpu_hardware_acceleration_configured),
       });
     }
 
@@ -1252,43 +1187,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
 
   const saveActiveTabConfig = async () => {
     if (activeTab === 'general') {
-      const nextConfig = createClientConfig();
-      const previousGpuEnabled = Boolean(savedConfig?.gpu_hardware_acceleration_enabled);
-      const nextGpuEnabled = Boolean(state.general.gpu_hardware_acceleration_enabled);
-
-      if (!previousGpuEnabled && nextGpuEnabled) {
-        const saved = await saveClientConfig({
-          ...nextConfig,
-          gpu_hardware_acceleration_enabled: false,
-          gpu_hardware_acceleration_configured: true,
-        });
-        if (saved) {
-          try {
-            const result = await window.yibiao?.startGpuHardwareAccelerationTrial();
-            if (!result?.success) {
-              throw new Error('GPU 硬件加速试启用失败');
-            }
-            showToast('即将重启试用 GPU 硬件加速', 'info');
-          } catch (error) {
-            setState((prev) => ({
-              ...prev,
-              general: {
-                ...prev.general,
-                gpu_hardware_acceleration_enabled: false,
-                gpu_hardware_acceleration_configured: true,
-              },
-            }));
-            const message = error instanceof Error ? error.message : 'GPU 硬件加速试启用失败';
-            showToast(`${message}，已保持关闭，请稍后重试。`, 'error');
-          }
-        }
-        return;
-      }
-
-      const saved = await saveClientConfig(nextConfig);
-      if (saved && previousGpuEnabled !== nextGpuEnabled) {
-        showToast(nextGpuEnabled ? 'GPU 硬件加速将在重启后启用' : 'GPU 硬件加速将在重启后关闭', 'info');
-      }
+      await saveClientConfig(createClientConfig());
       return;
     }
     if (activeTab === 'text-model') {
@@ -1457,29 +1356,6 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <option value="classic">经典布局</option>
               </Select>
             </div>
-            <div className={SETTINGS_ROW}>
-              <div className={SETTINGS_ROW_COPY}>
-                <strong>自动更新渠道</strong>
-                <span>Web 版由服务端统一部署升级，不在此选择客户端自动更新渠道；版本变化可查看「服务与资源 → 更新日志」。</span>
-              </div>
-              <span className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-line bg-surface-subtle px-3.5 py-2.5 text-center text-[13px] font-semibold text-ink-secondary">服务端统一更新</span>
-            </div>
-            <label className={SETTINGS_ROW}>
-              <div className={SETTINGS_ROW_COPY}>
-                <strong>GPU 硬件加速</strong>
-                <span>启用后界面可能更流畅；极少数电脑启用后会闪退，关闭后兼容性更好。修改后需重启生效。</span>
-              </div>
-              <span className="yb-switch-control">
-                <input
-                  type="checkbox"
-                  checked={state.general.gpu_hardware_acceleration_enabled}
-                  onChange={(event) => updateGpuHardwareAcceleration(event.target.checked)}
-                />
-                <span className="yb-switch-track" aria-hidden="true">
-                  <span className="yb-switch-thumb" />
-                </span>
-              </span>
-            </label>
             <label className={SETTINGS_ROW}>
               <div className={SETTINGS_ROW_COPY}>
                 <strong>开发者模式</strong>
@@ -2122,7 +1998,11 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       {activeTab === 'ai-diagnostics' && user?.role === 'admin' && <AiDiagnosticsPanel />}
 
       </div>
-      <WorkflowActionBar groups={settingsToolbarGroups} label="设置保存工具条" />
+      <WorkflowActionBar
+        groups={settingsToolbarGroups}
+        status={canSaveActiveTab ? (activeTabDirty ? '当前设置有未保存修改' : '当前设置已保存') : undefined}
+        label="设置保存工具条"
+      />
     </div>
   );
 }

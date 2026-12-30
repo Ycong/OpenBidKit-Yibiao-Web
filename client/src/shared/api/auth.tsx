@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { http, publicHttp, TOKEN_KEY, USER_KEY } from './http';
+import { http, publicHttp, setActiveProjectId, TOKEN_KEY, USER_KEY } from './http';
 import { sseManager } from './sse';
 import {
   isActiveInitialPasswordChangeSession,
@@ -133,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     sseManager.stop();
+    setActiveProjectId(null);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     clearInitialPasswordChange();

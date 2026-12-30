@@ -2,9 +2,11 @@
 // 持久化由 store.ts 改走 Prisma；归一化/默认值/校验逻辑保持等价，避免行为漂移。
 import { randomUUID } from 'node:crypto';
 
-const textModelProviders = ['jinlong', 'volcengine', 'deepseek', 'agnes', 'custom'];
-const legacyTextModelProviders = ['longcat'];
-const imageModelProviders = ['jinlong', 'volcengine', 'google-ai-studio', 'agnes', 'custom'];
+const textModelProviders = ['volcengine', 'deepseek', 'custom'];
+const legacyTextModelProviders = ['longcat', 'jinlong', 'agnes'];
+const removedTextModelProviders = ['jinlong', 'agnes'];
+const imageModelProviders = ['volcengine', 'google-ai-studio', 'custom'];
+const legacyImageModelProviders = ['jinlong', 'agnes'];
 const aiRequestModes = ['normal', 'stream'];
 const updateChannels = ['github', 'cloudflare'];
 const DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT = 400000;
@@ -30,27 +32,12 @@ const defaultAgentModeScenarios = {
 };
 
 const textProviderBaseUrls = {
-  jinlong: 'https://jlaudeapi.com/v1',
   volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
   deepseek: 'https://api.deepseek.com',
-  agnes: 'https://apihub.agnes-ai.com/v1',
   custom: '',
 };
 
 const defaultTextModelProfiles: any = {
-  jinlong: {
-    api_key: '',
-    base_url: textProviderBaseUrls.jinlong,
-    model_name: 'gpt-3.5-turbo',
-    multimodal_enabled: false,
-    reasoning_effort: '',
-    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
-    temperature_enabled: false,
-    temperature: DEFAULT_TEXT_TEMPERATURE,
-    context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
-    concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
-    request_mode: 'stream',
-  },
   volcengine: {
     api_key: '',
     base_url: textProviderBaseUrls.volcengine,
@@ -77,19 +64,6 @@ const defaultTextModelProfiles: any = {
     concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
     request_mode: 'stream',
   },
-  agnes: {
-    api_key: '',
-    base_url: textProviderBaseUrls.agnes,
-    model_name: '',
-    multimodal_enabled: false,
-    reasoning_effort: '',
-    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
-    temperature_enabled: false,
-    temperature: DEFAULT_TEXT_TEMPERATURE,
-    context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
-    concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
-    request_mode: 'stream',
-  },
   custom: {
     api_key: '',
     base_url: '',
@@ -106,6 +80,32 @@ const defaultTextModelProfiles: any = {
 };
 
 const legacyTextModelProfiles: any = {
+  jinlong: {
+    api_key: '',
+    base_url: 'https://jlaudeapi.com/v1',
+    model_name: 'gpt-3.5-turbo',
+    multimodal_enabled: false,
+    reasoning_effort: '',
+    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
+    temperature_enabled: false,
+    temperature: DEFAULT_TEXT_TEMPERATURE,
+    context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
+    concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
+    request_mode: 'stream',
+  },
+  agnes: {
+    api_key: '',
+    base_url: 'https://apihub.agnes-ai.com/v1',
+    model_name: '',
+    multimodal_enabled: false,
+    reasoning_effort: '',
+    output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT,
+    temperature_enabled: false,
+    temperature: DEFAULT_TEXT_TEMPERATURE,
+    context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
+    concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
+    request_mode: 'stream',
+  },
   longcat: {
     api_key: '',
     base_url: 'https://api.longcat.chat/openai/v1',
@@ -122,18 +122,6 @@ const legacyTextModelProfiles: any = {
 };
 
 const defaultImageModelProfiles: any = {
-  jinlong: {
-    provider: 'jinlong',
-    base_url: 'https://img-api.jlaudeapi.com/v1',
-    api_key: '',
-    model_name: 'gpt-image-2',
-    image_size: '1024x1024',
-    request_mode: 'normal',
-    concurrency_limit: DEFAULT_IMAGE_CONCURRENCY_LIMIT,
-    status: 'untested',
-    tested_at: '',
-    last_error: '',
-  },
   volcengine: {
     provider: 'volcengine',
     base_url: 'https://ark.cn-beijing.volces.com/api/v3',
@@ -158,9 +146,9 @@ const defaultImageModelProfiles: any = {
     tested_at: '',
     last_error: '',
   },
-  agnes: {
-    provider: 'agnes',
-    base_url: 'https://apihub.agnes-ai.com/v1',
+  custom: {
+    provider: 'custom',
+    base_url: '',
     api_key: '',
     model_name: '',
     image_size: '1024x1024',
@@ -170,9 +158,24 @@ const defaultImageModelProfiles: any = {
     tested_at: '',
     last_error: '',
   },
-  custom: {
-    provider: 'custom',
-    base_url: '',
+};
+
+const legacyImageModelProfiles: any = {
+  jinlong: {
+    provider: 'jinlong',
+    base_url: 'https://img-api.jlaudeapi.com/v1',
+    api_key: '',
+    model_name: 'gpt-image-2',
+    image_size: '1024x1024',
+    request_mode: 'normal',
+    concurrency_limit: DEFAULT_IMAGE_CONCURRENCY_LIMIT,
+    status: 'untested',
+    tested_at: '',
+    last_error: '',
+  },
+  agnes: {
+    provider: 'agnes',
+    base_url: 'https://apihub.agnes-ai.com/v1',
     api_key: '',
     model_name: '',
     image_size: '1024x1024',
@@ -282,17 +285,17 @@ const defaultExportFormat: any = {
 };
 
 const defaultConfig: any = {
-  text_model_provider: 'jinlong',
+  text_model_provider: 'deepseek',
   text_model_profiles: defaultTextModelProfiles,
   api_key: '',
-  base_url: textProviderBaseUrls.jinlong,
-  model_name: 'gpt-3.5-turbo',
+  base_url: textProviderBaseUrls.deepseek,
+  model_name: defaultTextModelProfiles.deepseek.model_name,
   context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT,
   concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT,
   text_request_queue_limit: DEFAULT_TEXT_REQUEST_QUEUE_LIMIT,
   request_mode: 'stream',
   image_model: {
-    ...defaultImageModelProfiles.jinlong,
+    ...defaultImageModelProfiles.volcengine,
   },
   image_model_profiles: defaultImageModelProfiles,
   file_parser: {
@@ -423,7 +426,7 @@ function normalizeTextModelProfiles(sourceProfiles: any): any {
     );
   });
   legacyTextModelProviders.forEach((provider) => {
-    if (sourceProfiles && typeof sourceProfiles === 'object' && sourceProfiles[provider]) {
+    if (provider === 'longcat' && sourceProfiles && typeof sourceProfiles === 'object' && sourceProfiles[provider]) {
       profiles[provider] = normalizeTextModelProfile(provider, sourceProfiles[provider]);
     }
   });
@@ -507,7 +510,7 @@ function normalizeImageSize(provider: any, value: any, fallback: any): string {
 }
 
 function normalizeImageModelProfile(provider: any, profile: any): any {
-  const defaults = defaultImageModelProfiles[provider];
+  const defaults = defaultImageModelProfiles[provider] || legacyImageModelProfiles[provider];
   const source = profile || {};
   const useProviderDefaultImageModel = provider === 'jinlong' && !String(source.model_name ?? '').trim();
   return {
@@ -729,9 +732,13 @@ export function normalizeConfig(config?: any): any {
   const sourceTextProvider = isTextModelProvider(rawTextProvider) || isLegacyTextModelProvider(rawTextProvider)
     ? rawTextProvider
     : '';
-  const textModelProvider = sourceTextProvider || (hasTextProvider || config ? 'custom' : defaultConfig.text_model_provider);
+  let textModelProvider = sourceTextProvider || (hasTextProvider || config ? 'custom' : defaultConfig.text_model_provider);
   const textModelProfiles = normalizeTextModelProfiles(source.text_model_profiles);
-  if (sourceTextProvider) {
+  if (removedTextModelProviders.includes(sourceTextProvider)) {
+    const legacyProfile = normalizeTextModelProfile(sourceTextProvider, getSourceTextModelProfiles(source)[sourceTextProvider]);
+    textModelProvider = 'custom';
+    textModelProfiles.custom = textProfileFromFlatConfig(source, legacyProfile, 'custom');
+  } else if (sourceTextProvider) {
     const fallbackProfile = textModelProfiles[textModelProvider]
       || defaultTextModelProfiles[textModelProvider]
       || legacyTextModelProfiles[textModelProvider];
@@ -741,9 +748,22 @@ export function normalizeConfig(config?: any): any {
   }
   const activeTextProfile = textModelProfiles[textModelProvider];
   const sourceImageModel = source.image_model && typeof source.image_model === 'object' ? source.image_model : {};
-  const imageModelProvider = isImageModelProvider(sourceImageModel.provider) ? sourceImageModel.provider : defaultConfig.image_model.provider;
+  const rawImageModelProvider = sourceImageModel.provider;
+  let imageModelProvider = isImageModelProvider(rawImageModelProvider) ? rawImageModelProvider : defaultConfig.image_model.provider;
   const imageModelProfiles = normalizeImageModelProfiles(source.image_model_profiles);
-  imageModelProfiles[imageModelProvider] = normalizeImageModelProfile(imageModelProvider, sourceImageModel);
+  if (legacyImageModelProviders.includes(rawImageModelProvider)) {
+    const legacyProfile = normalizeImageModelProfile(rawImageModelProvider, sourceImageModel);
+    imageModelProvider = 'custom';
+    imageModelProfiles.custom = {
+      ...legacyProfile,
+      provider: 'custom',
+      base_url: typeof sourceImageModel.base_url === 'string' && sourceImageModel.base_url.trim()
+        ? sourceImageModel.base_url.trim()
+        : legacyProfile.base_url,
+    };
+  } else {
+    imageModelProfiles[imageModelProvider] = normalizeImageModelProfile(imageModelProvider, sourceImageModel);
+  }
   const activeImageProfile = imageModelProfiles[imageModelProvider];
   const hasGpuHardwareAccelerationEnabled = typeof source.gpu_hardware_acceleration_enabled === 'boolean';
   const hasGpuHardwareAccelerationConfigured = typeof source.gpu_hardware_acceleration_configured === 'boolean';
@@ -790,6 +810,9 @@ export function normalizeConfig(config?: any): any {
     analytics_created_at: source.analytics_created_at || defaultConfig.analytics_created_at,
     system_name: typeof source.system_name === 'string' && source.system_name.trim() ? source.system_name.trim() : defaultConfig.system_name,
     logo_data_url: typeof source.logo_data_url === 'string' && source.logo_data_url ? source.logo_data_url : defaultConfig.logo_data_url,
+    activeProjectId: typeof source.activeProjectId === 'number' && Number.isFinite(source.activeProjectId)
+      ? source.activeProjectId
+      : null,
   };
 }
 

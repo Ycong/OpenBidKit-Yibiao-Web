@@ -8,5 +8,9 @@ test('资源下载不再是可授予模块', () => {
 });
 
 test('历史 modules 中的 resources 会被权限解析过滤', () => {
-  assert.deepEqual(parseModules('["resources","docs","resources"]'), ['docs']);
+  assert.deepEqual(parseModules('["resources","docs","knowledge-base","resources"]'), ['knowledge-base']);
+});
+
+test('已移除的 docs/faq 模块会被权限解析过滤', () => {
+  assert.deepEqual(parseModules('["docs","faq","bid-check"]'), ['bid-check']);
 });
