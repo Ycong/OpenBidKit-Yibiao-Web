@@ -174,6 +174,63 @@ export function buildExtractionMessages(excerptText: string): Array<{ role: 'sys
   ];
 }
 
+const KNOWN_EXTRACTABLE_FIELD_KEYS = new Set(EXTRACTABLE_FIELDS.map(([fieldPath]) => fieldPath));
+
+// 校验暗标排版格式提取原始 JSON 结构：放行未知额外字段与空值未提及项（交由 normalizeExtraction 过滤记录），仅校验已知非空字段结构与依据有效性。
+export function validatePresetExtractionPayload(parsed: unknown): void {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('暗标格式提取结果必须是 JSON 对象');
+  }
+  const record = parsed as Record<string, unknown>;
+  const fields = record.fields;
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
+    throw new Error('暗标格式提取结果必须包含 fields 对象');
+  }
+  const manual = record.manual;
+  if (manual !== undefined && manual !== null && (!Array.isArray(manual) || manual.some((item) => typeof item !== 'string'))) {
+    throw new Error('manual 字段若存在必须是字符串数组');
+  }
+  const notes = record.notes;
+  if (notes !== undefined && notes !== null && typeof notes !== 'string') {
+    throw new Error('notes 字段若存在必须是字符串');
+  }
+
+  const rawEntries = Object.entries(fields as Record<string, unknown>);
+  let knownFilledCount = 0;
+  let knownWithEvidenceCount = 0;
+  for (const [fieldKey, entry] of rawEntries) {
+    if (!KNOWN_EXTRACTABLE_FIELD_KEYS.has(fieldKey)) continue;
+    if (entry === null || entry === undefined) continue;
+    if (typeof entry !== 'object' || Array.isArray(entry) || !('value' in entry)) {
+      throw new Error(`fields["${fieldKey}"] 必须是包含 value 与 evidence 的对象`);
+    }
+    const fieldEntry = entry as Record<string, unknown>;
+    if (
+      fieldEntry.value === null
+      || fieldEntry.value === undefined
+      || (typeof fieldEntry.value === 'string' && !fieldEntry.value.trim())
+    ) {
+      continue;
+    }
+    if (fieldEntry.evidence !== undefined && fieldEntry.evidence !== null && typeof fieldEntry.evidence !== 'string') {
+      throw new Error(`fields["${fieldKey}"].evidence 必须是字符串`);
+    }
+    knownFilledCount += 1;
+    if (typeof fieldEntry.evidence === 'string' && fieldEntry.evidence.trim()) {
+      knownWithEvidenceCount += 1;
+    }
+  }
+
+  const hasManual = Array.isArray(manual)
+    && (manual as unknown[]).some((item) => typeof item === 'string' && item.trim().length > 0);
+  if (rawEntries.length > 0 && knownFilledCount === 0 && !hasManual) {
+    throw new Error('fields 中未包含任何受支持的可提取格式字段路径（须使用给定字段清单中的路径，如 body.size_pt、body.font_cn、page.margin_top_cm 等）');
+  }
+  if (knownFilledCount > 0 && knownWithEvidenceCount === 0) {
+    throw new Error('提取到的格式字段必须包含非空字符串原文依据 evidence');
+  }
+}
+
 function parseNumber(raw: unknown): number {
   if (typeof raw === 'number') return raw;
   const match = String(raw ?? '').match(/-?\d+(?:\.\d+)?/);

@@ -71,6 +71,9 @@ test('preset-extraction-service: 从技术方案招标文件提取并生成我�
   };
   const result = await runBlindCheckPresetExtraction(1, { source: 'technical-plan', requestJson });
   assert.ok(captured);
+  assert.equal(typeof (captured as unknown as { validator?: unknown }).validator, 'function');
+  assert.throws(() => (captured as unknown as { validator: (value: unknown) => void }).validator({}), /暗标格式提取结果必须包含 fields 对象/);
+  assert.doesNotThrow(() => (captured as unknown as { validator: (value: unknown) => void }).validator(AI_OUTPUT));
   const messages = (captured as unknown as { messages: Array<{ content: string }> }).messages;
   assert.match(messages[1].content, /技术标正文采用宋体四号字/);
   assert.equal((captured as unknown as { max_retries: number }).max_retries, 2);
