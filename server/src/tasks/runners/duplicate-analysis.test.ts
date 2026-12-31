@@ -118,3 +118,23 @@ test('查重 runner：取消/流水线抛错时未完成小节写入 error 并�
   assert.equal(state().imageAnalysis?.status, 'error');
   assert.match(String(state().outlineAnalysis?.message || ''), /用户取消/);
 });
+
+test('查重 runner：取消时嵌套的正文/元数据提取子状态一并收尾为 error', async () => {
+  const { ctx, state } = makeContext(payload);
+  const runner = createDuplicateAnalysisRunner({
+    runPipeline: async (options) => {
+      await options.onSection('metadataAnalysis', {
+        status: 'running',
+        progress: 20,
+        message: '正在提取',
+        contentExtraction: { status: 'running', completed: 0, total: 2 },
+        metadataExtraction: { status: 'pending', completed: 0, total: 2 },
+      } as never);
+      throw Object.assign(new Error('用户取消标书查重分析任务'), { code: 'TASK_CANCELLED' });
+    },
+  });
+  await assert.rejects(() => runner(ctx), /用户取消标书查重分析任务/);
+  assert.equal(state().metadataAnalysis?.status, 'error');
+  assert.equal(state().metadataAnalysis?.contentExtraction?.status, 'error');
+  assert.equal(state().metadataAnalysis?.metadataExtraction?.status, 'error');
+});

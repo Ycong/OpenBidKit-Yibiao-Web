@@ -212,7 +212,20 @@ export function createDuplicateAnalysisRunner(deps: DuplicateAnalysisRunnerDeps 
         for (const sectionKey of ['metadataAnalysis', 'outlineAnalysis', 'contentAnalysis', 'imageAnalysis'] as const) {
           const section = currentState[sectionKey] as Record<string, unknown> | undefined;
           if (section && section.status !== 'success' && section.status !== 'error') {
-            patch[sectionKey] = { ...section, status: 'error', progress: analysisProgress(section), message, updated_at: now() };
+            const failedSection: Record<string, unknown> = {
+              ...section,
+              status: 'error',
+              progress: analysisProgress(section),
+              message,
+              updated_at: now(),
+            };
+            for (const nestedKey of ['contentExtraction', 'metadataExtraction'] as const) {
+              const nested = section[nestedKey] as Record<string, unknown> | undefined;
+              if (nested && nested.status !== 'success' && nested.status !== 'error') {
+                failedSection[nestedKey] = { ...nested, status: 'error' };
+              }
+            }
+            patch[sectionKey] = failedSection;
           }
         }
         if (Object.keys(patch).length) {
