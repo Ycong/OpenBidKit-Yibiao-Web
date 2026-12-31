@@ -177,6 +177,178 @@ test('runContentFrameworkV2：预检发现旧流程独有阶段时回退 legacy 
   assert.ok(updates.some((item) => String(item.logs?.[0] || '').includes('回退旧流程')));
 });
 
+test('runContentFrameworkV2：light 表格需求不回退，按全文上限全局择优并清除落选表格计划', async () => {
+  const { ctx, getPlan, updates } = buildV2Context();
+  ctx.payload.generationOptions.tableRequirement = 'light';
+  const plan = getPlan();
+  plan.outlineData.outline = Array.from({ length: 5 }, (_, index) => ({
+    id: String(index + 1),
+    title: `章节${index + 1}`,
+    description: '章节说明',
+    contentMode: 'ai-generate',
+  }));
+  const planningRequests: any[] = [];
+  ctx.aiService.collectJsonResponse = async (request: Record<string, any>) => {
+    planningRequests.push(request);
+    return {
+      writing_focus: '聚焦本章节',
+      knowledge: { item_ids: [] },
+      facts: { titles: [] },
+      table: { needed: true, purpose: '展示内容' },
+    };
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(planningRequests.length, 5);
+  for (const request of planningRequests) {
+    const prompt = (request.messages || []).map((message: any) => String(message.content || '')).join('\n');
+    assert.match(prompt, /全文表格上限为 1 个/);
+    assert.match(prompt, /共 5 个叶子小节/);
+  }
+  const storedPlans = getPlan().contentGenerationPlans || {};
+  const neededIds = Object.entries(storedPlans)
+    .filter(([, stored]: any) => stored?.plan?.table?.needed)
+    .map(([id]) => id);
+  assert.deepEqual(neededIds, ['3']);
+  assert.ok(Object.values(storedPlans).every((stored: any) => stored?.table_requirement === 'light'));
+  const last = updates.at(-1) as any;
+  assert.ok((last.logs || []).some((line: string) => line.includes('表格需求：少量') && line.includes('全文最多 1 个表格') && line.includes('本轮最多新增 1 个')));
+  assert.ok((last.logs || []).some((line: string) => line.includes('整体编排完成：表格候选 5 个，入选 1 个')));
+});
+
+test('runContentFrameworkV2：已完成小节的保留表格计入上限，本轮新增名额为 0', async () => {
+  const { ctx, getPlan, updates } = buildV2Context();
+  ctx.payload.generationOptions.tableRequirement = 'light';
+  const plan = getPlan();
+  plan.outlineData.outline = Array.from({ length: 5 }, (_, index) => ({
+    id: String(index + 1),
+    title: `章节${index + 1}`,
+    description: '章节说明',
+    contentMode: 'ai-generate',
+  }));
+  plan.contentGenerationPlans = {
+    '1': {
+      plan_version: 4,
+      table_requirement: 'light',
+      updated_at: '',
+      plan: {
+        writing_focus: '已有章节重点',
+        knowledge: { item_ids: [] },
+        facts: { titles: [] },
+        table: { needed: true, purpose: '已有表格' },
+      },
+    },
+  };
+  plan.contentGenerationSections = {
+    '1': { id: '1', title: '章节1', status: 'success', content: '已有正文。', updated_at: '' },
+  };
+  let planningCalls = 0;
+  ctx.aiService.collectJsonResponse = async () => {
+    planningCalls += 1;
+    return {
+      writing_focus: '聚焦新增章节',
+      knowledge: { item_ids: [] },
+      facts: { titles: [] },
+      table: { needed: true, purpose: '新增表格' },
+    };
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(planningCalls, 4);
+  const storedPlans = getPlan().contentGenerationPlans || {};
+  const neededIds = Object.entries(storedPlans)
+    .filter(([, stored]: any) => stored?.plan?.table?.needed)
+    .map(([id]) => id);
+  assert.deepEqual(neededIds, ['1']);
+  assert.equal((storedPlans as any)['2'].plan.table.needed, false);
+  const last = updates.at(-1) as any;
+  assert.ok((last.logs || []).some((line: string) => line.includes('表格需求：少量') && line.includes('已有 1 个') && line.includes('本轮最多新增 0 个')));
+  assert.ok((last.logs || []).some((line: string) => line.includes('整体编排完成：表格候选 4 个，入选 0 个')));
+});
+
+test('runContentFrameworkV2：moderate 表格需求按 40% 上限全局择优', async () => {
+  const { ctx, getPlan, updates } = buildV2Context();
+  ctx.payload.generationOptions.tableRequirement = 'moderate';
+  const plan = getPlan();
+  plan.outlineData.outline = Array.from({ length: 5 }, (_, index) => ({
+    id: String(index + 1),
+    title: `章节${index + 1}`,
+    description: '章节说明',
+    contentMode: 'ai-generate',
+  }));
+  const planningRequests: any[] = [];
+  ctx.aiService.collectJsonResponse = async (request: Record<string, any>) => {
+    planningRequests.push(request);
+    return {
+      writing_focus: '聚焦本章节',
+      knowledge: { item_ids: [] },
+      facts: { titles: [] },
+      table: { needed: true, purpose: '展示内容' },
+    };
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(planningRequests.length, 5);
+  for (const request of planningRequests) {
+    const prompt = (request.messages || []).map((message: any) => String(message.content || '')).join('\n');
+    assert.match(prompt, /全文表格上限为 2 个/);
+  }
+  const storedPlans = getPlan().contentGenerationPlans || {};
+  const neededIds = Object.entries(storedPlans)
+    .filter(([, stored]: any) => stored?.plan?.table?.needed)
+    .map(([id]) => id);
+  assert.deepEqual(neededIds, ['2', '4']);
+  const last = updates.at(-1) as any;
+  assert.ok((last.logs || []).some((line: string) => line.includes('表格需求：适中') && line.includes('全文最多 2 个表格') && line.includes('本轮最多新增 2 个')));
+  assert.ok((last.logs || []).some((line: string) => line.includes('整体编排完成：表格候选 5 个，入选 2 个')));
+});
+
+test('runContentFrameworkV2：历史编排的表格需求不匹配时不复用，按当前需求重新编排', async () => {
+  const { ctx, getPlan } = buildV2Context();
+  ctx.payload.generationOptions.tableRequirement = 'light';
+  const plan = getPlan();
+  plan.outlineData.outline = Array.from({ length: 5 }, (_, index) => ({
+    id: String(index + 1),
+    title: `章节${index + 1}`,
+    description: '章节说明',
+    contentMode: 'ai-generate',
+  }));
+  plan.contentGenerationPlans = {
+    '1': {
+      plan_version: 4,
+      table_requirement: 'heavy',
+      updated_at: '',
+      plan: {
+        writing_focus: '旧编排重点',
+        knowledge: { item_ids: [] },
+        facts: { titles: [] },
+        table: { needed: true, purpose: '旧表格' },
+      },
+    },
+  };
+  let planningCalls = 0;
+  ctx.aiService.collectJsonResponse = async () => {
+    planningCalls += 1;
+    return {
+      writing_focus: '新编排重点',
+      knowledge: { item_ids: [] },
+      facts: { titles: [] },
+      table: { needed: false, purpose: '' },
+    };
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(planningCalls, 5);
+  const stored = (getPlan().contentGenerationPlans as any)['1'];
+  assert.equal(stored.table_requirement, 'light');
+  assert.equal(stored.plan.writing_focus, '新编排重点');
+  assert.equal(stored.plan.table.needed, false);
+});
+
 test('runContentFrameworkV2：layoutCheck 开启时试导出并执行留白检测，结果写入 stats/logs', async () => {
   const { ctx, updates } = buildV2Context();
   ctx.payload.generationOptions.layoutCheck = true;

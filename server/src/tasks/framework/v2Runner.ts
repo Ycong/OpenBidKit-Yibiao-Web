@@ -16,7 +16,6 @@
 //  - 已有方案扩写工作流 / 目标小节局部重试 / 内容矫正 / 仅重新配图 / 失败局部重试；
 //  - 旧 v2 未保存 frameworkVersion 的暂停任务恢复；
 //  - 一致性修复模式为 agent；
-//  - 表格需求为 light/moderate（需要旧 runner 的轻量表格处理流程）；
 //  - 目录字数控制（最小/最大/每节字数）启用（需要旧扩写与压缩流程）。
 import type { TaskRunner, TaskRunnerContext, DesktopAiService } from '../types';
 import {
@@ -52,9 +51,14 @@ import {
   extractContentTableBlocks,
   createTableCleanupBatches,
   buildTableCleanupMessages,
+  clearContentPlanTable,
+  countRetainedTablePlans,
   normalizeTableCleanupResponse,
   validateTableCleanupResponse,
   containsContentTable,
+  isStoredContentPlanReusableForTableRequirement,
+  maxTablesForRequirement,
+  pickDistributedTableTargets,
   validateContentPlan,
   countContentWords,
   collectLeafContexts,
@@ -135,7 +139,6 @@ export async function runContentFrameworkV2(
     if (payload.retryContentCorrection || payload.retryFailureSections || payload.retryFailedSections || payload.rerunIllustrations) return '局部重试/仅重新配图仍由旧 runner 承载';
     if (resume && plan.contentGenerationRuntime?.frameworkVersion !== 'v2') return '该暂停任务由旧 runner 创建，继续使用旧 runner';
     if (consistencyEnabled && consistencyRepairMode === 'agent') return '一致性 Agent 修复仍由旧 runner 承载';
-    if (tableRequirement !== 'heavy' && tableRequirement !== 'none') return `表格需求为 ${tableRequirement}，去表格流程仍由旧 runner 承载`;
     if (wordControl.enabled && (wordControl.minimumWords > 0 || wordControl.maximumWords > 0 || wordControl.sectionWords > 0)) return '目录字数控制仍由旧 runner 承载';
     if (outlineLeavesRaw.some(({ item }: any) => item.isMirror === true)) return '镜像采购需求叶子仍由旧 runner 承载';
     return '';
@@ -219,9 +222,15 @@ export async function runContentFrameworkV2(
     logs = [...logs, message];
   });
   const allowedKnowledgeItemIds = new Set<string>(knowledgeItems.map((item: any) => String(item.id || '')));
+  const maxTables = maxTablesForRequirement(tableRequirement, leavesAfterReset.length);
+  const retainedTableCount = maxTables === null ? 0 : countRetainedTablePlans(storedPlans, targets);
+  const maxTablesForRun = maxTables === null ? null : Math.max(0, maxTables - retainedTableCount);
+  if (tableRequirement === 'light' || tableRequirement === 'moderate') {
+    logs = [...logs, `表格需求：${tableRequirement === 'light' ? '少量' : '适中'}，全文最多 ${maxTables ?? 0} 个表格，已有 ${retainedTableCount} 个，本轮最多新增 ${maxTablesForRun ?? 0} 个。`];
+  }
   const contentPlans = new Map<string, any>();
   for (const [id, stored] of Object.entries(storedPlans)) {
-    if ((stored as any)?.plan) {
+    if ((stored as any)?.plan && isStoredContentPlanReusableForTableRequirement(stored as any, tableRequirement)) {
       contentPlans.set(id, normalizeContentPlan((stored as any).plan, allowedKnowledgeItemIds, allowedFactTitles));
     }
   }
@@ -297,7 +306,7 @@ export async function runContentFrameworkV2(
         contentPlan = await ai.collectJsonResponse({
           messages: buildChapterContentPlanMessages({
             chapter: item, parentChapters, siblingChapters, projectOverview, bidAnalysisFactsText,
-            globalFactTitlesText, regenerateRequirement, tableRequirement, maxTables: null,
+            globalFactTitlesText, regenerateRequirement, tableRequirement, maxTables,
             tableTotalSections: leavesAfterReset.length, knowledgeItems,
           }),
           temperature: 0.2,
@@ -322,6 +331,26 @@ export async function runContentFrameworkV2(
       await persist();
       await updateTask({ status: 'running', progress: 0, logs, stats }, plan as unknown as boolean);
     }
+
+    // 表格需求为 light/moderate 时按全局上限择优：保留已完成小节的历史表格，剩余名额均匀分布到本轮候选小节。
+    const tableCandidates = planningTargets.filter((leaf: any) => Boolean(contentPlans.get(leaf.id)?.table?.needed));
+    const selectedTableIds = maxTablesForRun === null
+      ? new Set(tableCandidates.map((leaf: any) => leaf.id))
+      : pickDistributedTableTargets(tableCandidates.map((leaf: any) => leaf.entry), maxTablesForRun);
+    if (maxTablesForRun !== null) {
+      for (const leaf of tableCandidates) {
+        if (selectedTableIds.has(leaf.id)) continue;
+        const planWithoutTable = clearContentPlanTable(contentPlans.get(leaf.id));
+        contentPlans.set(leaf.id, planWithoutTable);
+        storedPlans = pruneContentGenerationPlans({
+          ...storedPlans,
+          [leaf.id]: createStoredContentPlan(planWithoutTable, tableRequirement),
+        }, leafContextsAfterReset as any);
+      }
+    }
+    logs = [...logs, `整体编排完成：表格候选 ${tableCandidates.length} 个，${maxTablesForRun === null ? '保持现有编排' : `入选 ${selectedTableIds.size} 个`}。`];
+    await persist();
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
 
     // ---- 分类任务执行（按框架计划拓扑顺序） ----
     stats.content.phase = 'generating';
