@@ -171,6 +171,43 @@ export function normalizeSectionsResponse(value: unknown, totalLines: number): S
   };
 }
 
+// 严格校验多标段识别提取/合并原始 JSON 结构，拒绝将顶层键名错误或残缺条目静默兜底为空标段。
+export function validateRawSectionsPayload(value: unknown): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as { sections?: unknown }).sections)) {
+    throw new Error('多标段识别返回结果必须是包含 sections 数组的 JSON 对象');
+  }
+  const sections = (value as { sections: unknown[] }).sections;
+  sections.forEach((section, idx) => {
+    const label = `sections 第 ${idx + 1} 项`;
+    if (!section || typeof section !== 'object' || Array.isArray(section)) {
+      throw new Error(`${label} 必须是对象`);
+    }
+    const item = section as Record<string, unknown>;
+    if (typeof item.title !== 'string' || !item.title.trim()) {
+      throw new Error(`${label} 缺少非空字符串 title`);
+    }
+    if (!Array.isArray(item.includeRanges) || item.includeRanges.length === 0) {
+      throw new Error(`${label} 必须包含非空数组 includeRanges`);
+    }
+    item.includeRanges.forEach((range, rIdx) => {
+      const r = (range || {}) as Record<string, unknown>;
+      if (
+        !range
+        || typeof range !== 'object'
+        || !Number.isInteger(Number(r.startLine))
+        || !Number.isInteger(Number(r.endLine))
+        || Number(r.startLine) < 1
+        || Number(r.endLine) < Number(r.startLine)
+      ) {
+        throw new Error(`${label} 的 includeRanges 第 ${rIdx + 1} 项必须包含合法整数行号 startLine 与 endLine（endLine >= startLine >= 1）`);
+      }
+    });
+    if (!Array.isArray(item.evidence)) {
+      throw new Error(`${label} 必须包含字符串数组 evidence`);
+    }
+  });
+}
+
 export function validateSectionsResponse(value: SectionsResponse): void {
   if (!Array.isArray(value?.sections) || value.sections.length < 2) {
     throw new Error('未识别到至少两个有效标段');
@@ -242,8 +279,26 @@ export function buildMergeMessages(
 1. 同一标段跨多个分段出现时合并为一个 sections 项。
 2. 不要把通用条款合并到任何标段。
 3. 不要新增分段结果中没有的行号范围。
-4. 如果最终少于两个标段，返回已有结果。
+4. 如果最终少于两个标段，返回已有结果（没有任何标段时返回 {"sections":[]}）。
 5. 只返回 JSON，不要输出 Markdown、代码块、解释或额外文字。
+
+返回格式：
+{
+  "sections": [
+    {
+      "id": "section-1",
+      "index": 1,
+      "unit": "标段",
+      "title": "一标段",
+      "headLine": "一标段：设备采购及安装",
+      "description": "设备采购、安装、调试及售后服务。",
+      "includeRanges": [
+        { "startLine": 120, "endLine": 180, "reason": "一标段采购清单" }
+      ],
+      "evidence": ["一标段：设备采购及安装"]
+    }
+  ]
+}
 
 分段结果：
 ${JSON.stringify(segmentResults, null, 2)}`,

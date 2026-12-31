@@ -231,3 +231,42 @@ test('原有 runner：手工提取失败时保存 error 状态且不抛出', asy
   assert.match(String(state.bidSectionExtractionError || ''), /AI 不可用/);
   assert.equal(fakeTask.getTask().status, 'error');
 });
+
+test('分段提取与合并请求均携带原始 sections 结构校验器与完整合并提示', async () => {
+  const longMarkdown = Array.from(
+    { length: 12 },
+    (_, index) => `第${index + 1}行：设备采购、安装调试、验收与售后服务要求说明。`,
+  ).join('\n');
+  const store = createFakeStore(longMarkdown, { bidSectionAutoEnabled: false, bidSectionMode: 'multiple' });
+  const fakeTask = createFakeTask();
+  const requests: any[] = [];
+  const aiService = {
+    getConfig: () => ({ context_length_limit: 120 }),
+    collectJsonResponse: async (request: any) => {
+      requests.push(request);
+      if (typeof request.validator === 'function') request.validator(sectionAnswer());
+      return sectionAnswer();
+    },
+  };
+
+  await runBidSectionExtractionTask(makeCtx(store, fakeTask.updateTask, aiService));
+
+  assert.equal(store.getState().bidSectionExtractionStatus, 'success');
+  const segmentRequests = requests.filter((request) => String(request.logTitle || '').startsWith('多标段识别-第'));
+  const mergeRequest = requests.find((request) => request.logTitle === '多标段识别-候选合并');
+  assert.ok(segmentRequests.length >= 2);
+  assert.ok(mergeRequest);
+  const { validateRawSectionsPayload } = await import('../utils/bidSectionHelpers');
+  for (const request of [...segmentRequests, mergeRequest]) {
+    assert.equal(typeof request.validator, 'function');
+    assert.equal(request.validator, validateRawSectionsPayload);
+    assert.throws(() => request.validator({ wrong: [] }), /多标段识别返回结果必须是包含 sections 数组的 JSON 对象/);
+  }
+  const mergeText = mergeRequest.messages.map((message: any) => String(message.content || '')).join('\n');
+  assert.match(mergeText, /如果最终少于两个标段，返回已有结果（没有任何标段时返回 \{"sections":\[\]\}）/);
+  assert.match(mergeText, /返回格式：/);
+  assert.match(mergeText, /"sections": \[/);
+  assert.match(mergeText, /"includeRanges": \[/);
+  assert.match(mergeText, /"startLine": 120, "endLine": 180/);
+  assert.match(mergeText, /"evidence": \["一标段：设备采购及安装"\]/);
+});
