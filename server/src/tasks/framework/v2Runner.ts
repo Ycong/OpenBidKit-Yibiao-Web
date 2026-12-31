@@ -15,7 +15,7 @@
 //  - word-convert / business-render：Web 导出阶段负责，本阶段跳过。
 //
 // 明确回退旧 runner 的场景（预检，不写任何状态）：
-//  - 原方案覆盖审计使用 Agent 修复 / 目标小节局部重试 / 内容矫正 / 仅重新配图 / 失败局部重试；
+//  - 目标小节局部重试 / 内容矫正 / 仅重新配图 / 失败局部重试；
 //  - 旧 v2 未保存 frameworkVersion 的暂停任务恢复；
 //  - 一致性修复模式为 agent；
 //  - 目录字数控制（最小/最大/每节字数）启用（需要旧扩写与压缩流程）。
@@ -30,6 +30,9 @@ import {
   buildOriginalCoverageAuditJsonRepairMessages,
   buildOriginalCoverageRepairMessages,
   buildContentExpansionRepairMessages,
+  escapeSectionAttribute,
+  formatChapterPath,
+  formatOriginalCoverageSources,
   buildConsistencyAuditMessages,
   buildConsistencyAuditRepairMessages,
   buildConsistencyRepairJsonRepairMessages,
@@ -54,6 +57,7 @@ import {
   normalizeOriginalRestoreAssignments,
   normalizeContentExpansionPatch,
   normalizeNewlines,
+  parseAgentSectionMarkdown,
   normalizeOutlineWordControlSnapshot,
   normalizeReferenceDocumentIds,
   normalizeTableRequirement,
@@ -134,6 +138,7 @@ export async function runContentFrameworkV2(
 ): Promise<void> {
   const store = ctx.workspaceStore as unknown as V2Store;
   const ai = ctx.aiService as unknown as DesktopAiService & Record<string, any>;
+  const agentService = ctx.agentService as any;
   const updateTask = ctx.updateTask;
   const payload = ctx.payload || {};
   const pauseRequested = () => ctx.taskControl.isPauseRequested();
@@ -164,7 +169,6 @@ export async function runContentFrameworkV2(
     : 'agent';
 
   const fallbackReason = (() => {
-    if (enableOriginalPlanCoverageAudit && originalPlanCoverageRepairMode === 'agent') return '原方案覆盖审计 Agent 修复仍由旧 runner 承载';
     if (payload.targetItemId || payload.target_item_id) return '小节局部重生成仍由旧 runner 承载';
     if (payload.retryContentCorrection || payload.retryFailureSections || payload.retryFailedSections || payload.rerunIllustrations) return '局部重试/仅重新配图仍由旧 runner 承载';
     if (resume && plan.contentGenerationRuntime?.frameworkVersion !== 'v2') return '该暂停任务由旧 runner 创建，继续使用旧 runner';
@@ -277,7 +281,9 @@ export async function runContentFrameworkV2(
     logs = [
       ...logs,
       `已有方案扩写模式：已读取原方案并拆分为 ${originalPlanSegments.length} 个原文段。`,
-      enableOriginalPlanCoverageAudit ? '原方案覆盖审计已启用：普通修复。' : '原方案覆盖审计未启用。',
+      enableOriginalPlanCoverageAudit
+        ? `原方案覆盖审计已启用：${originalPlanCoverageRepairMode === 'agent' ? 'Agent 修复' : '普通修复'}。`
+        : '原方案覆盖审计未启用。',
     ];
   }
   const targets = new Set<string>(leavesAfterReset.filter((leaf: any) => {
@@ -318,7 +324,7 @@ export async function runContentFrameworkV2(
       hasBidTemplate: false,
       tableRequirement,
       enableConsistencyAudit: consistencyEnabled,
-      enableOriginalPlanCoverageAudit: enableOriginalPlanCoverageAudit && originalPlanCoverageRepairMode === 'normal',
+      enableOriginalPlanCoverageAudit,
       layoutCheck: true,
     },
   );
@@ -747,9 +753,8 @@ export async function runContentFrameworkV2(
   }
 
   // ---- 内部阶段实现 ----
-  async function runOriginalCoverageAudit(): Promise<void> {
-    if (!enableOriginalPlanCoverageAudit || originalPlanCoverageRepairMode !== 'normal') return;
-    const auditTargets = leavesAfterReset
+  function collectOriginalCoverageTargets(): any[] {
+    return leavesAfterReset
       .map((leaf: any) => {
         const state = originalStateFor(leaf);
         const sources = state.originalMaterial.source_ids
@@ -766,6 +771,294 @@ export async function runContentFrameworkV2(
       })
       .filter((target: any) => sections[target.leaf.id]?.status === 'success'
         && target.originalState.validRestored && !target.originalState.needsOptimization && target.sources.length);
+  }
+
+  function buildAgentOriginalCoverageSourcesMarkdown(targets: any[]): string {
+    const lines = ['# 原方案覆盖来源段', ''];
+    for (const target of targets || []) {
+      const id = target.item?.id || 'unknown';
+      const title = target.item?.title || '未命名章节';
+      lines.push(`## ${id} ${title}`);
+      lines.push(`章节路径：${formatChapterPath(target)}`);
+      lines.push('需要保留的来源段：');
+      lines.push(formatOriginalCoverageSources(target.sources) || '未提供');
+      lines.push('');
+    }
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd();
+  }
+
+  function renderAgentTechnicalPlanOutline(items: any[], sectionIndex: Map<string, any>, level = 1, lines: string[] = []): string[] {
+    for (const item of items || []) {
+      const id = String(item?.id || '').trim();
+      const title = singleLine(item?.title || '未命名章节');
+      const headingLevel = Math.min(level + 1, 6);
+      lines.push(`${'#'.repeat(headingLevel)} ${id ? `${id} ` : ''}${title}`.trim());
+      if (item?.children?.length) {
+        renderAgentTechnicalPlanOutline(item.children, sectionIndex, level + 1, lines);
+        continue;
+      }
+      const section = sectionIndex.get(id);
+      if (!section) continue;
+      lines.push(`<!-- yibiao-section-start id="${escapeSectionAttribute(id)}" title="${escapeSectionAttribute(title)}" -->`);
+      lines.push(section.originalContent);
+      lines.push(`<!-- yibiao-section-end id="${escapeSectionAttribute(id)}" -->`);
+    }
+    return lines;
+  }
+
+  function buildAgentTechnicalPlanMarkdown(sectionIndex: Map<string, any>): string {
+    const lines = ['# 技术方案正文', ''];
+    renderAgentTechnicalPlanOutline(outlineData.outline || [], sectionIndex, 1, lines);
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd();
+  }
+
+  function buildAgentOriginalCoverageRepairPrompt(): string {
+    return `请在当前工作目录中完成原方案覆盖修复，让 technical-plan.md 成为程序可继续解析和回写的最终正文文件。
+
+workspace 文件说明：
+- original-coverage-sources.md：每个章节对应需要保留的来源段，是判断原方案核心内容是否已保留的依据。
+- technical-plan.md：当前技术方案正文，包含章节标题、section id 和 yibiao-section-start / yibiao-section-end 标记。
+
+任务目标：
+检查并修复 technical-plan.md，使各章节正文尽量保留 original-coverage-sources.md 中对应来源段的实质内容。
+
+工作方式由你自行决定。可以搜索、分段读取、建立索引、创建草稿或中间文件，并多轮编辑 technical-plan.md；不需要按固定顺序读取文件，也不需要在单次模型输出中完成全部修复。
+
+最终 technical-plan.md 需要满足：
+- 保留所有章节编号、章节标题、HTML 注释标记和 section id。
+- 保留原章节结构，不新增、删除或重排章节。
+- 正文修改范围限定在 yibiao-section-start 和 yibiao-section-end 标记之间。
+- 补回来源段中的实质信息、技术路线、服务承诺、设备参数、人员安排、周期、验收、售后、实施方法等内容；不追求逐字一致。
+- 如果来源段与当前正文存在明显冲突，可以保留当前正文，后续会由全文一致性审计或人工核对处理。
+- 用户可见正文中不出现"原方案""来源段""用户原文"或类似过程性表述。`;
+  }
+
+  function validateAgentCoverageSections(parsedSections: Map<string, string>, sectionIndex: Map<string, any>): void {
+    for (const id of parsedSections.keys()) {
+      if (!sectionIndex.has(id)) throw new Error(`Agent 输出包含未知小节：${id}`);
+    }
+    for (const [id, section] of sectionIndex.entries()) {
+      if (!parsedSections.has(id)) throw new Error(`Agent 输出缺少小节：${id}`);
+      const nextContent = String(parsedSections.get(id) || '').trim();
+      if (String(section.originalContent || '').trim() && !nextContent) {
+        throw new Error(`Agent 输出把非空小节改为空：${id}`);
+      }
+    }
+  }
+
+  async function applyAgentCoverageSections(
+    parsedSections: Map<string, string>,
+    sectionIndex: Map<string, any>,
+  ): Promise<{ changedCount: number; skippedCount: number; changedIds: string[] }> {
+    let changedCount = 0;
+    let skippedCount = 0;
+    const changedIds: string[] = [];
+    for (const [id, section] of sectionIndex.entries()) {
+      const nextContent = String(parsedSections.get(id) || '').trim();
+      const currentContent = String(section.originalContent || '').trim();
+      if (normalizeNewlines(nextContent).trim() === normalizeNewlines(currentContent).trim()) {
+        skippedCount += 1;
+        continue;
+      }
+      changedCount += 1;
+      changedIds.push(id);
+      const replaced = applySubjectReplacement(normalizeLeafContentForSave(nextContent, section.item), subjectReplacements);
+      await saveSection(section.leaf, replaced, 'success');
+    }
+    return { changedCount, skippedCount, changedIds };
+  }
+
+  function isAgentBusyResult(result: any): boolean {
+    return result?.status === 'busy' || result?.skipped === true;
+  }
+
+  function normalizeAgentFilePath(value: any): string {
+    return String(value || '').replace(/\\/g, '/').replace(/^\/+/, '').replace(/^(\.\/)+/, '').toLowerCase();
+  }
+
+  async function runAgentCoverageTaskWithRecoveredOutput(payload: any): Promise<any> {
+    const outputPath = normalizeAgentFilePath(payload.output_file || '');
+    const seeded = (Array.isArray(payload.files) ? payload.files : [])
+      .find((file: any) => normalizeAgentFilePath(file?.path) === outputPath);
+    try {
+      return await agentService.runTask(payload);
+    } catch (error: any) {
+      if (pauseRequested() || isPauseLikeError(error) || error?.agentValidationFailed) throw error;
+      const recoveredOutput = String(error?.agentPartialOutput || '').trim();
+      if (!recoveredOutput) throw error;
+      if (seeded && normalizeNewlines(recoveredOutput).trim() === normalizeNewlines(seeded.content || '').trim()) throw error;
+      return {
+        success: true,
+        recovered: true,
+        task_id: error?.agentTaskId || '',
+        title: payload.title || 'Agent 任务',
+        output_file: error?.agentOutputFile || payload.output_file || '',
+        output_content: recoveredOutput,
+        session_id: '',
+      };
+    }
+  }
+
+  async function runAgentOriginalCoverageRepair(auditTargets: any[]): Promise<void> {
+    const sectionIndex = new Map<string, any>();
+    for (const target of auditTargets || []) {
+      const id = String(target.item?.id || '').trim();
+      const content = String(target.content || '').trim();
+      if (!id || !content) continue;
+      sectionIndex.set(id, { ...target, originalContent: content });
+    }
+    const coverageStats = {
+      mode: 'agent',
+      audit_total: sectionIndex.size,
+      audit_completed: 0,
+      issue_count: 0,
+      conflict_count: 0,
+      repair_total: sectionIndex.size,
+      repaired_count: 0,
+      failed_count: 0,
+      agent_step_total: 5,
+      agent_step_completed: 0,
+      agent_step_label: '',
+    };
+    stats.content.original_coverage = coverageStats;
+    if (!sectionIndex.size) {
+      logs = [...logs, '原方案覆盖 Agent 修复跳过：没有可检查的已还原成功正文小节。'];
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+      return;
+    }
+
+    stats.content.phase = 'original-auditing';
+    runtime = { ...runtime, phase: 'original-auditing', updated_at: new Date().toISOString() };
+    logs = [...logs, `开始 Agent 原方案覆盖修复：共 ${sectionIndex.size} 个已还原小节。`];
+    await persist();
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+
+    const finishAgentCoverage = async () => {
+      stats.content.phase = 'generating';
+      runtime = { ...runtime, phase: 'generating', updated_at: new Date().toISOString() };
+      await persist();
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+    };
+    const setAgentStep = async (step: number, label: string) => {
+      coverageStats.agent_step_completed = Math.max(0, Math.min(5, Number(step) || 0));
+      coverageStats.agent_step_label = label || '';
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+    };
+
+    await setAgentStep(1, '准备原方案覆盖 Agent 输入文件');
+    await pauseIfRequested('正文生成已在原方案覆盖 Agent 修复开始前暂停，本次 Agent 未启动；继续后将重新执行。');
+    if (!agentService?.runTask) {
+      coverageStats.failed_count = sectionIndex.size;
+      coverageStats.agent_step_label = 'Agent 服务尚未初始化';
+      logs = [...logs, `原方案覆盖 Agent 修复无法启动：Agent 服务尚未初始化，${sectionIndex.size} 个小节需人工核对。`];
+      await finishAgentCoverage();
+      return;
+    }
+
+    const files = [
+      { path: 'original-coverage-sources.md', content: buildAgentOriginalCoverageSourcesMarkdown(auditTargets) },
+      { path: 'technical-plan.md', content: buildAgentTechnicalPlanMarkdown(sectionIndex) },
+    ];
+    const agentAbortController = new AbortController();
+    let pauseWatcher: ReturnType<typeof setInterval> | null = null;
+    let pauseLogged = false;
+    const abortAgentIfPauseRequested = () => {
+      if (!pauseRequested()) return;
+      if (!pauseLogged) {
+        pauseLogged = true;
+        logs = [...logs, '已请求暂停原方案覆盖 Agent 修复，正在取消本轮 Agent 任务。'];
+        coverageStats.agent_step_completed = 0;
+        coverageStats.agent_step_label = '正在取消本轮原方案覆盖 Agent 修复，继续后将重新执行';
+        void updateTask({ status: 'running', logs, stats }, plan as unknown as boolean).catch(() => undefined);
+      }
+      if (!agentAbortController.signal.aborted) {
+        agentAbortController.abort(createContentGenerationPausedError());
+      }
+    };
+    pauseWatcher = setInterval(abortAgentIfPauseRequested, 1000);
+
+    try {
+      abortAgentIfPauseRequested();
+      await pauseIfRequested('正文生成已在原方案覆盖 Agent 修复开始前暂停，本次 Agent 未启动；继续后将重新执行。');
+      await setAgentStep(2, 'Agent 正在检查并补回原方案内容');
+      let lastActivityKey = '';
+      const agentResult = await runAgentCoverageTaskWithRecoveredOutput({
+        title: '原方案覆盖 Agent 修复',
+        prompt: buildAgentOriginalCoverageRepairPrompt(),
+        output_file: 'technical-plan.md',
+        files,
+        timeout_ms: 30 * 60 * 1000,
+        max_retries: 1,
+        signal: agentAbortController.signal,
+        validateOutput: (candidate: any) => {
+          const markdown = String(candidate?.output_content || '').trim();
+          if (!markdown) throw new Error('Agent 未返回修复后的 technical-plan.md');
+          const parsedSections = parseAgentSectionMarkdown(markdown);
+          validateAgentCoverageSections(parsedSections, sectionIndex);
+          return { section_count: parsedSections.size };
+        },
+        onActivity: (event: any) => {
+          const message = String(event?.message || '').trim();
+          if (!message || event?.visible === false) return;
+          const key = `${event?.stage || ''}:${message}`;
+          if (key === lastActivityKey) return;
+          lastActivityKey = key;
+          logs = [...logs, `Agent 实时进度：${message}`];
+          coverageStats.agent_step_label = message;
+          void updateTask({ status: 'running', logs, stats }, plan as unknown as boolean).catch(() => undefined);
+        },
+      });
+      if (isAgentBusyResult(agentResult)) {
+        logs = [...logs, 'Agent 正在处理其他任务，本轮跳过原方案覆盖 Agent 修复。'];
+        coverageStats.agent_step_completed = 0;
+        coverageStats.agent_step_label = 'Agent 正忙，已跳过原方案覆盖 Agent 修复';
+        await finishAgentCoverage();
+        return;
+      }
+      await pauseIfRequested('正文生成已在原方案覆盖 Agent 修复结果回写前暂停，本次 Agent 输出未回写；继续后将重新执行。');
+      if (agentResult?.recovered) {
+        logs = [...logs, '原方案覆盖 Agent 输出已从异常恢复的已落盘文件读取。'];
+      }
+      const repairedMarkdown = String(agentResult?.output_content || '').trim();
+      if (!repairedMarkdown) throw new Error('Agent 未返回修复后的 technical-plan.md');
+      const parsedSections = parseAgentSectionMarkdown(repairedMarkdown);
+      validateAgentCoverageSections(parsedSections, sectionIndex);
+      await pauseIfRequested('正文生成已在原方案覆盖 Agent 修复结果回写前暂停，本次 Agent 输出未回写；继续后将重新执行。');
+      await setAgentStep(5, '回写 Agent 修改的小节');
+      const applyResult = await applyAgentCoverageSections(parsedSections, sectionIndex);
+      coverageStats.audit_completed = sectionIndex.size;
+      coverageStats.repaired_count = applyResult.changedCount;
+      coverageStats.failed_count = 0;
+      coverageStats.agent_step_completed = 5;
+      coverageStats.agent_step_label = '原方案覆盖 Agent 修复完成';
+      logs = [...logs, applyResult.changedCount
+        ? `原方案覆盖 Agent 修复完成：已回写 ${applyResult.changedCount} 个小节（${applyResult.changedIds.join('、')}）。`
+        : '原方案覆盖 Agent 修复完成：未发现需要回写的小节。'];
+      await finishAgentCoverage();
+    } catch (error: any) {
+      if (pauseRequested() || isPauseLikeError(error)) {
+        coverageStats.agent_step_completed = 0;
+        coverageStats.agent_step_label = '原方案覆盖 Agent 修复已暂停，继续后将重新执行';
+        logs = [...logs, '原方案覆盖 Agent 修复已暂停：本轮 Agent 已取消并清理，继续后将重新执行。'];
+        await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+        await pauseIfRequested('正文生成已在原方案覆盖 Agent 修复阶段暂停，本次 Agent 已取消；继续后将重新执行。');
+      }
+      coverageStats.failed_count = sectionIndex.size;
+      coverageStats.agent_step_label = '原方案覆盖 Agent 修复失败';
+      logs = [...logs, `原方案覆盖 Agent 修复失败：${error?.message || '未知错误'}。已保留原正文，${sectionIndex.size} 个小节需人工核对，任务将继续进入后续流程。`];
+      await finishAgentCoverage();
+    } finally {
+      if (pauseWatcher) clearInterval(pauseWatcher);
+    }
+  }
+
+  async function runOriginalCoverageAudit(): Promise<void> {
+    if (!enableOriginalPlanCoverageAudit) return;
+    const auditTargets = collectOriginalCoverageTargets();
+    if (originalPlanCoverageRepairMode === 'agent') {
+      await runAgentOriginalCoverageRepair(auditTargets);
+      return;
+    }
     const coverageStats = {
       audit_total: auditTargets.length,
       audit_completed: 0,

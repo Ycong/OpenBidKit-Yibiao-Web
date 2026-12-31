@@ -81,7 +81,7 @@ test('buildFrameworkPlan：原方案还原 / 去表格 / 商务回填按上下�
   assert.ok(!restored.some((task) => task.taskId === 'flow:restore'));
 });
 
-test('buildFrameworkPlan：原方案覆盖审计按普通模式启用并排在一致性审计前', () => {
+test('buildFrameworkPlan：原方案覆盖审计启用并排在一致性审计前', () => {
   const covered = buildFrameworkPlan(leaves, {
     mode: 'normal', hasOriginalPlan: true, hasRestoredDrafts: true, hasBidTemplate: false,
     tableRequirement: 'heavy', enableConsistencyAudit: true,
@@ -219,14 +219,14 @@ test('runContentFrameworkV2：假 AI 生成两个正文与一个商务表并成�
   assert.equal(finalUpdate.progress, 100);
 });
 
-test('runContentFrameworkV2：原方案覆盖审计使用 Agent 修复时回退 legacy 且不写状态', async () => {
-  const { ctx, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion' });
-  ctx.payload.generationOptions.enableOriginalPlanCoverageAudit = true;
-  ctx.payload.generationOptions.originalPlanCoverageRepairMode = 'agent';
+test('runContentFrameworkV2：一致性 Agent 修复仍回退 legacy 且不写状态', async () => {
+  const { ctx, updates } = buildV2Context();
+  ctx.payload.generationOptions.enableConsistencyAudit = true;
+  ctx.payload.generationOptions.consistencyRepairMode = 'agent';
   let legacyCalled = 0;
   await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
   assert.equal(legacyCalled, 1);
-  assert.ok(updates.some((item) => String(item.logs?.[0] || '').includes('原方案覆盖审计')));
+  assert.ok(updates.some((item) => String(item.logs?.[0] || '').includes('一致性 Agent 修复')));
 });
 
 test('runContentFrameworkV2：覆盖审计普通模式对 partial/missing 执行局部补写', async () => {
@@ -296,6 +296,88 @@ test('runContentFrameworkV2：覆盖审计普通模式对 partial/missing 执行
   assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖审计已启用：普通修复。')));
   assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('开始原方案覆盖审计：2 个已还原小节。')));
   assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖修复完成：1 项目理解，应用 1 个局部补写')));
+});
+
+test('runContentFrameworkV2：覆盖审计 Agent 模式调用文件任务并回写修改小节', async () => {
+  const originalPlanMarkdown = [
+    '# 项目理解',
+    '我们充分理解本项目的建设目标与实施要求。',
+    '',
+    '# 实施计划',
+    '项目将分三个阶段实施，确保进度与质量受控。',
+  ].join('\n');
+  const { ctx, getPlan, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion', originalPlanMarkdown });
+  const plan = getPlan();
+  plan.originalPlanFile = { fileName: '原方案.docx', contentHash: 'hash-original' };
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+    { id: '2', title: '实施计划', description: '实施计划', contentMode: 'ai-generate' },
+  ];
+  plan.contentGenerationPlans = {
+    '1': buildStoredRestoredPlan(['P001'], true),
+    '2': buildStoredRestoredPlan(['P002'], true),
+  };
+  plan.contentGenerationSections = {
+    '1': { id: '1', title: '项目理解', status: 'success', content: '已还原并优化的项目理解正文。', updated_at: '2026-12-31T02:00:00.000Z' },
+    '2': { id: '2', title: '实施计划', status: 'success', content: '已还原并优化的实施计划正文。', updated_at: '2026-12-31T02:00:00.000Z' },
+  };
+  ctx.payload.generationOptions.enableOriginalPlanCoverageAudit = true;
+  ctx.payload.generationOptions.originalPlanCoverageRepairMode = 'agent';
+  const agentCalls: any[] = [];
+  ctx.agentService = {
+    runTask: async (request: Record<string, any>) => {
+      agentCalls.push(request);
+      const files = Array.isArray(request.files) ? request.files : [];
+      const sourceFile = files.find((file: any) => file.path === 'original-coverage-sources.md');
+      const planFile = files.find((file: any) => file.path === 'technical-plan.md');
+      assert.ok(sourceFile);
+      assert.ok(planFile);
+      const repaired = String(planFile.content || '').replace(
+        '已还原并优化的项目理解正文。\n<!-- yibiao-section-end id="1" -->',
+        '已还原并优化的项目理解正文。\n\nAgent 补回的项目理解内容。\n<!-- yibiao-section-end id="1" -->',
+      );
+      return {
+        success: true,
+        status: 'success',
+        task_id: 'agent-task-1',
+        session_id: 'agent-session-1',
+        output_content: repaired,
+      };
+    },
+  };
+  ctx.aiService.collectJsonResponse = async () => {
+    throw new Error('Agent 模式不应调用普通覆盖审计模型');
+  };
+  ctx.aiService.chat = async () => {
+    throw new Error('覆盖审计阶段不应调用正文生成');
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(agentCalls.length, 1);
+  const agentRequest = agentCalls[0];
+  assert.equal(agentRequest.output_file, 'technical-plan.md');
+  assert.match(String(agentRequest.prompt || ''), /原方案覆盖修复/);
+  const sourceMarkdown = String((agentRequest.files || []).find((file: any) => file.path === 'original-coverage-sources.md')?.content || '');
+  const planMarkdown = String((agentRequest.files || []).find((file: any) => file.path === 'technical-plan.md')?.content || '');
+  assert.match(sourceMarkdown, /## 1 项目理解/);
+  assert.match(sourceMarkdown, /<source id="P001">/);
+  assert.match(planMarkdown, /yibiao-section-start id="1" title="项目理解"/);
+  assert.match(planMarkdown, /yibiao-section-end id="1"/);
+  assert.match(planMarkdown, /yibiao-section-start id="2" title="实施计划"/);
+  const finalPlan = getPlan();
+  assert.match(finalPlan.contentGenerationSections['1'].content, /Agent 补回的项目理解内容/);
+  assert.equal(finalPlan.contentGenerationSections['2'].content, '已还原并优化的实施计划正文。');
+  const finalUpdate = updates.at(-1) as any;
+  assert.equal(finalUpdate.status, 'success');
+  assert.deepEqual(finalUpdate.stats.content.original_coverage, {
+    mode: 'agent', audit_total: 2, audit_completed: 2, issue_count: 0, conflict_count: 0,
+    repair_total: 2, repaired_count: 1, failed_count: 0,
+    agent_step_total: 5, agent_step_completed: 5, agent_step_label: '原方案覆盖 Agent 修复完成',
+  });
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖审计已启用：Agent 修复。')));
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('开始 Agent 原方案覆盖修复：共 2 个已还原小节。')));
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖 Agent 修复完成：已回写 1 个小节（1）。')));
 });
 
 test('runContentFrameworkV2：已有方案扩写读取原方案还原并基于底稿优化扩写', async () => {

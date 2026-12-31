@@ -12,7 +12,7 @@
 // 开关/迁移策略：
 //  - 默认仍走旧 runner（完全兼容现有行为）；
 //  - 显式传入 payload.contentFramework = 'v2'（或项目 contentGenerationOptions.contentFramework='v2'）才启用；
-//  - 启用后若项目含旧 runner 独有阶段（覆盖审计 Agent 修复/字数控制/一致性 Agent 修复/单节修改等）
+//  - 启用后若项目含旧 runner 独有阶段（字数控制/一致性 Agent 修复/单节修改等）
 //    预检回退旧 runner，并在日志说明原因；
 //  - 旧 runner 也保留：v2 任何预检失败都不会写入数据。
 import { BUSINESS_TABLE_CONTENT_MODES } from '../../technical-plan/businessTables';
@@ -119,7 +119,7 @@ export interface FrameworkProjectContext {
   hasBidTemplate: boolean;
   tableRequirement: string;
   enableConsistencyAudit: boolean;
-  /** 原方案覆盖审计：仅普通修复模式由 v2 执行；Agent 修复在预检回退旧 runner。 */
+  /** 是否启用原方案覆盖审计：普通修复与 Agent 修复均由 v2 执行。 */
   enableOriginalPlanCoverageAudit?: boolean;
   layoutCheck: boolean;
 }
