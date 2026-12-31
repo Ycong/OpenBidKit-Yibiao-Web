@@ -136,6 +136,7 @@ test('双层 PDF 路由：状态、上传、转换、下载、失败码与 OCR �
     running: false,
     canceling: false,
     ocrEnabled: true,
+    pdfEnabled: true,
     imageZipEnabled: false,
     task: null,
     items: [],
@@ -155,7 +156,7 @@ test('双层 PDF 路由：状态、上传、转换、下载、失败码与 OCR �
   assert.equal(badOptions.statusCode, 400);
   const emptyOptions = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: {} });
   assert.equal(emptyOptions.statusCode, 400);
-  assert.match(emptyOptions.json().error, /至少提供 ocrEnabled 或 imageZipEnabled/);
+  assert.match(emptyOptions.json().error, /至少提供 ocrEnabled、pdfEnabled 或 imageZipEnabled/);
   const badImageZip = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { imageZipEnabled: 'yes' } });
   assert.equal(badImageZip.statusCode, 400);
   assert.match(badImageZip.json().error, /imageZipEnabled 必须是布尔值/);
@@ -168,6 +169,13 @@ test('双层 PDF 路由：状态、上传、转换、下载、失败码与 OCR �
   assert.equal(imagesOn.statusCode, 200);
   assert.equal(imagesOn.json().imageZipEnabled, true);
   assert.equal(imagesOn.json().ocrEnabled, true);
+  const pdfOff = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { pdfEnabled: false } });
+  assert.equal(pdfOff.statusCode, 200);
+  assert.equal(pdfOff.json().pdfEnabled, false);
+  const badPdf = await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { pdfEnabled: 'yes' } });
+  assert.equal(badPdf.statusCode, 400);
+  assert.match(badPdf.json().error, /pdfEnabled 必须是布尔值/);
+  await app.inject({ method: 'POST', url: '/api/dual-layer-pdf/options', payload: { pdfEnabled: true } });
 
   // 无文件上传 → 422
   const emptyForm = multipartPayload([{ name: 'note', data: 'x' }]);

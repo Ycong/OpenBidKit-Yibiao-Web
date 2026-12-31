@@ -400,15 +400,28 @@ function DualLayerPdfPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-[0.08em] text-brand">02 · 处理参数与运行环境</span>
-              <h3 className="mb-0 mt-[5px] text-xl tracking-[-0.02em] text-ink">文字层与离线 OCR</h3>
+              <h3 className="mb-0 mt-[5px] text-xl tracking-[-0.02em] text-ink">输出格式与文字层</h3>
             </div>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               <label className={cn('inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink', running && 'cursor-not-allowed opacity-60')}>
                 <input
                   type="checkbox"
                   className="h-4 w-4 accent-brand"
+                  checked={state?.pdfEnabled ?? true}
+                  disabled={running || loading || !state || (state.pdfEnabled && !state.imageZipEnabled)}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    void runAction('options', () => dualLayerPdfApi.setOptions({ pdfEnabled: enabled }), '保存参数失败');
+                  }}
+                />
+                <span>生成双层 PDF</span>
+              </label>
+              <label className={cn('inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink', running && 'cursor-not-allowed opacity-60')}>
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-brand"
                   checked={state?.ocrEnabled ?? true}
-                  disabled={running || loading || !state}
+                  disabled={running || loading || !state || !state.pdfEnabled}
                   onChange={(event) => {
                     const enabled = event.target.checked;
                     void runAction('options', () => dualLayerPdfApi.setOptions({ ocrEnabled: enabled }), '保存参数失败');
@@ -427,12 +440,12 @@ function DualLayerPdfPage() {
                     void runAction('options', () => dualLayerPdfApi.setOptions({ imageZipEnabled: enabled }), '保存参数失败');
                   }}
                 />
-                <span>同时生成逐页图片 ZIP</span>
+                <span>生成逐页图片 ZIP</span>
               </label>
             </div>
           </div>
           <p className="m-0 text-[13px] leading-[1.65] text-ink-secondary">
-            关闭 OCR 后只保留原 PDF 的正文文字层；开启逐页图片 ZIP 后，会在转换成功时额外打包 150dpi 页面图片供下载。
+            双层 PDF 和逐页图片 ZIP 可分别生成或同时生成。离线 OCR 仅用于双层 PDF 的图片文字层。
           </p>
           <div className="grid grid-cols-1 gap-x-3.5 gap-y-2.5 min-[961px]:grid-cols-2">
             <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
@@ -582,7 +595,7 @@ function DualLayerPdfPage() {
                       ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      {item.status === 'done' ? (
+                      {item.status === 'done' && item.outputName ? (
                         <Button
                           size="md"
                           disabled={busyAction === `download-${item.id}`}

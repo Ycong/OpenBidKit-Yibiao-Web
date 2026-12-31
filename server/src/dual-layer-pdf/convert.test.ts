@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import AdmZip from 'adm-zip';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -156,6 +157,48 @@ test('convertToDualLayerPdf：正文 + 图片页 OCR 文字都进入输出 PDF�
     assert.match(probe.pages[1].texts.map((item) => item.text).join(''), /第二页正文/);
     assert.equal(probe.pages[0].imageRegions.length, 1);
     assert.deepEqual(readJpegSize(TINY_JPEG), { width: 1, height: 1 });
+  });
+});
+
+test('convertToDualLayerPdf：可仅生成逐页图片 ZIP，不创建双层 PDF 或 OCR 运行器', async () => {
+  await withWorkDir(async (dir) => {
+    const source = path.join(dir, 'source.pdf');
+    const output = path.join(dir, 'dual.pdf');
+    const imageZip = path.join(dir, 'pages.zip');
+    await fs.promises.writeFile(source, '%PDF-1.5\n');
+    const { deps, state } = makeDeps();
+    const result = await convertToDualLayerPdf({
+      sourcePath: source,
+      outputPath: output,
+      workDir: path.join(dir, 'work'),
+      title: '逐页图片',
+      outputPdfEnabled: false,
+      pageImagesZipPath: imageZip,
+      deps,
+    });
+
+    assert.equal(fs.existsSync(output), false);
+    assert.equal(fs.existsSync(imageZip), true);
+    assert.equal(state.createRunnerCalls, 0);
+    assert.equal(result.ocrUsed, false);
+    const archive = new AdmZip(imageZip);
+    assert.deepEqual(archive.getEntries().map((entry) => entry.entryName), ['逐页图片_001.jpg', '逐页图片_002.jpg']);
+  });
+});
+
+test('convertToDualLayerPdf：没有选择任何输出格式时拒绝转换', async () => {
+  await withWorkDir(async (dir) => {
+    const source = path.join(dir, 'source.pdf');
+    await fs.promises.writeFile(source, '%PDF-1.5\n');
+    const { deps } = makeDeps();
+    await assert.rejects(() => convertToDualLayerPdf({
+      sourcePath: source,
+      outputPath: path.join(dir, 'dual.pdf'),
+      workDir: path.join(dir, 'work'),
+      title: '无输出',
+      outputPdfEnabled: false,
+      deps,
+    }), /请至少选择生成双层 PDF 或逐页图片 ZIP/);
   });
 });
 

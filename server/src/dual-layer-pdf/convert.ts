@@ -56,6 +56,8 @@ export interface ConvertToDualLayerInput {
   title: string;
   /** 是否对含图片/扫描页运行离线 OCR（默认 true）；关闭后只保留原 PDF 正文文字层。 */
   ocrEnabled?: boolean;
+  /** 是否生成双层 PDF（默认 true）。关闭后可仅输出逐页图片 ZIP。 */
+  outputPdfEnabled?: boolean;
   /** 逐页图片 ZIP 输出路径（可选）：把渲染出的 150dpi JPG 按页序打包进同一 ZIP。 */
   pageImagesZipPath?: string;
   signal?: AbortSignal;
@@ -130,6 +132,10 @@ export async function convertToDualLayerPdf(input: ConvertToDualLayerInput): Pro
   const ext = path.extname(input.sourcePath).toLowerCase();
   let writer: DualLayerPdfWriter | null = null;
   let ocrRunner: OcrRunner | null = null;
+  const outputPdfEnabled = input.outputPdfEnabled !== false;
+  if (!outputPdfEnabled && !input.pageImagesZipPath) {
+    throw new Error('请至少选择生成双层 PDF 或逐页图片 ZIP');
+  }
 
   try {
     throwIfAborted(signal);
@@ -174,7 +180,9 @@ export async function convertToDualLayerPdf(input: ConvertToDualLayerInput): Pro
     } catch (error) {
       ocrInfo = { available: false, installed: false, version: '', dir: '', source: '', message: error instanceof Error ? error.message : String(error) };
     }
-    if (imagePages.length && input.ocrEnabled === false) {
+    if (!outputPdfEnabled) {
+      // 逐页 ZIP 只包含渲染图，不需要识别或叠加文字层。
+    } else if (imagePages.length && input.ocrEnabled === false) {
       warnings.push('已关闭离线 OCR：含图片或扫描页中的文字不会进入文字层，正文文字层不受影响');
     } else if (imagePages.length && !ocrInfo.available) {
       warnings.push(describeOcrUnavailable(ocrInfo.message, imagePages.length));
@@ -232,28 +240,30 @@ export async function convertToDualLayerPdf(input: ConvertToDualLayerInput): Pro
       }
     }
 
-    // ---- 写入双层 PDF ----
-    writer = await deps.createDualLayerPdfWriter(input.outputPath);
-    for (const page of probe.pages) {
-      throwIfAborted(signal);
-      const image = await fs.promises.readFile(renderedPages[page.index]);
-      const size = readJpegSize(image) || {
-        width: Math.round(page.width * RENDER_DPI / 72),
-        height: Math.round(page.height * RENDER_DPI / 72),
-      };
-      const texts = [...page.texts, ...(ocrByPage.get(page.index) || [])];
-      await writer.addPage({
-        width: page.width,
-        height: page.height,
-        jpeg: image,
-        imageWidth: size.width,
-        imageHeight: size.height,
-        texts,
-      });
-      await input.onProgress?.({ status: 'rendering', pageCount: probe.pageCount, pageDone: page.index + 1 });
+    // ---- 按需写入双层 PDF ----
+    if (outputPdfEnabled) {
+      writer = await deps.createDualLayerPdfWriter(input.outputPath);
+      for (const page of probe.pages) {
+        throwIfAborted(signal);
+        const image = await fs.promises.readFile(renderedPages[page.index]);
+        const size = readJpegSize(image) || {
+          width: Math.round(page.width * RENDER_DPI / 72),
+          height: Math.round(page.height * RENDER_DPI / 72),
+        };
+        const texts = [...page.texts, ...(ocrByPage.get(page.index) || [])];
+        await writer.addPage({
+          width: page.width,
+          height: page.height,
+          jpeg: image,
+          imageWidth: size.width,
+          imageHeight: size.height,
+          texts,
+        });
+        await input.onProgress?.({ status: 'rendering', pageCount: probe.pageCount, pageDone: page.index + 1 });
+      }
+      await writer.finish({ outline: probe.outline, title: input.title });
+      writer = null;
     }
-    await writer.finish({ outline: probe.outline, title: input.title });
-    writer = null;
 
     // ---- 可选逐页图片 ZIP（每页一张 JPG，按页码补零排序） ----
     if (input.pageImagesZipPath) {
@@ -272,9 +282,9 @@ export async function convertToDualLayerPdf(input: ConvertToDualLayerInput): Pro
       await input.onProgress?.({ status: 'rendering', pageCount: probe.pageCount, pageDone: probe.pageCount });
     }
 
-    if (!probe.outline.length) warnings.push('文档没有可用的标题书签，未生成书签');
+    if (outputPdfEnabled && !probe.outline.length) warnings.push('文档没有可用的标题书签，未生成书签');
     const hasAnyText = probe.pages.some((page: PdfPageContent) => page.texts.length > 0) || ocrByPage.size > 0;
-    if (!hasAnyText) warnings.push('本 PDF 没有可提取的正文文字，且未识别到图片文字，生成的文件只包含页面图片');
+    if (outputPdfEnabled && !hasAnyText) warnings.push('本 PDF 没有可提取的正文文字，且未识别到图片文字，生成的文件只包含页面图片');
 
     return {
       pageCount: probe.pageCount,

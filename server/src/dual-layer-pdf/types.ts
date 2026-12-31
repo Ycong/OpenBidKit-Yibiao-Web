@@ -95,7 +95,9 @@ export interface DualLayerPdfState {
   running: boolean;
   canceling: boolean;
   ocrEnabled: boolean;
-  /** 是否同时输出逐页图片 ZIP（每页一张 150dpi JPG）。 */
+  /** 是否输出双层 PDF。 */
+  pdfEnabled: boolean;
+  /** 是否输出逐页图片 ZIP（每页一张 150dpi JPG）。 */
   imageZipEnabled: boolean;
   task: DualLayerPdfTaskState | null;
   items: DualLayerPdfItem[];

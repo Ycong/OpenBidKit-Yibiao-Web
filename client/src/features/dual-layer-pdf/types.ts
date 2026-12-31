@@ -38,6 +38,7 @@ export interface DualLayerPdfState {
   running: boolean;
   canceling: boolean;
   ocrEnabled: boolean;
+  pdfEnabled: boolean;
   imageZipEnabled: boolean;
   task: DualLayerPdfTaskState | null;
   items: DualLayerPdfItem[];

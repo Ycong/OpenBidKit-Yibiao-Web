@@ -22,6 +22,7 @@ interface PersistedState {
   items: DualLayerPdfItem[];
   task: DualLayerPdfTaskState | null;
   ocrEnabled: boolean;
+  pdfEnabled: boolean;
   imageZipEnabled: boolean;
 }
 
@@ -124,7 +125,7 @@ export class DualLayerPdfService {
   }
 
   private emptyState(): PersistedState {
-    return { items: [], task: null, ocrEnabled: true, imageZipEnabled: false };
+    return { items: [], task: null, ocrEnabled: true, pdfEnabled: true, imageZipEnabled: false };
   }
 
   private async loadPersisted(projectId: number): Promise<PersistedState> {
@@ -136,6 +137,7 @@ export class DualLayerPdfService {
       if (Array.isArray(raw.items)) state.items = raw.items.filter((item): item is DualLayerPdfItem => Boolean(item && item.id && item.fileName));
       if (raw.task && typeof raw.task === 'object') state.task = raw.task as DualLayerPdfTaskState;
       state.ocrEnabled = raw.ocrEnabled !== false;
+      state.pdfEnabled = raw.pdfEnabled !== false;
       state.imageZipEnabled = raw.imageZipEnabled === true;
       for (const item of state.items) {
         if (typeof item.imageZipPath !== 'string') item.imageZipPath = '';
@@ -184,6 +186,7 @@ export class DualLayerPdfService {
       running: Boolean(active),
       canceling: Boolean(active?.abort.signal.aborted),
       ocrEnabled: state.ocrEnabled,
+      pdfEnabled: state.pdfEnabled,
       imageZipEnabled: state.imageZipEnabled,
       task: state.task ? { ...state.task, logs: [...state.task.logs] } : null,
       items: state.items.map((item) => ({ ...item, warnings: [...item.warnings] })),
@@ -334,20 +337,22 @@ export class DualLayerPdfService {
     return this.toPublicState(projectId, state);
   }
 
-  /** 修改处理参数（目前为是否启用离线 OCR）；任务运行期间禁止修改，避免同一批文件参数不一致。 */
+  /** 修改处理参数；任务运行期间禁止修改，避免同一批文件参数不一致。 */
   async setOcrEnabled(projectId: number, enabled: boolean): Promise<DualLayerPdfState> {
     return this.setOptions(projectId, { ocrEnabled: enabled });
   }
 
-  /** 修改处理参数（离线 OCR / 逐页图片 ZIP）；任务运行期间禁止修改，避免同一批文件参数不一致。 */
+  /** 修改处理参数（离线 OCR、双层 PDF 与逐页图片 ZIP）。 */
   async setOptions(
     projectId: number,
-    options: { ocrEnabled?: boolean; imageZipEnabled?: boolean },
+    options: { ocrEnabled?: boolean; pdfEnabled?: boolean; imageZipEnabled?: boolean },
   ): Promise<DualLayerPdfState> {
     const state = await this.loadPersisted(projectId);
     if (this.active.has(projectId)) throw new Error('任务运行中不能修改参数，请等待完成或先取消');
     if (typeof options.ocrEnabled === 'boolean') state.ocrEnabled = options.ocrEnabled;
+    if (typeof options.pdfEnabled === 'boolean') state.pdfEnabled = options.pdfEnabled;
     if (typeof options.imageZipEnabled === 'boolean') state.imageZipEnabled = options.imageZipEnabled;
+    if (!state.pdfEnabled && !state.imageZipEnabled) throw new Error('请至少选择生成双层 PDF 或逐页图片 ZIP');
     await this.saveAndEmit(projectId, state);
     return this.toPublicState(projectId, state);
   }
@@ -432,6 +437,7 @@ export class DualLayerPdfService {
     const outputPath = resolveInside(workspace, outputRelative);
     const imageZipRelative = `${DUAL_LAYER_PDF_DIR}/outputs/${item.id}.images.zip`;
     const imageZipPath = resolveInside(workspace, imageZipRelative);
+    const pdfEnabled = state.pdfEnabled;
     const imageZipEnabled = state.imageZipEnabled;
     await fs.promises.mkdir(this.outputsDir(projectId), { recursive: true });
     const baseName = path.parse(item.fileName).name;
@@ -442,7 +448,7 @@ export class DualLayerPdfService {
     item.pageDone = 0;
     item.backendLabel = '';
     item.outputPath = '';
-    item.outputName = `${baseName}.pdf`;
+    item.outputName = pdfEnabled ? `${baseName}.pdf` : '';
     item.imageZipPath = '';
     item.imageZipName = imageZipEnabled ? `${baseName}_图片.zip` : '';
     item.ocrImagePages = 0;
@@ -459,7 +465,8 @@ export class DualLayerPdfService {
         outputPath,
         workDir,
         title: baseName,
-        ocrEnabled: state.ocrEnabled,
+        ocrEnabled: pdfEnabled && state.ocrEnabled,
+        outputPdfEnabled: pdfEnabled,
         pageImagesZipPath: imageZipEnabled ? imageZipPath : undefined,
         signal,
         deps: this.deps,
@@ -484,7 +491,7 @@ export class DualLayerPdfService {
       item.pageCount = result.pageCount;
       item.pageDone = result.pageCount;
       item.backendLabel = result.backendLabel;
-      item.outputPath = outputRelative;
+      item.outputPath = pdfEnabled ? outputRelative : '';
       if (imageZipEnabled) item.imageZipPath = imageZipRelative;
       item.warnings = result.warnings;
       item.ocrImagePages = result.ocrImagePages;
@@ -494,7 +501,11 @@ export class DualLayerPdfService {
       task.progress = 100;
       task.message = `已完成 ${item.fileName}`;
       task.updatedAt = this.timestamp();
-      this.appendTaskLog(task, `完成：${item.fileName}（${result.pageCount} 页${result.ocrUsed ? '，已叠加离线 OCR 文字' : '，未使用 OCR 文字'}）`);
+      const outputDescription = [
+        pdfEnabled ? `双层 PDF${result.ocrUsed ? '（已叠加离线 OCR 文字）' : ''}` : '',
+        imageZipEnabled ? '逐页图片 ZIP' : '',
+      ].filter(Boolean).join('、');
+      this.appendTaskLog(task, `完成：${item.fileName}（${result.pageCount} 页，已生成${outputDescription}）`);
       if (item.imageZipPath) this.appendTaskLog(task, `已生成逐页图片 ZIP：${item.imageZipName}（${result.pageCount} 页）`);
       for (const warning of result.warnings) this.appendTaskLog(task, warning);
       await this.saveAndEmit(projectId, state);

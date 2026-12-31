@@ -241,8 +241,10 @@ test('服务：逐页图片 ZIP 开关输出按页命名的 JPG 压缩包，删�
     const projectId = 990005;
     const service = makeService(root, makeDeps());
     const initial = await service.getState(projectId);
+    assert.equal(initial.pdfEnabled, true);
     assert.equal(initial.imageZipEnabled, false);
-    const enabled = await service.setOptions(projectId, { imageZipEnabled: true });
+    const enabled = await service.setOptions(projectId, { pdfEnabled: false, imageZipEnabled: true });
+    assert.equal(enabled.pdfEnabled, false);
     assert.equal(enabled.imageZipEnabled, true);
     assert.equal(enabled.ocrEnabled, true);
 
@@ -253,12 +255,15 @@ test('服务：逐页图片 ZIP 开关输出按页命名的 JPG 压缩包，删�
 
     const state = await service.getState(projectId);
     assert.equal(state.items[0].status, 'done');
+    assert.equal(state.items[0].outputPath, '');
+    assert.equal(state.items[0].outputName, '');
     assert.equal(state.items[0].imageZipPath, 'dual-layer-pdf/outputs/id-1.images.zip');
     assert.equal(state.items[0].imageZipName, '逐页图片_图片.zip');
     assert.match(state.task?.logs.join('\n') || '', /已生成逐页图片 ZIP：逐页图片_图片\.zip（1 页）/);
 
     const download = await service.resolveImageZipDownload(projectId, state.items[0].id);
     assert.equal(download.fileName, '逐页图片_图片.zip');
+    await assert.rejects(() => service.resolveDownload(projectId, state.items[0].id), /尚未转换完成/);
     const zip = new AdmZip(fs.readFileSync(download.path));
     const entries = zip.getEntries();
     assert.deepEqual(entries.map((entry) => entry.entryName), ['逐页图片_001.jpg']);
@@ -266,6 +271,15 @@ test('服务：逐页图片 ZIP 开关输出按页命名的 JPG 压缩包，删�
 
     await service.removeItem(projectId, state.items[0].id);
     assert.equal(fs.existsSync(download.path), false);
+  });
+});
+
+test('服务：不能关闭最后一个导出格式', async () => {
+  await withTemp(async (root) => {
+    const service = makeService(root, makeDeps());
+    await assert.rejects(() => service.setOptions(990007, { pdfEnabled: false }), /请至少选择生成双层 PDF 或逐页图片 ZIP/);
+    await service.setOptions(990007, { imageZipEnabled: true });
+    await assert.rejects(() => service.setOptions(990007, { imageZipEnabled: false }), /请至少选择生成双层 PDF 或逐页图片 ZIP/);
   });
 });
 

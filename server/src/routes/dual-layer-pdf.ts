@@ -97,12 +97,16 @@ export function buildDualLayerPdfRoutes(service: DualLayerPdfService) {
   app.post('/dual-layer-pdf/options', async (req, reply) => {
     const body = bodyOf(req);
     const hasOcrEnabled = body.ocrEnabled !== undefined;
+    const hasPdfEnabled = body.pdfEnabled !== undefined;
     const hasImageZipEnabled = body.imageZipEnabled !== undefined;
-    if (!hasOcrEnabled && !hasImageZipEnabled) {
-      return reply.code(400).send({ error: '请至少提供 ocrEnabled 或 imageZipEnabled' });
+    if (!hasOcrEnabled && !hasPdfEnabled && !hasImageZipEnabled) {
+      return reply.code(400).send({ error: '请至少提供 ocrEnabled、pdfEnabled 或 imageZipEnabled' });
     }
     if (hasOcrEnabled && typeof body.ocrEnabled !== 'boolean') {
       return reply.code(400).send({ error: 'ocrEnabled 必须是布尔值' });
+    }
+    if (hasPdfEnabled && typeof body.pdfEnabled !== 'boolean') {
+      return reply.code(400).send({ error: 'pdfEnabled 必须是布尔值' });
     }
     if (hasImageZipEnabled && typeof body.imageZipEnabled !== 'boolean') {
       return reply.code(400).send({ error: 'imageZipEnabled 必须是布尔值' });
@@ -110,6 +114,7 @@ export function buildDualLayerPdfRoutes(service: DualLayerPdfService) {
     try {
       return await service.setOptions(getProjectId(req), {
         ...(hasOcrEnabled ? { ocrEnabled: body.ocrEnabled as boolean } : {}),
+        ...(hasPdfEnabled ? { pdfEnabled: body.pdfEnabled as boolean } : {}),
         ...(hasImageZipEnabled ? { imageZipEnabled: body.imageZipEnabled as boolean } : {}),
       });
       } catch (error) {

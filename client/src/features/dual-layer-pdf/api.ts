@@ -52,7 +52,7 @@ export const dualLayerPdfApi = {
     return response.data;
   },
 
-  async setOptions(options: { ocrEnabled?: boolean; imageZipEnabled?: boolean }): Promise<DualLayerPdfState> {
+  async setOptions(options: { ocrEnabled?: boolean; pdfEnabled?: boolean; imageZipEnabled?: boolean }): Promise<DualLayerPdfState> {
     const response = await http.post<DualLayerPdfState>('/dual-layer-pdf/options', options);
     return response.data;
   },
