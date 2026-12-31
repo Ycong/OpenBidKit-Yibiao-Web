@@ -844,6 +844,50 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
     return unsubscribe;
   }, [setState]);
 
+  // SSE 断线或遗漏章节完成事件时，轮询持久状态刷新正文计数与章节内容。
+  useEffect(() => {
+    if (!isContentGenerating || !window.yibiao?.technicalPlan.loadState) return undefined;
+    let active = true;
+
+    const refreshContentState = async () => {
+      try {
+        const next = await window.yibiao?.technicalPlan.loadState();
+        const nextTask = next?.contentGenerationTask;
+        if (!active || !next || !nextTask) return;
+
+        setState((prev) => {
+          const currentTask = prev.contentGenerationTask;
+          if (!currentTask || currentTask.task_id !== nextTask.task_id) return prev;
+
+          const currentUpdatedAt = Date.parse(currentTask.updated_at || '');
+          const nextUpdatedAt = Date.parse(nextTask.updated_at || '');
+          if (Number.isFinite(currentUpdatedAt) && Number.isFinite(nextUpdatedAt) && nextUpdatedAt < currentUpdatedAt) {
+            return prev;
+          }
+
+          return {
+            ...prev,
+            contentGenerationTask: trimTaskLogs(nextTask),
+            contentGenerationSections: next.contentGenerationSections || {},
+            contentGenerationPlans: next.contentGenerationPlans || {},
+            contentIllustrationPlan: next.contentIllustrationPlan,
+            contentGenerationRuntime: next.contentGenerationRuntime,
+            outlineData: next.outlineData,
+          };
+        });
+      } catch {
+        // SSE 仍是主通道，轮询失败时等待下一次回读。
+      }
+    };
+
+    void refreshContentState();
+    const timer = window.setInterval(() => { void refreshContentState(); }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isContentGenerating, setState]);
+
   // P0-2/P0-4：任务成功态到达后，统一回读完整状态（目录/全局事实/商务表格已落盘）。
   useEffect(() => {
     const completed = SIDE_TASK_STATE_REFRESH_FIELDS
