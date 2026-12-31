@@ -761,6 +761,7 @@ export default function BlindCheckPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tenderFileInputRef = useRef<HTMLInputElement | null>(null);
   const runningTask = TASK_ITEMS.find((item) => state[item.field]?.status === 'running');
+  const runningTaskId = runningTask ? state[runningTask.field]?.task_id : undefined;
   const busy = localBusy ?? runningTask?.busy ?? null;
 
   const activePreset = presets.find((preset) => preset.id === state.presetId) || presets[0];
@@ -886,6 +887,47 @@ export default function BlindCheckPage() {
     });
     return unsubscribe;
   }, [activeProjectId, applyState, showToast]);
+
+  useEffect(() => {
+    if (activeProjectId == null || !runningTask) return undefined;
+    const field = runningTask.field;
+    let active = true;
+    let refreshing = false;
+
+    const refreshTask = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const next = await blindCheckApi.loadState();
+        if (!active) return;
+        const nextTask = next[field];
+        if (!nextTask) return;
+
+        setState((current) => {
+          const currentTask = current[field];
+          if (currentTask?.task_id !== nextTask.task_id) return current;
+          const currentUpdatedAt = Date.parse(currentTask.updated_at);
+          const nextUpdatedAt = Date.parse(nextTask.updated_at);
+          if (Number.isFinite(currentUpdatedAt) && Number.isFinite(nextUpdatedAt) && nextUpdatedAt < currentUpdatedAt) return current;
+          return { ...current, [field]: nextTask };
+        });
+        if (nextTask.status !== 'running' && state[field]?.task_id === nextTask.task_id) {
+          void reload();
+        }
+      } catch {
+        // SSE remains the primary channel. A later poll retries the persisted state read.
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    void refreshTask();
+    const timer = window.setInterval(() => { void refreshTask(); }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [activeProjectId, reload, runningTask?.field, runningTaskId]);
 
   useEffect(() => {
     if (activePreset) setPresetNameDraft(activePreset.name);

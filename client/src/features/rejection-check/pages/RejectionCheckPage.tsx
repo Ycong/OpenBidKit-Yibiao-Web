@@ -882,6 +882,72 @@ function RejectionCheckPage() {
   }, []);
 
   useEffect(() => {
+    if (!hydratedRef.current || (!extractionRunning && !checkRunning)) return undefined;
+    let active = true;
+    let refreshing = false;
+
+    const refreshRunningTasks = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const next = await window.yibiao?.rejectionCheck.loadState();
+        if (!active || !next) return;
+
+        const nextExtractionTask = normalizeBackgroundTaskState(next.extractionTask as RejectionBackgroundTaskState | undefined);
+        const nextCheckTask = normalizeBackgroundTaskState(next.checkTask as RejectionBackgroundTaskState | undefined);
+        setExtractionTask((current) => {
+          if (!current || current.task_id !== nextExtractionTask?.task_id) return current;
+          const currentUpdatedAt = Date.parse(current.updated_at);
+          const nextUpdatedAt = Date.parse(nextExtractionTask.updated_at);
+          return Number.isFinite(currentUpdatedAt) && Number.isFinite(nextUpdatedAt) && nextUpdatedAt < currentUpdatedAt
+            ? current
+            : nextExtractionTask;
+        });
+        setCheckTask((current) => {
+          if (!current || current.task_id !== nextCheckTask?.task_id) return current;
+          const currentUpdatedAt = Date.parse(current.updated_at);
+          const nextUpdatedAt = Date.parse(nextCheckTask.updated_at);
+          return Number.isFinite(currentUpdatedAt) && Number.isFinite(nextUpdatedAt) && nextUpdatedAt < currentUpdatedAt
+            ? current
+            : nextCheckTask;
+        });
+
+        if (nextExtractionTask
+          && extractionTask?.task_id === nextExtractionTask.task_id
+          && nextExtractionTask.status !== 'running'
+          && extractionRunning
+          && !(Number.isFinite(Date.parse(extractionTask.updated_at))
+            && Number.isFinite(Date.parse(nextExtractionTask.updated_at))
+            && Date.parse(nextExtractionTask.updated_at) < Date.parse(extractionTask.updated_at))) {
+          setInvalidBidAndRejectionItems(normalizeExtractionState(next.invalidBidAndRejectionItems as RejectionExtractionState | undefined));
+        }
+        if (nextCheckTask
+          && checkTask?.task_id === nextCheckTask.task_id
+          && nextCheckTask.status !== 'running'
+          && checkRunning
+          && !(Number.isFinite(Date.parse(checkTask.updated_at))
+            && Number.isFinite(Date.parse(nextCheckTask.updated_at))
+            && Date.parse(nextCheckTask.updated_at) < Date.parse(checkTask.updated_at))) {
+          setRejectionCheckResult(normalizeRejectionCheckResultState(next.rejectionCheckResult as RejectionCheckResultState | undefined));
+          setTypoCheckResult(normalizeTypoCheckResultState(next.typoCheckResult as TypoCheckResultState | undefined));
+          setLogicCheckResult(normalizeLogicCheckResultState(next.logicCheckResult as LogicCheckResultState | undefined));
+        }
+      } catch {
+        // SSE remains the primary channel. A later poll retries the persisted state read.
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    void refreshRunningTasks();
+    const timer = window.setInterval(() => { void refreshRunningTasks(); }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [checkRunning, checkTask?.task_id, extractionRunning, extractionTask?.task_id]);
+
+  useEffect(() => {
     if (activeResultBidDocumentId !== 'all' && !bidDocuments.some((document) => document.id === activeResultBidDocumentId)) {
       setActiveResultBidDocumentId('all');
     }

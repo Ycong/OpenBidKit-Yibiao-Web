@@ -173,6 +173,22 @@ const SIDE_TASK_STATE_REFRESH_FIELDS: Array<keyof TechnicalPlanState> = [
   'globalFactsAdjustmentTask',
 ];
 
+const TASK_STATE_FIELDS: Array<keyof TechnicalPlanState> = [
+  'bidSectionExtractionTask',
+  'bidAnalysisTask',
+  'bidTemplateExtractionTask',
+  'bidTemplateRuleTablesTask',
+  'bidTemplateAutoFillTask',
+  'businessTablesGenerationTask',
+  'outlineGenerationTask',
+  'outlineNodeClassificationTask',
+  'outlineAdjustmentTask',
+  'globalFactsTask',
+  'globalFactsAdjustmentTask',
+  'contentGenerationTask',
+  'bidDocumentAdjustmentTask',
+];
+
 function areRequiredBidAnalysisTasksReady(tasks: BidAnalysisTasks, requiredIds: string[]) {
   return requiredIds.every((id) => {
     const state = tasks[id];
@@ -191,8 +207,10 @@ function workflowLabel(kind: TechnicalPlanWorkflowKind) {
 }
 
 function hasRunningTechnicalPlanTask(state: TechnicalPlanState) {
-  return [state.bidSectionExtractionTask, state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask, state.bidDocumentAdjustmentTask]
-    .some((task) => task?.status === 'running' || task?.status === 'pausing');
+  return TASK_STATE_FIELDS.some((field) => {
+    const task = state[field] as BackgroundTaskState | undefined;
+    return task?.status === 'running' || task?.status === 'pausing';
+  });
 }
 
 function hasWorkflowSpecificProgress(state: TechnicalPlanState) {
@@ -313,6 +331,11 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
   const globalFactsReady = state.globalFacts.length > 0 && state.globalFactsTask?.status === 'success';
   const contentTaskStatus = state.contentGenerationTask?.status;
   const isContentGenerating = contentTaskStatus === 'running' || contentTaskStatus === 'pausing';
+  const hasOtherTaskRunning = TASK_STATE_FIELDS.some((field) => {
+    if (field === 'contentGenerationTask') return false;
+    const task = state[field] as BackgroundTaskState | undefined;
+    return task?.status === 'running' || task?.status === 'pausing';
+  });
   const isContentPaused = contentTaskStatus === 'paused';
   const isExporting = exportProgress.running;
   const shouldPromptResponseDeviation = Boolean(responseDeviationAvailability?.available
@@ -887,6 +910,47 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
       window.clearInterval(timer);
     };
   }, [isContentGenerating, setState]);
+
+  useEffect(() => {
+    if (!hasOtherTaskRunning || !window.yibiao?.technicalPlan.loadState) return undefined;
+    let active = true;
+    let refreshing = false;
+
+    const refreshTaskStates = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const next = await window.yibiao?.technicalPlan.loadState();
+        if (!active || !next) return;
+
+        setState((current) => {
+          const patch: Partial<TechnicalPlanState> = {};
+          for (const field of TASK_STATE_FIELDS) {
+            if (field === 'contentGenerationTask') continue;
+            const currentTask = current[field] as BackgroundTaskState | undefined;
+            const nextTask = next[field] as BackgroundTaskState | undefined;
+            if (!currentTask || !nextTask || currentTask.task_id !== nextTask.task_id) continue;
+            const currentUpdatedAt = Date.parse(currentTask.updated_at || '');
+            const nextUpdatedAt = Date.parse(nextTask.updated_at || '');
+            if (Number.isFinite(currentUpdatedAt) && Number.isFinite(nextUpdatedAt) && nextUpdatedAt < currentUpdatedAt) continue;
+            (patch as Record<string, unknown>)[field] = trimTaskLogs(nextTask);
+          }
+          return Object.keys(patch).length ? { ...current, ...patch } : current;
+        });
+      } catch {
+        // SSE remains the primary channel. A later poll retries the persisted state read.
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    void refreshTaskStates();
+    const timer = window.setInterval(() => { void refreshTaskStates(); }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [hasOtherTaskRunning, setState]);
 
   // P0-2/P0-4：任务成功态到达后，统一回读完整状态（目录/全局事实/商务表格已落盘）。
   useEffect(() => {

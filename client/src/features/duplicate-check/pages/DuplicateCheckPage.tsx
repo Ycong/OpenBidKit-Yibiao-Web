@@ -691,6 +691,7 @@ function DuplicateCheckPage() {
   const [contentAnalysis, setContentAnalysis] = useState<DuplicateContentAnalysisState | undefined>();
   const [imageAnalysis, setImageAnalysis] = useState<DuplicateImageAnalysisState | undefined>();
   const [analysisTask, setAnalysisTask] = useState<DuplicateCheckTaskState | undefined>();
+  const analysisTaskRef = useRef<DuplicateCheckTaskState | undefined>(undefined);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [cancelingAnalysis, setCancelingAnalysis] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
@@ -799,6 +800,54 @@ function DuplicateCheckPage() {
     return () => unsubscribe?.();
   }, []);
 
+  useEffect(() => {
+    if (!isAnalysisRunning) return undefined;
+    let active = true;
+    let refreshing = false;
+
+    const refreshAnalysisState = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const next = await window.yibiao?.duplicateCheck.loadState();
+        if (!active || !next) return;
+        const nextSignature = (next.metadataAnalysis as DuplicateMetadataAnalysisState | undefined)?.signature
+          || (next.outlineAnalysis as DuplicateOutlineAnalysisState | undefined)?.signature
+          || (next.contentAnalysis as DuplicateContentAnalysisState | undefined)?.signature
+          || (next.imageAnalysis as DuplicateImageAnalysisState | undefined)?.signature;
+        if (nextSignature && nextSignature !== currentAnalysisSignatureRef.current) return;
+        const nextTask = next.analysisTask as DuplicateCheckTaskState | undefined;
+        const currentTask = analysisTaskRef.current;
+        if (currentTask?.task_id && currentTask.task_id === nextTask?.task_id) {
+          const currentUpdatedAt = Date.parse(currentTask.updated_at || '');
+          const nextUpdatedAt = Date.parse(nextTask.updated_at || '');
+          if (Number.isFinite(currentUpdatedAt) && Number.isFinite(nextUpdatedAt) && nextUpdatedAt < currentUpdatedAt) return;
+        }
+
+        setMetadataAnalysis(next.metadataAnalysis as DuplicateMetadataAnalysisState | undefined);
+        setOutlineAnalysis(next.outlineAnalysis as DuplicateOutlineAnalysisState | undefined);
+        setContentAnalysis(next.contentAnalysis as DuplicateContentAnalysisState | undefined);
+        setImageAnalysis(next.imageAnalysis as DuplicateImageAnalysisState | undefined);
+        setAnalysisTask(nextTask);
+        if (nextTask && nextTask.status !== 'running') {
+          setStartingAnalysis(false);
+          setCancelingAnalysis(false);
+        }
+      } catch {
+        // SSE remains the primary channel. A later poll retries the persisted state read.
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    void refreshAnalysisState();
+    const timer = window.setInterval(() => { void refreshAnalysisState(); }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isAnalysisRunning]);
+
   const currentAnalysisSignature = useMemo(() => {
     const files: LocalFileSelection[] = [...tenderFiles, ...bidFiles];
     return createDuplicateCheckSignature(files);
@@ -817,6 +866,8 @@ function DuplicateCheckPage() {
   useEffect(() => {
     currentAnalysisSignatureRef.current = currentAnalysisSignature;
   }, [currentAnalysisSignature]);
+
+  analysisTaskRef.current = analysisTask;
 
   const startDuplicateAnalysis = (force = false) => {
     if (!bidFiles.length) {
