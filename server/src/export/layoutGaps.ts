@@ -225,7 +225,7 @@ export function analyzeLayoutGaps(layout: WordLayoutJson, options: AnalyzeLayout
     const body = previousWithLines.filter((paragraph) => {
       const box = boxOf(paragraph);
       return paragraph.outlineLevel == null
-        && paragraph.styleId === 'Normal'
+        && (!paragraph.styleId || /^normal$/i.test(paragraph.styleId))
         && box
         && Math.abs(box.width - columnWidth) < columnWidth * 0.08
         && !(paragraph.lines || []).some((line) => line.drawings?.length);

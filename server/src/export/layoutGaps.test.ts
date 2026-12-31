@@ -49,8 +49,8 @@ test('analyzeLayoutGaps：检出页尾大留白，估算可补字数与上下文
 });
 
 test('analyzeLayoutGaps：英文按词计字数，不把字母数量当字数', () => {
-  const first = normalParagraph('en-1', 60, 4);
-  const second = normalParagraph('en-2', 160, 2);
+  const first = normalParagraph('en-1', 60, 4, { styleId: undefined });
+  const second = normalParagraph('en-2', 160, 2, { styleId: undefined });
   for (const line of [...(first.lines || []), ...(second.lines || [])]) {
     line.spans = [{ text: 'API gateway handles requests' }];
   }
