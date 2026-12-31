@@ -44,12 +44,18 @@ export interface SvgFigureDeps {
   workspaceDir: string;
   logTitlePrefix?: string;
   appendix?: string;
+  monochrome?: boolean;
   signal?: AbortSignal;
 }
 
 /** 按子引擎路由到对应渲染实现。 */
-export async function renderSvgSourceByMode(svgMode: SvgMode, source: string, frameSize: FrameSize): Promise<Buffer> {
-  if (svgMode === 'infographic') return renderInfographicToPng(source, { frameSize });
+export async function renderSvgSourceByMode(
+  svgMode: SvgMode,
+  source: string,
+  frameSize: FrameSize,
+  options: { monochrome?: boolean } = {},
+): Promise<Buffer> {
+  if (svgMode === 'infographic') return renderInfographicToPng(source, { frameSize, monochrome: options.monochrome === true });
   if (svgMode === 'anatomy') return renderIsoScriptToPng(source, { frameSize });
   return renderSvgFrameToPng(source, frameSize);
 }
@@ -125,7 +131,7 @@ export async function generateSvgFigure(request: SvgFigureRequest, deps: SvgFigu
     const sourcePath = saveSourceFile(deps.workspaceDir, source, SVG_MODE_EXTENSIONS[svgMode]);
     let png: Buffer;
     try {
-      png = await renderSvgSourceByMode(svgMode, source, frameSize);
+      png = await renderSvgSourceByMode(svgMode, source, frameSize, { monochrome: deps.monochrome === true });
     } catch (renderError) {
       lastError = (renderError as Error).message;
       if (attempt < SOURCE_MAX_REPAIRS) {

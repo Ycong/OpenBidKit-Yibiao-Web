@@ -4074,6 +4074,7 @@ workspace 文件说明：
       imageLayout: resolveImageLayoutOptions(opts),
       kindBudgets: { ai: aiMax, mermaid: svgMax, html: htmlMax },
       htmlImageTypes,
+      monochrome: technicalPlan?.darkBidMode === 'dark',
       replaceExisting: Boolean(options.replaceExisting),
       concurrency: contentConcurrency,
       isPauseRequested,

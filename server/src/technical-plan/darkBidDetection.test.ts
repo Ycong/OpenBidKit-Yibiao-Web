@@ -10,6 +10,8 @@ test('暗标识别: 任一分段判定为暗标即返回 dark', async () => {
       calls += 1;
       const user = (request.messages as Array<{ role: string; content: string }>).find((item) => item.role === 'user');
       assert.match(String(user?.content), /技术标采用暗标/);
+      const system = (request.messages as Array<{ role: string; content: string }>).find((item) => item.role === 'system');
+      assert.match(String(system?.content), /JSON 格式：\{"is_dark_bid":false\}/);
       return { is_dark_bid: true };
     },
   });

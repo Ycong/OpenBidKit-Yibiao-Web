@@ -6,6 +6,7 @@ import {
   findOmissions,
   locateFormatExcerpts,
   normalizeExtraction,
+  validatePresetExtractionPayload,
 } from './presetExtraction';
 
 const TENDER = [
@@ -133,4 +134,84 @@ test('preset-extraction: 疑似漏提按原文句子、字段与人工条款排�
 
   const exempt = normalizeExtraction({ fields: {}, manual: [] }, '技术标正文行距不作要求。');
   assert.deepEqual(findOmissions('技术标正文行距不作要求。', exempt).map((item) => item.topic), []);
+});
+
+test('preset-extraction: 原始 JSON 校验器放行合法字段、未知字段与有效 manual', () => {
+  assert.doesNotThrow(() => validatePresetExtractionPayload({
+    fields: {
+      'body.size_pt': { value: '四号', evidence: '技术标正文采用宋体四号字' },
+      'unknown.field': { value: 'x', evidence: 'x' },
+    },
+    manual: ['标题居中'],
+    notes: '备注',
+  }));
+  assert.doesNotThrow(() => validatePresetExtractionPayload({ fields: {} }));
+  assert.doesNotThrow(() => validatePresetExtractionPayload({ fields: {}, manual: ['标题居中'] }));
+  assert.doesNotThrow(() => validatePresetExtractionPayload({
+    fields: { 'body.size_pt': { value: '', evidence: '' } },
+    manual: ['标题居中'],
+  }));
+  assert.doesNotThrow(() => validatePresetExtractionPayload({
+    fields: { 'unknown.field': {}} ,
+    manual: ['标题居中'],
+  }));
+  assert.doesNotThrow(() => validatePresetExtractionPayload({ fields: {}, manual: null, notes: null }));
+});
+
+test('preset-extraction: 原始 JSON 校验器拒绝非法顶层、fields/manual/notes 类型', () => {
+  for (const value of [null, undefined, [], 'x', 3]) {
+    assert.throws(() => validatePresetExtractionPayload(value), /暗标格式提取结果必须是 JSON 对象/);
+  }
+  for (const value of [{}, { fields: null }, { fields: [] }, { fields: 'x' }]) {
+    assert.throws(() => validatePresetExtractionPayload(value), /暗标格式提取结果必须包含 fields 对象/);
+  }
+  for (const manual of ['标题居中', [1], ['标题居中', 2]]) {
+    assert.throws(
+      () => validatePresetExtractionPayload({ fields: {}, manual }),
+      /manual 字段若存在必须是字符串数组/,
+    );
+  }
+  for (const notes of [1, [], {}]) {
+    assert.throws(
+      () => validatePresetExtractionPayload({ fields: {}, notes }),
+      /notes 字段若存在必须是字符串/,
+    );
+  }
+});
+
+test('preset-extraction: 原始 JSON 校验器拒绝残缺已知字段与缺失原文依据', () => {
+  const malformed = /fields\["body.size_pt"\] 必须是包含 value 与 evidence 的对象/;
+  for (const entry of ['四号', [], {}, { evidence: '技术标正文采用宋体四号字' }]) {
+    assert.throws(
+      () => validatePresetExtractionPayload({ fields: { 'body.size_pt': entry } }),
+      malformed,
+    );
+  }
+  assert.throws(
+    () => validatePresetExtractionPayload({ fields: { 'body.size_pt': { value: '四号', evidence: 123 } } }),
+    /fields\["body.size_pt"\]\.evidence 必须是字符串/,
+  );
+  const unsupported = /fields 中未包含任何受支持的可提取格式字段路径/;
+  assert.throws(
+    () => validatePresetExtractionPayload({ fields: { 'unknown.field': { value: 'x', evidence: 'x' } } }),
+    unsupported,
+  );
+  assert.throws(
+    () => validatePresetExtractionPayload({ fields: { 'body.size_pt': { value: '   ', evidence: '原文依据' } } }),
+    unsupported,
+  );
+  const noEvidence = /提取到的格式字段必须包含非空字符串原文依据 evidence/;
+  for (const entry of [
+    { value: '四号', evidence: '' },
+    { value: '四号' },
+    { value: '四号', evidence: '   ' },
+  ]) {
+    assert.throws(
+      () => validatePresetExtractionPayload({ fields: { 'body.size_pt': entry } }),
+      noEvidence,
+    );
+  }
+  assert.doesNotThrow(() => validatePresetExtractionPayload({
+    fields: { 'unknown.field': '不校验未知字段', 'body.size_pt': { value: '四号', evidence: '技术标正文采用宋体四号字' } },
+  }));
 });

@@ -20,6 +20,7 @@ import {
   buildExtractMessages,
   buildMergeMessages,
   collectJson,
+  validateRawSectionsPayload,
 } from '../utils/bidSectionHelpers';
 import { splitUserTextByContextLimit } from '../../document/userTextSplitter';
 import { detectBidSectionMode } from '../../technical-plan/bidSectionModeDetection';
@@ -80,6 +81,7 @@ export const runBidSectionExtractionTask: TaskRunner = async (ctx) => {
         response_format: { type: 'json_object' },
         logTitle: `多标段识别-第${index + 1}段`,
         progressLabel: `多标段识别第${index + 1}段`,
+        validator: validateRawSectionsPayload,
       });
       segmentResults.push(normalizeSectionsResponse(raw, totalLines));
       await log(
@@ -96,6 +98,7 @@ export const runBidSectionExtractionTask: TaskRunner = async (ctx) => {
             response_format: { type: 'json_object' },
             logTitle: '多标段识别-候选合并',
             progressLabel: '多标段识别候选合并',
+            validator: validateRawSectionsPayload,
           })
         : segmentResults[0];
     const merged = normalizeSectionsResponse(mergedRaw, totalLines);

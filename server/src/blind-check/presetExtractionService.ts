@@ -6,6 +6,7 @@ import {
   findOmissions,
   locateFormatExcerpts,
   normalizeExtraction,
+  validatePresetExtractionPayload,
 } from './presetExtraction';
 import {
   createExtractedPreset,
@@ -66,6 +67,7 @@ export async function runBlindCheckPresetExtraction(
       logTitle: '暗标格式要求提取',
       progressLabel: '暗标格式要求提取',
       failureMessage: '从招标文件提取格式要求失败',
+      validator: validatePresetExtractionPayload,
       max_retries: 2,
     });
     if (task.signal.aborted) throw new Error('任务已取消');

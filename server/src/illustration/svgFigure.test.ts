@@ -95,3 +95,31 @@ test('generateSvgFigure 修复次数耗尽后抛出最后错误', async () => {
     fs.rmSync(workspaceDir, { recursive: true, force: true });
   }
 });
+
+test('generateSvgFigure 将暗标附录追加到 system 提示词末尾', async () => {
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-svg-figure-'));
+  try {
+    const calls: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    await assert.rejects(
+      () => generateSvgFigure(
+        { svgMode: 'diagram', frameSize: 'wide', prompt: '画实施流程' },
+        {
+          workspaceDir,
+          appendix: '暗标纯黑白灰阶工程示意图，严禁出现任何彩色色值或企业名称徽标。',
+          chat: async (request) => {
+            calls.push(request);
+            return '仍然不是源码';
+          },
+        },
+      ),
+      /配图生成失败（已自动修复 2 次）/,
+    );
+    assert.ok(calls.length >= 1);
+    assert.match(
+      calls[0].messages[0].content,
+      /暗标纯黑白灰阶工程示意图，严禁出现任何彩色色值或企业名称徽标。$/,
+    );
+  } finally {
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
+  }
+});

@@ -4,7 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { closeImageRenderer, isImageRendererAvailable } from './render';
-import { runIllustrationStage, type ContentIllustrationPlanState, type IllustrationStageAi } from './stage';
+import {
+  resolveIllustrationPromptAppendices,
+  runIllustrationStage,
+  type ContentIllustrationPlanState,
+  type IllustrationStageAi,
+} from './stage';
 
 const SVG_SOURCE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 827" width="1240" height="827"><rect x="40" y="40" width="1160" height="747" fill="#eff6ff" stroke="#1d4ed8"/><text x="620" y="120" text-anchor="middle" font-size="32" fill="#0f172a">实施流程</text></svg>';
 
@@ -107,6 +112,53 @@ test('runIllustrationStage 未达到配额时不调用模型', async () => {
   });
   assert.equal(result.ran, false);
   assert.equal(called, 0);
+});
+
+test('resolveIllustrationPromptAppendices 明标为空、暗标返回图标与 AI 两条附录', () => {
+  assert.deepEqual(resolveIllustrationPromptAppendices(false), { image: '', ai: '' });
+  assert.deepEqual(resolveIllustrationPromptAppendices(true), {
+    image: '暗标纯黑白灰阶工程示意图，严禁出现任何彩色色值或企业名称徽标。',
+    ai: '纯黑白单色线条工程图，白底黑灰线条，严禁彩色与文字水印。',
+  });
+});
+
+test('runIllustrationStage 暗标时向 AI 生图提示词追加附录', async () => {
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-stage-dark-ai-'));
+  try {
+    const prompts: string[] = [];
+    const result = await runIllustrationStage({
+      workspaceDir,
+      ai: {
+        collectJsonResponse: async () => ({
+          figures: [
+            {
+              kind: 'ai',
+              style: 'realistic_photo',
+              frame_size: 'square',
+              caption: '机房效果',
+              prompt: '机房内景，冷白照明',
+              insert_after: '正文内容',
+            },
+          ],
+        }),
+        chat: async () => '',
+        generateImage: async (request) => {
+          prompts.push(String(request.prompt));
+          return { success: true, buffer: TINY_PNG, mime_type: 'image/png' };
+        },
+        isImageModelAvailable: () => true,
+      },
+      sections: [{ id: 's1', title: '机房', content: '正文内容，说明机房建设标准。' }],
+      maxFigures: 1,
+      kindBudgets: { ai: 1, mermaid: 0, html: 0 },
+      monochrome: true,
+    });
+    assert.equal(result.generated, 1);
+    assert.equal(prompts.length, 1);
+    assert.equal(prompts[0], '机房内景，冷白照明\n\n纯黑白单色线条工程图，白底黑灰线条，严禁彩色与文字水印。');
+  } finally {
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
+  }
 });
 
 test('runIllustrationStage 传入 imageLayout 时按布局份额限制每节规划张数', async () => {

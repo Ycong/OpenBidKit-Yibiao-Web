@@ -97,6 +97,7 @@ test('Jev 请求失败时由普通文本模型接手，并返回多标段', asyn
   assert.equal(ai.jevCalls.length, 1);
   assert.equal(ai.textCalls.length, 1);
   assert.equal((ai.textCalls[0].messages as Array<{ content: string }>)[1].content, MULTI_TEXT);
+  assert.match(String((ai.textCalls[0].messages as Array<{ role: string; content: string }>)[0].content), /JSON 格式：\{"has_multiple":false\}/);
   assert.ok(result.warnings.some((warning) => /Jev 第 1\/1 段请求失败/.test(warning)));
 });
 

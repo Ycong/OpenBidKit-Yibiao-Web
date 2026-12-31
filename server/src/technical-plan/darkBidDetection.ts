@@ -65,7 +65,7 @@ export async function detectBidDarkMode(
     messages: [
       {
         role: 'system',
-        content: `${darkBidQuestion.instructions}\n是：${darkBidQuestion.criteria.true}\n否：${darkBidQuestion.criteria.false}\n只返回 JSON 对象，字段 is_dark_bid 必须为布尔值。`,
+        content: `${darkBidQuestion.instructions}\n是：${darkBidQuestion.criteria.true}\n否：${darkBidQuestion.criteria.false}\n只返回 JSON 对象，字段 is_dark_bid 必须为布尔值，JSON 格式：{"is_dark_bid":false}。`,
       },
       { role: 'user', content: text },
     ],

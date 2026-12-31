@@ -2,13 +2,15 @@
 
 > 记录时间：2026-12-29
 > 桌面版基线：`OpenBidKit_Yibiao` `90f842c7`（2026-12-31 14:21；本次核对起点 `4ddb5895`）
-> 上游增量核对（2026-12-31）：`4ddb5895..90f842c7` 共 13 个提交，逐项结论见 [`UPSTREAM-BASELINE.md`](UPSTREAM-BASELINE.md)。待移植：`13f981c6` 部分 JSON 结构提示/校验、`da68838e` SVG 配图路由与暗标灰阶、以 `90f842c7` 重编 `openxmlhelper`（含 `b65e893a` 标题样式、`d428d55d` 正文软回车、`18b5ff2a` 表格兼容 WPS）；`11d5f9c4` 为 P2；广告、看板、统计及 Web 无对应架构的 Agent 并发/商务清单协议不移植。
+> 上游增量核对（2026-12-31）：`4ddb5895..90f842c7` 共 13 个提交，逐项结论见 [`UPSTREAM-BASELINE.md`](UPSTREAM-BASELINE.md)。广告、看板、统计及 Web 无对应架构的 Agent 并发/商务清单协议不移植。
+> 上游增量移植状态（2026-12-31 追加）：`13f981c6` 的 JSON 结构提示/校验、`da68838e` 的 SVG 配图路由与暗标灰阶、`11d5f9c4` 的 SVG 白边裁剪、以及 `90f842c7` 重编 `openxmlhelper`（含 `b65e893a` 标题样式、`d428d55d` 正文软回车、`18b5ff2a` 表格兼容 WPS）均已在分支 `port/upstream-90f842c7` 完成并验证，**尚未合并、push 或部署**；逐项明细见 `UPSTREAM-BASELINE.md` §2。
 > Web 版基线：`OpenBidKit-Yibiao-Web` `e2393df`（2026-12-29，接手后追加见 `docs/HANDOFF-2026-12-29.md` §2.1）
 > 说明：本清单只列“桌面已有、Web 尚未移植或仅部分移植”的工作；已完成项见文末。桌面仓库持续更新，移植前先 `git fetch` 对照最新提交。
 > 接手开发请看 `docs/HANDOFF-2026-12-29.md`（当前状态、未完成事项做法、环境与踩坑）。
 
 ## 0. 已完成（无需重复）
 
+- 上游 `90f842c7` 增量移植（2026-12-31，分支 `port/upstream-90f842c7`，未合并/未部署）：JSON 修复结构提示与招标解析/分段合并/标段提取/暗标预设原始校验；SVG 配图路由、提示词、模板间距、暗标灰阶与白边尺寸自适应；`openxmlhelper` 已从 `90f842c7` 重编（SHA-256 `5bbd68c8c9358b05db818ff3171609c9f390434074db50efc83b76af2bcf3131`，本地忽略路径 `server/vendor/openxml-tools/linux-x64/openxmlhelper`，未部署）。最终受影响 31 个测试文件/205 项通过、server tsc 16 行历史错误无新增；Web 的 `htmlImageTypes` 选择逻辑保留不变。
 - 三成册模式：`aligned` / `response-file` / `standalone-technical` / `standalone-business`，含目录生成、按模式裁剪、提示词约束与最终审核约束。
 - 配图三引擎（SVG / HTML / AI）与配图计划持久化、仅重新配图；AI 单次超时 300s 且超时不再重试。
 - Word 实时预览（服务端受限 HTML 渲染 + 前端预览）。

@@ -25,6 +25,8 @@ export interface AiImageResult {
 export interface AiFigureDeps {
   generateImage: (request: Record<string, unknown>) => Promise<AiImageResult>;
   workspaceDir: string;
+  /** 暗标等场景追加到内容要求末尾的提示词附录。 */
+  appendix?: string;
   signal?: AbortSignal;
 }
 
@@ -43,13 +45,15 @@ export interface AiFigureGeneration {
  * 提示词风格说明由生图服务（normalizeImagePrompt）统一追加，这里只传原始内容要求与 style。
  */
 export async function generateAiFigure(request: AiFigureRequest, deps: AiFigureDeps): Promise<AiFigureGeneration> {
-  const prompt = String(request.prompt || '').trim();
-  if (!prompt) throw new Error('AI 配图内容要求不能为空');
+  const basePrompt = String(request.prompt || '').trim();
+  if (!basePrompt) throw new Error('AI 配图内容要求不能为空');
   const style = String(request.style || '').trim();
   if (!isAiImageStyle(style)) {
     throw new Error(`AI 配图必须指定有效的画面形式（style）：${style || '空'}`);
   }
   if (deps.signal?.aborted) throw new Error('配图生成已取消');
+  const appendix = String(deps.appendix || '').trim();
+  const prompt = appendix ? `${basePrompt}\n\n${appendix}` : basePrompt;
 
   const result = await deps.generateImage({
     prompt,
