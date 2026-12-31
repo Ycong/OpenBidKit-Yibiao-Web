@@ -10,11 +10,12 @@
 //    在 ai-generate 节图片前自动补写过渡段并重新导出复查；
 //  - flow:table-cleanup：tableRequirement=none 时把 Markdown/HTML 表格改写为普通文字；
 //  - flow:restore：已有方案扩写工作流读取原方案、按原文段还原到目录，并基于还原底稿优化扩写；
+//  - flow:original-coverage：原方案覆盖审计与局部补写（普通修复模式）；
 //  - 配图：复用 illustration/stage（与旧 runner 同一引擎）；
 //  - word-convert / business-render：Web 导出阶段负责，本阶段跳过。
 //
 // 明确回退旧 runner 的场景（预检，不写任何状态）：
-//  - 原方案覆盖审计启用 / 目标小节局部重试 / 内容矫正 / 仅重新配图 / 失败局部重试；
+//  - 原方案覆盖审计使用 Agent 修复 / 目标小节局部重试 / 内容矫正 / 仅重新配图 / 失败局部重试；
 //  - 旧 v2 未保存 frameworkVersion 的暂停任务恢复；
 //  - 一致性修复模式为 agent；
 //  - 目录字数控制（最小/最大/每节字数）启用（需要旧扩写与压缩流程）。
@@ -25,6 +26,10 @@ import {
   buildOriginalMaterialRestoreMessages,
   buildOriginalRestoreRepairMessages,
   buildRestoredChapterContentMessages,
+  buildOriginalCoverageAuditMessages,
+  buildOriginalCoverageAuditJsonRepairMessages,
+  buildOriginalCoverageRepairMessages,
+  buildContentExpansionRepairMessages,
   buildConsistencyAuditMessages,
   buildConsistencyAuditRepairMessages,
   buildConsistencyRepairJsonRepairMessages,
@@ -44,7 +49,11 @@ import {
   normalizeGeneratedMarkdown,
   normalizeLeafContentForSave,
   normalizeOriginalMaterial,
+  normalizeOriginalPlanCoverageRepairMode,
+  normalizeOriginalCoverageAuditResponse,
   normalizeOriginalRestoreAssignments,
+  normalizeContentExpansionPatch,
+  normalizeNewlines,
   normalizeOutlineWordControlSnapshot,
   normalizeReferenceDocumentIds,
   normalizeTableRequirement,
@@ -69,9 +78,12 @@ import {
   pickDistributedTableTargets,
   validateContentPlan,
   validateOriginalRestoreAssignments,
+  validateOriginalCoverageAuditResponse,
+  validateContentExpansionPatch,
   countContentWords,
   collectLeafContexts,
   applyConsistencyRepairPatches,
+  applyContentExpansionPatch,
   singleLine,
   type ChatMessage,
   type OriginalSegment,
@@ -147,9 +159,12 @@ export async function runContentFrameworkV2(
   const enableOriginalPlanCoverageAudit = isExpansionWorkflow && Boolean(
     generationOptions.enableOriginalPlanCoverageAudit ?? generationOptions.enable_original_plan_coverage_audit ?? false,
   );
+  const originalPlanCoverageRepairMode = isExpansionWorkflow
+    ? normalizeOriginalPlanCoverageRepairMode(generationOptions.originalPlanCoverageRepairMode ?? generationOptions.original_plan_coverage_repair_mode)
+    : 'agent';
 
   const fallbackReason = (() => {
-    if (enableOriginalPlanCoverageAudit) return '原方案覆盖审计仍由旧 runner 承载';
+    if (enableOriginalPlanCoverageAudit && originalPlanCoverageRepairMode === 'agent') return '原方案覆盖审计 Agent 修复仍由旧 runner 承载';
     if (payload.targetItemId || payload.target_item_id) return '小节局部重生成仍由旧 runner 承载';
     if (payload.retryContentCorrection || payload.retryFailureSections || payload.retryFailedSections || payload.rerunIllustrations) return '局部重试/仅重新配图仍由旧 runner 承载';
     if (resume && plan.contentGenerationRuntime?.frameworkVersion !== 'v2') return '该暂停任务由旧 runner 创建，继续使用旧 runner';
@@ -303,6 +318,7 @@ export async function runContentFrameworkV2(
       hasBidTemplate: false,
       tableRequirement,
       enableConsistencyAudit: consistencyEnabled,
+      enableOriginalPlanCoverageAudit: enableOriginalPlanCoverageAudit && originalPlanCoverageRepairMode === 'normal',
       layoutCheck: true,
     },
   );
@@ -682,6 +698,8 @@ export async function runContentFrameworkV2(
       }
       if (task.executorType === 'web-restore') {
         continue;
+      } else if (task.executorType === 'web-original-coverage') {
+        await runOriginalCoverageAudit();
       } else if (task.executorType === 'web-consistency') {
         await runConsistencyAudit();
       } else if (task.executorType === 'web-layout') {
@@ -729,6 +747,156 @@ export async function runContentFrameworkV2(
   }
 
   // ---- 内部阶段实现 ----
+  async function runOriginalCoverageAudit(): Promise<void> {
+    if (!enableOriginalPlanCoverageAudit || originalPlanCoverageRepairMode !== 'normal') return;
+    const auditTargets = leavesAfterReset
+      .map((leaf: any) => {
+        const state = originalStateFor(leaf);
+        const sources = state.originalMaterial.source_ids
+          .map((sourceId: string) => originalPlanSegmentById.get(sourceId))
+          .filter((segment: OriginalSegment | undefined): segment is OriginalSegment => Boolean(segment));
+        return {
+          ...leaf.entry,
+          leaf,
+          content: String(sections[leaf.id]?.content || leaf.item?.content || ''),
+          originalMaterial: state.originalMaterial,
+          sources,
+          originalState: state,
+        };
+      })
+      .filter((target: any) => sections[target.leaf.id]?.status === 'success'
+        && target.originalState.validRestored && !target.originalState.needsOptimization && target.sources.length);
+    const coverageStats = {
+      audit_total: auditTargets.length,
+      audit_completed: 0,
+      issue_count: 0,
+      conflict_count: 0,
+      repair_total: 0,
+      repaired_count: 0,
+      failed_count: 0,
+    };
+    stats.content.original_coverage = coverageStats;
+    if (!auditTargets.length) {
+      logs = [...logs, '原方案覆盖审计跳过：没有可审计的已还原成功正文小节。'];
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+      return;
+    }
+
+    stats.content.phase = 'original-auditing';
+    runtime = { ...runtime, phase: 'original-auditing', updated_at: new Date().toISOString() };
+    logs = [...logs, `开始原方案覆盖审计：${auditTargets.length} 个已还原小节。`];
+    await persist();
+    await updateProgress('running');
+
+    const issuesBySectionId = new Map<string, { target: any; coverageItems: any[] }>();
+    let issueCount = 0;
+    let conflictCount = 0;
+    for (const target of auditTargets) {
+      await pauseIfRequested();
+      const allowedSourceIds = new Set<string>(target.sources.map((segment: OriginalSegment) => segment.id).filter(Boolean));
+      try {
+        const response: any = await ai.collectJsonResponse({
+          messages: buildOriginalCoverageAuditMessages({ target }),
+          temperature: 0.1,
+          logTitle: `原方案覆盖审计-${target.item.id}-${target.item.title || '未命名章节'}`,
+          progressLabel: '原方案覆盖审计',
+          failureMessage: '模型返回的原方案覆盖审计结果格式无效',
+          normalizer: (value: unknown) => normalizeOriginalCoverageAuditResponse(value, {
+            allowedSourceIds,
+            expectedNodeId: target.item.id,
+          }),
+          validator: (value: unknown) => validateOriginalCoverageAuditResponse(value, allowedSourceIds),
+          repairMessagesBuilder: (contextForRepair: any) => buildOriginalCoverageAuditJsonRepairMessages(contextForRepair, target),
+          max_retries: 1,
+        });
+        const coverageItems = Array.isArray(response?.items) ? response.items : [];
+        const repairItems = coverageItems.filter((item: any) => ['partial', 'missing'].includes(item.status));
+        const conflictItems = coverageItems.filter((item: any) => item.status === 'conflict');
+        if (repairItems.length) {
+          issuesBySectionId.set(target.item.id, { target, coverageItems: repairItems });
+        }
+        issueCount += repairItems.length + conflictItems.length;
+        conflictCount += conflictItems.length;
+        coverageStats.issue_count = issueCount;
+        coverageStats.conflict_count = conflictCount;
+        logs = [...logs, `原方案覆盖审计完成：${target.item.id} ${target.item.title || '未命名章节'}，需补写 ${repairItems.length} 段，冲突 ${conflictItems.length} 段。`];
+      } catch (error: any) {
+        if (isPauseLikeError(error)) throw error;
+        logs = [...logs, `原方案覆盖审计失败：${target.item.id} ${target.item.title || '未命名章节'}，${error?.message || '模型返回无效'}，已跳过该小节。`];
+      }
+      coverageStats.audit_completed += 1;
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+    }
+
+    const repairTargets = Array.from(issuesBySectionId.values());
+    coverageStats.repair_total = repairTargets.length;
+    coverageStats.issue_count = issueCount;
+    coverageStats.conflict_count = conflictCount;
+    logs = [...logs, repairTargets.length
+      ? `原方案覆盖审计发现 ${repairTargets.length} 个小节需要补写，开始局部修复。${conflictCount ? `另有 ${conflictCount} 个来源段存在冲突，保留给一致性审计或人工核对。` : ''}`
+      : `原方案覆盖审计未发现需要自动补写的来源段。${conflictCount ? `发现 ${conflictCount} 个冲突来源段，保留给一致性审计或人工核对。` : ''}`];
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+
+    for (const { target, coverageItems } of repairTargets) {
+      await pauseIfRequested();
+      const leaf = target.leaf;
+      let currentContent = String(sections[leaf.id]?.content || leaf.item?.content || '');
+      let failures: string[] = [];
+      let appliedTotal = 0;
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        await pauseIfRequested();
+        try {
+          const patch: any = await ai.collectJsonResponse({
+            messages: buildOriginalCoverageRepairMessages({
+              target,
+              coverageItems,
+              currentContent,
+              attempt,
+              failures,
+              tableRequirement,
+            } as any),
+            temperature: 0.2,
+            logTitle: `原方案覆盖修复-${leaf.id}-${leaf.title}`,
+            progressLabel: '原方案覆盖修复',
+            failureMessage: '模型返回的原方案覆盖修复结果格式无效',
+            normalizer: normalizeContentExpansionPatch,
+            validator: validateContentExpansionPatch,
+            repairMessagesBuilder: (contextForRepair: any) => buildContentExpansionRepairMessages(contextForRepair, currentContent),
+            max_retries: 1,
+          });
+          const nextContent = applyContentExpansionPatch(currentContent, patch);
+          if (normalizeNewlines(nextContent).trim() === normalizeNewlines(currentContent).trim()) {
+            failures = ['补写 patch 应用后正文没有变化'];
+          } else {
+            currentContent = nextContent;
+            appliedTotal += 1;
+            const replaced = applySubjectReplacement(normalizeLeafContentForSave(currentContent, leaf.item), subjectReplacements);
+            await saveSection(leaf, replaced, 'success');
+            coverageStats.repaired_count += 1;
+            logs = [...logs, `原方案覆盖修复完成：${leaf.id} ${leaf.title}，应用 ${appliedTotal} 个局部补写。`];
+            break;
+          }
+        } catch (error: any) {
+          if (isPauseLikeError(error)) throw error;
+          failures = [error?.message || '模型返回无效'];
+        }
+        if (attempt === 2) {
+          coverageStats.failed_count += 1;
+          logs = [...logs, `原方案覆盖修复需人工核对：${leaf.id} ${leaf.title}，${failures.join('；') || '未能应用补写 patch'}。`];
+        } else {
+          logs = [...logs, `原方案覆盖修复第 ${attempt}/2 次未完成：${leaf.id} ${leaf.title}，${failures.join('；')}。`];
+        }
+        await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+      }
+    }
+
+    logs = [...logs, `原方案覆盖审计完成：发现 ${repairTargets.length} 个需补写小节，成功修复 ${coverageStats.repaired_count} 个，${coverageStats.failed_count} 个需人工核对。`];
+    stats.content.phase = 'generating';
+    runtime = { ...runtime, phase: 'generating', updated_at: new Date().toISOString() };
+    await persist();
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+  }
+
   async function runConsistencyAudit(): Promise<void> {
     if (!consistencyEnabled) return;
     const auditTargets = leavesAfterReset.filter((leaf: any) => sections[leaf.id]?.status === 'success' && String(sections[leaf.id]?.content || '').trim());

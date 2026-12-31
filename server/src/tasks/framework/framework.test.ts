@@ -81,6 +81,28 @@ test('buildFrameworkPlan：原方案还原 / 去表格 / 商务回填按上下�
   assert.ok(!restored.some((task) => task.taskId === 'flow:restore'));
 });
 
+test('buildFrameworkPlan：原方案覆盖审计按普通模式启用并排在一致性审计前', () => {
+  const covered = buildFrameworkPlan(leaves, {
+    mode: 'normal', hasOriginalPlan: true, hasRestoredDrafts: true, hasBidTemplate: false,
+    tableRequirement: 'heavy', enableConsistencyAudit: true,
+    enableOriginalPlanCoverageAudit: true, layoutCheck: true,
+  });
+  const byId = new Map(covered.map((task) => [task.taskId, task]));
+  assert.ok(byId.has('flow:original-coverage'));
+  assert.equal(byId.get('flow:original-coverage')?.executorType, 'web-original-coverage');
+  assert.deepEqual(byId.get('flow:original-coverage')?.targetNodeIds, ['1', '2']);
+  assert.deepEqual(byId.get('flow:original-coverage')?.dependsOnTaskIds.sort(), ['cat:ai-generate']);
+  assert.deepEqual(byId.get('flow:audit')?.dependsOnTaskIds, ['flow:original-coverage']);
+  assert.ok(covered.findIndex((task) => task.taskId === 'flow:original-coverage')
+    < covered.findIndex((task) => task.taskId === 'flow:audit'));
+  const disabled = buildFrameworkPlan(leaves, {
+    mode: 'normal', hasOriginalPlan: true, hasRestoredDrafts: true, hasBidTemplate: false,
+    tableRequirement: 'heavy', enableConsistencyAudit: true,
+    enableOriginalPlanCoverageAudit: false, layoutCheck: true,
+  });
+  assert.ok(!disabled.some((task) => task.taskId === 'flow:original-coverage'));
+});
+
 test('sortFrameworkTasks 检测循环依赖', () => {
   assert.throws(() => sortFrameworkTasks([
     { taskId: 'a', kind: 'flow', ruleId: 'a', label: 'a', executorType: 'x', outputKind: 'none', targetNodeIds: [], dependsOnTaskIds: ['b'] },
@@ -197,13 +219,81 @@ test('runContentFrameworkV2：假 AI 生成两个正文与一个商务表并成�
   assert.equal(finalUpdate.progress, 100);
 });
 
-test('runContentFrameworkV2：原方案覆盖审计启用时回退 legacy 且不写状态', async () => {
+test('runContentFrameworkV2：原方案覆盖审计使用 Agent 修复时回退 legacy 且不写状态', async () => {
   const { ctx, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion' });
   ctx.payload.generationOptions.enableOriginalPlanCoverageAudit = true;
+  ctx.payload.generationOptions.originalPlanCoverageRepairMode = 'agent';
   let legacyCalled = 0;
   await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
   assert.equal(legacyCalled, 1);
   assert.ok(updates.some((item) => String(item.logs?.[0] || '').includes('原方案覆盖审计')));
+});
+
+test('runContentFrameworkV2：覆盖审计普通模式对 partial/missing 执行局部补写', async () => {
+  const originalPlanMarkdown = [
+    '# 项目理解',
+    '我们充分理解本项目的建设目标与实施要求。',
+    '',
+    '# 实施计划',
+    '项目将分三个阶段实施，确保进度与质量受控。',
+  ].join('\n');
+  const { ctx, getPlan, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion', originalPlanMarkdown });
+  const plan = getPlan();
+  plan.originalPlanFile = { fileName: '原方案.docx', contentHash: 'hash-original' };
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+    { id: '2', title: '实施计划', description: '实施计划', contentMode: 'ai-generate' },
+  ];
+  plan.contentGenerationPlans = {
+    '1': buildStoredRestoredPlan(['P001'], true),
+    '2': buildStoredRestoredPlan(['P002'], true),
+  };
+  plan.contentGenerationSections = {
+    '1': { id: '1', title: '项目理解', status: 'success', content: '已还原并优化的项目理解正文。', updated_at: '2026-12-31T02:00:00.000Z' },
+    '2': { id: '2', title: '实施计划', status: 'success', content: '已还原并优化的实施计划正文。', updated_at: '2026-12-31T02:00:00.000Z' },
+  };
+  ctx.payload.generationOptions.enableOriginalPlanCoverageAudit = true;
+  ctx.payload.generationOptions.originalPlanCoverageRepairMode = 'normal';
+  const calls: any[] = [];
+  ctx.aiService.collectJsonResponse = async (request: Record<string, any>) => {
+    calls.push(request);
+    const title = String(request.logTitle || '');
+    if (title.startsWith('原方案覆盖审计-1-')) {
+      return {
+        items: [{
+          source_id: 'P001', node_id: '1', status: 'missing',
+          missing_points: ['建设目标与实施要求'], repair_suggestion: '补充建设目标和实施要求',
+        }],
+      };
+    }
+    if (title.startsWith('原方案覆盖审计-2-')) {
+      return { items: [{ source_id: 'P002', node_id: '2', status: 'covered', missing_points: [], repair_suggestion: '' }] };
+    }
+    if (title.startsWith('原方案覆盖修复-1-')) {
+      return { operation: 'insert', anchor: 'end', target_text: '', content: '补充的建设目标与实施要求。' };
+    }
+    return {};
+  };
+  ctx.aiService.chat = async () => {
+    throw new Error('覆盖审计阶段不应调用正文生成');
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(calls.length, 3);
+  assert.equal(calls.filter((request) => String(request.logTitle || '').startsWith('原方案覆盖审计-')).length, 2);
+  assert.equal(calls.filter((request) => String(request.logTitle || '').startsWith('原方案覆盖修复-')).length, 1);
+  const finalPlan = getPlan();
+  assert.match(finalPlan.contentGenerationSections['1'].content, /已还原并优化的项目理解正文/);
+  assert.match(finalPlan.contentGenerationSections['1'].content, /补充的建设目标与实施要求。/);
+  assert.equal(finalPlan.contentGenerationSections['2'].content, '已还原并优化的实施计划正文。');
+  const finalUpdate = updates.at(-1) as any;
+  assert.equal(finalUpdate.status, 'success');
+  assert.deepEqual(finalUpdate.stats.content.original_coverage, {
+    audit_total: 2, audit_completed: 2, issue_count: 1, conflict_count: 0,
+    repair_total: 1, repaired_count: 1, failed_count: 0,
+  });
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖修复完成：1 项目理解，应用 1 个局部补写')));
 });
 
 test('runContentFrameworkV2：已有方案扩写读取原方案还原并基于底稿优化扩写', async () => {

@@ -12,7 +12,7 @@
 // 开关/迁移策略：
 //  - 默认仍走旧 runner（完全兼容现有行为）；
 //  - 显式传入 payload.contentFramework = 'v2'（或项目 contentGenerationOptions.contentFramework='v2'）才启用；
-//  - 启用后若项目含旧 runner 独有阶段（原方案覆盖审计/字数控制/一致性 Agent 修复/单节修改等）
+//  - 启用后若项目含旧 runner 独有阶段（覆盖审计 Agent 修复/字数控制/一致性 Agent 修复/单节修改等）
 //    预检回退旧 runner，并在日志说明原因；
 //  - 旧 runner 也保留：v2 任何预检失败都不会写入数据。
 import { BUSINESS_TABLE_CONTENT_MODES } from '../../technical-plan/businessTables';
@@ -119,6 +119,8 @@ export interface FrameworkProjectContext {
   hasBidTemplate: boolean;
   tableRequirement: string;
   enableConsistencyAudit: boolean;
+  /** 原方案覆盖审计：仅普通修复模式由 v2 执行；Agent 修复在预检回退旧 runner。 */
+  enableOriginalPlanCoverageAudit?: boolean;
   layoutCheck: boolean;
 }
 
@@ -165,14 +167,30 @@ export const FRAMEWORK_FIXED_FLOWS: Array<{
     },
   },
   {
-    flowId: 'flow:audit', label: '一致性审计',
+    flowId: 'flow:original-coverage', label: '原方案覆盖审计',
     resolveSchedule({ projectContext, categoryTasks }) {
-      const cats = categoryTasks.filter((task) => task.flowFlags?.joinAudit === true);
-      const enabled = projectContext.mode === 'normal' && projectContext.enableConsistencyAudit && cats.length > 0;
+      const cats = categoryTasks.filter((task) => task.flowFlags?.needsRestoredDraft === true);
+      const enabled = projectContext.mode === 'normal' && projectContext.hasOriginalPlan
+        && projectContext.enableOriginalPlanCoverageAudit === true && cats.length > 0;
       return {
         enabled,
         targetNodeIds: enabled ? [...new Set(cats.flatMap((task) => task.targetNodeIds))] : [],
         dependsOnTaskIds: enabled ? cats.map((task) => task.taskId) : [],
+      };
+    },
+  },
+  {
+    flowId: 'flow:audit', label: '一致性审计',
+    resolveSchedule({ projectContext, categoryTasks, priorFlowTasks }) {
+      const cats = categoryTasks.filter((task) => task.flowFlags?.joinAudit === true);
+      const enabled = projectContext.mode === 'normal' && projectContext.enableConsistencyAudit && cats.length > 0;
+      const coverageFlow = priorFlowTasks.find((flow) => flow.taskId === 'flow:original-coverage');
+      return {
+        enabled,
+        targetNodeIds: enabled ? [...new Set(cats.flatMap((task) => task.targetNodeIds))] : [],
+        dependsOnTaskIds: enabled
+          ? (coverageFlow ? [coverageFlow.taskId] : cats.map((task) => task.taskId))
+          : [],
       };
     },
   },
@@ -182,10 +200,13 @@ export const FRAMEWORK_FIXED_FLOWS: Array<{
       const cats = categoryTasks.filter((task) => task.flowFlags?.joinTableCleanup === true);
       const enabled = projectContext.mode === 'normal' && projectContext.tableRequirement === 'none' && cats.length > 0;
       const auditFlow = priorFlowTasks.find((flow) => flow.taskId === 'flow:audit');
+      const coverageFlow = priorFlowTasks.find((flow) => flow.taskId === 'flow:original-coverage');
       return {
         enabled,
         targetNodeIds: enabled ? [...new Set(cats.flatMap((task) => task.targetNodeIds))] : [],
-        dependsOnTaskIds: enabled ? (auditFlow ? [auditFlow.taskId] : cats.map((task) => task.taskId)) : [],
+        dependsOnTaskIds: enabled
+          ? (auditFlow ? [auditFlow.taskId] : coverageFlow ? [coverageFlow.taskId] : cats.map((task) => task.taskId))
+          : [],
       };
     },
   },
@@ -208,7 +229,7 @@ export const FRAMEWORK_FIXED_FLOWS: Array<{
       const enabled = projectContext.mode === 'normal' && projectContext.layoutCheck && cats.length > 0;
       if (!enabled) return { enabled: false, targetNodeIds: [], dependsOnTaskIds: [] };
       const lastHtmlFlow = [...priorFlowTasks].reverse()
-        .find((flow) => ['flow:table-cleanup', 'flow:audit'].includes(flow.taskId));
+        .find((flow) => ['flow:table-cleanup', 'flow:audit', 'flow:original-coverage'].includes(flow.taskId));
       const deps = new Set(lastHtmlFlow ? [lastHtmlFlow.taskId] : cats.map((task) => task.taskId));
       const businessRender = priorFlowTasks.find((flow) => flow.taskId === 'flow:business-render');
       if (businessRender) deps.add(businessRender.taskId);
@@ -226,7 +247,7 @@ export const FRAMEWORK_FIXED_FLOWS: Array<{
       const enabled = projectContext.mode === 'normal' && cats.length > 0;
       if (!enabled) return { enabled: false, targetNodeIds: [], dependsOnTaskIds: [] };
       const lastPost = [...priorFlowTasks].reverse()
-        .find((flow) => ['flow:layout-check', 'flow:table-cleanup', 'flow:audit'].includes(flow.taskId));
+        .find((flow) => ['flow:layout-check', 'flow:table-cleanup', 'flow:audit', 'flow:original-coverage'].includes(flow.taskId));
       return {
         enabled,
         targetNodeIds: [...new Set(cats.flatMap((task) => task.targetNodeIds))],
@@ -282,6 +303,7 @@ export function buildFrameworkPlan(
         : flow.flowId === 'flow:layout-check' ? 'web-layout'
           : flow.flowId === 'flow:table-cleanup' ? 'web-table-cleanup'
           : flow.flowId === 'flow:restore' ? 'web-restore'
+          : flow.flowId === 'flow:original-coverage' ? 'web-original-coverage'
             : 'web-export',
       outputKind: 'none',
       targetNodeIds: resolution.targetNodeIds,
