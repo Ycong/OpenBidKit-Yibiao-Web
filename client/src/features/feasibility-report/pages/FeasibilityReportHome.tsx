@@ -541,12 +541,12 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
   }));
 
   return (
-    <div className="relative h-full min-h-0 flex-1 gap-[18px] overflow-hidden">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col gap-[18px] overflow-hidden">
       <Stepper
         steps={stepperItems}
         activeId={state.step}
         onSelect={(step) => { void switchStep(step as FeasibilityReportStep); }}
-        className="mb-4 rounded-lg border border-line"
+        className="shrink-0 rounded-lg border border-line"
         ariaLabel="可研报告流程步骤"
       />
       {state.step === 'materials' && (
