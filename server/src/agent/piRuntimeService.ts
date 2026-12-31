@@ -11,7 +11,8 @@
 //     （pending Promise），POST /api/agent/answer 经 answerQuestion resolve。
 //  ⑤ runSelfCheck 委托 piSelfCheck 探针（环境/SDK/runtime/工具/模型/loopback/agent）；
 //     diagnosis(LLM)/repair/recheck 在 M1 跳过（自检正常即绿）。
-//  ⑥ persistent_task（V2 多阶段状态机）M1 不启用：V1 一次性任务，payload 不传该字段。
+//  ⑥ V1 多阶段循环：payload 提供 continueTask/buildRetryPrompt/诊断钩子时走 piTaskLoop
+//     （提交修复策略、空转诊断、执行失败诊断、隔离诊断子任务）；既有单阶段任务保持原路径。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,6 +31,7 @@ import {
 import type { RequestUserQuestion, PiUserQuestionRequest, PiUserQuestionResolution } from './pi/piUserQuestionTool';
 import { restorePiErrorMessage } from './pi/piRetryErrorNormalizer';
 import { createWorkspaceBaseline, type WorkspaceBaseline } from './pi/piWorkspaceBaseline';
+import { runPiTaskLoop, type PiTaskLoopSession } from './pi/piTaskLoop';
 import {
   AGENT_REPORTED_FAILURE_CODE,
   type PiTerminationDecisionAnswer,
@@ -60,6 +62,9 @@ import type {
   AgentRunTaskPayload,
   AgentRunTaskResult,
   AgentRunTaskSuccessResult,
+  AgentTaskContinuation,
+  AgentTaskFile,
+  AgentValidationIssue,
   AgentSelfCheckReport,
   AgentSelfCheckStep,
   AgentService,
@@ -109,6 +114,11 @@ interface PiSessionRuntime {
   abort?(): Promise<void>;
   abortCompaction?(): void;
   getActiveToolNames?(): string[];
+  compact?(instructions?: string): Promise<unknown>;
+  sessionManager?: {
+    getLeafId?: () => string | null | undefined;
+    getBranch?: () => unknown;
+  };
 }
 
 interface ActiveTask {
@@ -193,6 +203,21 @@ ${compactErrorText(input.error, 800)}
 修复后仍然把最终结果写入 ${input.outputFile}。
 
 这是第 ${input.attempt}/${input.maxRetries} 次自动修复机会。`;
+}
+
+function shouldUsePiTaskLoop(payload: AgentRunTaskPayload): boolean {
+  return Boolean(
+    payload.continueTask
+    || payload.stalled_stage_finishers
+    || payload.buildRetryPrompt
+    || payload.is_diagnosis
+    || payload.delegate_diagnosis_to_parent
+    || payload.diagnosis_editable_files
+    || payload.diagnosis_readonly_paths
+    || Number(payload.max_turns_per_prompt) > 0
+    || payload.initial_stage !== undefined
+    || payload.initial_stage_index !== undefined,
+  );
 }
 
 function createRetryAttemptSummary(input: { attempt: number; error: unknown; outputContent: string }): AgentRetryAttempt {
@@ -282,6 +307,38 @@ function readOutputContent(workspaceDir: string, outputFile: string): { path: st
     if ((error as { code?: string })?.code !== 'ENOENT') throw error;
   }
   return { path: outputPath, content };
+}
+
+function prepareOutputPlaceholders(workspaceDir: string, files: string[] = []): void {
+  for (const file of files) {
+    const relative = safeRelativePath(file);
+    const target = ensureInsideRoot(workspaceDir, path.join(workspaceDir, relative), file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    try {
+      fs.writeFileSync(target, '', { encoding: 'utf-8', flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error;
+    }
+  }
+}
+
+function writeProtectedTaskFiles(
+  workspaceDir: string,
+  baseline: WorkspaceBaseline,
+  excluded: Set<string>,
+  files: AgentTaskFile[],
+  outputFiles: string[] = [],
+): void {
+  writeWorkspaceFiles(workspaceDir, files);
+  const skip = new Set([...excluded, ...outputFiles.map((file) => safeRelativePath(file))]);
+  baseline.protect('input', files
+    .map((file) => safeRelativePath(file.path))
+    .filter((file) => !skip.has(file)));
+}
+
+function isCompactionNoopError(error: unknown): boolean {
+  const message = String((error as { message?: string } | null)?.message || error || '').toLowerCase();
+  return message.includes('nothing to compact') || message.includes('already compacted');
 }
 
 // ---- pi 消息提取（session.messages → 文本 / 错误）----
@@ -1187,6 +1244,9 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     validation_result: unknown;
     retry_count: number;
     retry_attempts: AgentRetryAttempt[];
+    final_stage?: string;
+    final_stage_index?: number;
+    accepted_submission_issues?: Array<{ stage: string; issues: AgentValidationIssue[] }>;
   }
 
   interface PersistentTaskRuntime {
@@ -1389,6 +1449,195 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     }
   }
 
+  // V1 多阶段/诊断路径：创建同一 Pi Session 后交给 piTaskLoop 编排；不带循环特性的既有任务仍走上面的单阶段实现。
+  async function runPiTaskLoopWithRetry(input: {
+    payload: AgentRunTaskPayload;
+    taskId: string;
+    workspaceDir: string;
+    title: string;
+    prompt: string;
+    outputFile: string;
+    signal: AbortSignal;
+    taskActivity: (event: AgentActivityEvent) => void;
+    validateOutput: AgentRunTaskPayload['validateOutput'];
+    maxRetries: number;
+    retryAttempts: AgentRetryAttempt[];
+    jsonValidationSchemas?: Record<string, object>;
+    createTools?: AgentRunTaskPayload['create_tools'];
+    baseline?: WorkspaceBaseline | null;
+    summaryEnabled?: boolean;
+    isFinalToolCall?: (part: any) => boolean;
+    reportTaskFailure?: (reason: string, options?: { userConfirmedTermination?: boolean }) => void;
+    requestTerminationDecision?: ((request: PiTerminationDecisionRequest, signal?: AbortSignal) => Promise<PiTerminationDecisionAnswer>) | null;
+    workspaceInstructions?: string;
+    sessionsDir?: string;
+    sessionFile?: string;
+    onSessionCreated: (session: PiSessionRuntime, snapshot: PiSessionSnapshot) => void;
+    abortTask: (error: unknown) => void;
+    runChildTask: (payload: AgentRunTaskPayload) => Promise<AgentRunTaskResult>;
+    writeTaskFiles: (files: AgentTaskFile[], outputFiles?: string[]) => Promise<void>;
+    prepareTaskOutputFiles: (files?: string[]) => Promise<void>;
+    readTaskOutput: () => { path: string; content: string };
+    updatePersistentState?: (partial: Record<string, unknown>) => void;
+    initialStage?: string;
+    initialStageIndex?: number;
+    getUserQuestionAnswers: () => Array<Record<string, unknown>>;
+    requestUserQuestion?: RequestUserQuestion;
+    sourceDir?: string;
+    stateFile?: string;
+  }): Promise<RetryRunResult> {
+    const config = (loadConfig() || {}) as { context_length_limit?: number | string };
+    const created = await createPiSession({
+      workspaceDir: input.workspaceDir,
+      environment: ensureEnvironment(),
+      proxyInfo: proxyInfo as PiProxyInfo,
+      config,
+      timeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS,
+      jsonValidationSchemas: input.jsonValidationSchemas,
+      createTools: input.createTools,
+      summaryEnabled: input.summaryEnabled,
+      isFinalToolCall: input.isFinalToolCall,
+      reportTaskFailure: input.reportTaskFailure,
+      requestTerminationDecision: input.requestTerminationDecision,
+      workspaceInstructions: input.workspaceInstructions,
+      sessionsDir: input.sessionsDir,
+      sessionFile: input.sessionFile,
+      requestUserQuestion: input.requestUserQuestion || requestUserQuestion,
+    });
+    const session = created.session as unknown as PiSessionRuntime;
+    input.onSessionCreated(session, created.snapshot);
+    const diffEntries: Array<Record<string, unknown>> = [];
+    const unsubscribe = subscribeSession(session, activeTask?.activity_token || '', diffEntries);
+    let turnsInPrompt = 0;
+    const maxTurnsPerPrompt = Math.max(0, Math.floor(Number(input.payload.max_turns_per_prompt) || 0));
+    let unsubscribeTurnLimit: (() => void) | null = null;
+    if (maxTurnsPerPrompt > 0) {
+      unsubscribeTurnLimit = session.subscribe((event) => {
+        if (String(event.type || '') !== 'turn_start' || input.signal.aborted) return;
+        turnsInPrompt += 1;
+        if (turnsInPrompt <= maxTurnsPerPrompt) return;
+        const error = new Error(`子代理在一次任务提示后已连续执行 ${maxTurnsPerPrompt} 轮仍未结束，已停止本次子任务`) as Error & { code?: string };
+        error.code = 'AGENT_TURN_LIMIT';
+        input.taskActivity({ stage: 'turn_limit', message: error.message, source: 'pi.turn-limit', visible: true, activity: false });
+        input.abortTask(error);
+      });
+    }
+
+    const runStageCompaction = async (targetStage: string, options: AgentTaskContinuation): Promise<void> => {
+      const compactionStage = options.compaction_stage || `${targetStage}_compaction`;
+      if (typeof session.compact !== 'function') {
+        input.taskActivity({
+          stage: compactionStage,
+          message: '当前 Pi Session 不支持上下文压缩，继续执行下一阶段',
+          source: 'pi.workflow.compaction.skipped',
+          visible: true,
+          activity: true,
+        });
+        return;
+      }
+      if (activeTask) activeTask.stage = compactionStage;
+      input.updatePersistentState?.({ status: 'running', stage: compactionStage, compaction_pending: options });
+      input.taskActivity({
+        stage: compactionStage,
+        message: options.compaction_message || 'Agent 正在压缩上下文',
+        source: 'pi.workflow.compaction',
+        visible: true,
+        activity: true,
+      });
+      let completed = false;
+      try {
+        await session.compact(options.compaction_instructions);
+        if (input.signal.aborted) throw input.signal.reason || new Error('Agent 任务已取消');
+        completed = true;
+        input.taskActivity({
+          stage: compactionStage,
+          message: options.compaction_complete_message || 'Agent 上下文压缩完成',
+          source: 'pi.workflow.compaction.completed',
+          visible: true,
+          activity: true,
+        });
+      } catch (error) {
+        if (input.signal.aborted) throw input.signal.reason || error;
+        const noop = isCompactionNoopError(error);
+        if (!noop && options.compaction_optional !== true) throw error;
+        completed = noop;
+        input.taskActivity({
+          stage: compactionStage,
+          message: noop
+            ? '当前上下文无需压缩，继续执行下一阶段'
+            : `上下文压缩失败，按原上下文继续：${compactErrorText(error, 160)}`,
+          source: noop ? 'pi.workflow.compaction.skipped' : 'pi.workflow.compaction.failed',
+          visible: true,
+          activity: true,
+        });
+      }
+      if (activeTask) activeTask.stage = targetStage;
+      input.updatePersistentState?.({
+        status: 'running',
+        stage: targetStage,
+        ...(completed ? { compaction_pending: null } : {}),
+      });
+    };
+
+    try {
+      const loopResult = await runPiTaskLoop({
+        payload: input.payload,
+        session: session as unknown as PiTaskLoopSession,
+        taskId: input.taskId,
+        title: input.title,
+        outputFile: input.outputFile,
+        workspaceDir: input.workspaceDir,
+        prompt: input.prompt,
+        stageIndex: input.initialStageIndex,
+        workflowStage: input.initialStage || input.payload.initial_stage || activeTask?.stage || 'running',
+        maxRetries: input.maxRetries,
+        summaryEnabled: input.summaryEnabled !== false,
+        retryAttempts: input.retryAttempts,
+        signal: input.signal,
+        readOutput: input.readTaskOutput,
+        restoreBaseline: () => input.baseline?.restore() || [],
+        emit: input.taskActivity,
+        getAssistantError: (messages) => getAssistantError(messages || []),
+        getAssistantErrorDetails: (messages) => getAssistantErrorDetails(messages || []),
+        extractAssistantText: (messages) => extractAssistantText(messages || []),
+        readFile: (filePath) => readOutputContent(input.workspaceDir, filePath).content,
+        writeFiles: input.writeTaskFiles,
+        prepareOutputFiles: input.prepareTaskOutputFiles,
+        setStage: (index, stage) => {
+          if (activeTask) activeTask.stage = stage;
+          input.updatePersistentState?.({ status: 'running', stage, stage_index: index });
+        },
+        markPrompted: (stage) => input.updatePersistentState?.({ prompted_stage: stage }),
+        beforePrompt: () => {
+          turnsInPrompt = 0;
+        },
+        getUserQuestionAnswers: input.getUserQuestionAnswers,
+        runChildTask: input.runChildTask,
+        runStageCompaction,
+        baseline: input.baseline,
+        sourceDir: input.sourceDir,
+        stateFile: input.stateFile,
+      });
+      if (activeTask) activeTask.stage = loopResult.finalStage;
+      return {
+        session,
+        sessionSnapshot: created.snapshot,
+        text: loopResult.assistantText,
+        diff: diffEntries,
+        output: loopResult.output,
+        validation_result: loopResult.validationResult,
+        retry_count: loopResult.retryCount,
+        retry_attempts: loopResult.retryAttempts,
+        final_stage: loopResult.finalStage,
+        final_stage_index: loopResult.finalStageIndex,
+        accepted_submission_issues: loopResult.acceptedSubmissionIssues,
+      };
+    } finally {
+      unsubscribeTurnLimit?.();
+      unsubscribe();
+    }
+  }
+
   async function runTaskNow(payload: AgentRunTaskPayload): Promise<AgentRunTaskSuccessResult> {
     const taskId = payload.task_id || crypto.randomUUID();
     const title = payload.title || '易标智能体任务';
@@ -1400,8 +1649,13 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     const layout = ensureEnvironment().layout;
     const persistentTask = initPersistentTaskRuntime(payload);
     const workspaceDir = persistentTask?.paths.workspaceDir || layout.workspaceDir;
+    const initialStage = payload.initial_stage || (persistentTask ? String(persistentTask.state.stage || 'running') : 'running');
+    const initialStageIndex = Number.isFinite(Number(payload.initial_stage_index))
+      ? Number(payload.initial_stage_index)
+      : Number(persistentTask?.state.stage_index || 0);
 
     activeTask = createActiveTask({ taskId, title, timeoutMs, workspaceDir, projectId: payload.project_id, onActivity: payload.onActivity });
+    activeTask.stage = initialStage;
     const taskActivity = createTaskActivity(activeTask);
     setPhase('running', '等待 Pi Agent 返回真实进度');
     emitStatus();
@@ -1440,7 +1694,141 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
         .filter((file) => file && !excludedFromBaseline.has(safeRelativePath(file))));
       stopOutputWatcher = startOutputWatcher(outputFile, taskActivity);
 
-      const result = await runPiTaskWithRetry({
+      const updatePersistentState = persistentTask
+        ? (partial: Record<string, unknown>) => {
+          updatePersistentAgentTask(persistentTask.taskKey, partial, getDataDir());
+        }
+        : undefined;
+      const diagnosisSourceDir = (() => {
+        const candidate = path.resolve(process.cwd(), 'src');
+        return fs.existsSync(candidate) ? candidate : undefined;
+      })();
+      const abortTask = (error: unknown) => {
+        if (!controller.signal.aborted) controller.abort(error);
+      };
+
+      // 诊断子任务使用独立工作区与 Pi Session，但活动归属父任务（不占用/覆盖父任务的 activeTask）。
+      const runChildTask = async (childPayload: AgentRunTaskPayload): Promise<AgentRunTaskResult> => {
+        if (controller.signal.aborted) throw controller.signal.reason || new Error('Agent 任务已取消');
+        const childId = childPayload.task_id || `diagnosis-${crypto.randomUUID()}`;
+        const childRoot = path.join(layout.tasksRoot, safeTaskPathSegment(childId));
+        const childWorkspaceDir = path.join(childRoot, 'workspace');
+        const childOutputFile = childPayload.output_file || 'agent-result.md';
+        const childPayloadWithId: AgentRunTaskPayload = {
+          ...childPayload,
+          task_id: childId,
+          output_file: childOutputFile,
+          failure_handled_by_parent: true,
+          is_diagnosis: true,
+          delegate_diagnosis_to_parent: true,
+        };
+        try {
+          prepareStagingWorkspace(childWorkspaceDir, childPayloadWithId);
+          const childBaseline = createWorkspaceBaseline({
+            workspaceDir: childWorkspaceDir,
+            baselineDir: path.join(childRoot, 'baseline'),
+          });
+          const childExcluded = new Set(
+            [childOutputFile, ...Object.keys(childPayloadWithId.json_validation_schemas || {})].map((file) => safeRelativePath(file)),
+          );
+          childBaseline.protect('input', (childPayloadWithId.files || [])
+            .map((file) => String(file.path || ''))
+            .filter((file) => file && !childExcluded.has(safeRelativePath(file))));
+          const childRetryAttempts: AgentRetryAttempt[] = [];
+          const childSessionRef: { current: PiSessionRuntime | null } = { current: null };
+          const childController = new AbortController();
+          const stopChildAbort = bindParentSignal(controller.signal, childController, () => childSessionRef.current);
+          try {
+            const childResult = await runPiTaskLoopWithRetry({
+              payload: childPayloadWithId,
+              taskId: childId,
+              workspaceDir: childWorkspaceDir,
+              title: childPayloadWithId.title || '故障诊断',
+              prompt: childPayloadWithId.prompt || '',
+              outputFile: childOutputFile,
+              signal: childController.signal,
+              taskActivity,
+              validateOutput: childPayloadWithId.validateOutput,
+              maxRetries: normalizeMaxRetries(childPayloadWithId.max_retries),
+              retryAttempts: childRetryAttempts,
+              jsonValidationSchemas: childPayloadWithId.json_validation_schemas,
+              createTools: childPayloadWithId.create_tools,
+              baseline: childBaseline,
+              summaryEnabled: childPayloadWithId.summary_enabled !== false,
+              isFinalToolCall: childPayloadWithId.is_final_tool_call,
+              workspaceInstructions: childPayloadWithId.workspace_instructions,
+              requestTerminationDecision: null,
+              reportTaskFailure: (reason, options) => {
+                const error = new Error(String(reason || '').trim() || 'Agent 无法继续当前任务') as Error & {
+                  code?: string;
+                  userConfirmedTermination?: boolean;
+                };
+                error.code = AGENT_REPORTED_FAILURE_CODE;
+                if (options?.userConfirmedTermination === true) error.userConfirmedTermination = true;
+                if (!childController.signal.aborted) childController.abort(error);
+              },
+              sessionsDir: path.join(childRoot, 'sessions'),
+              sessionFile: undefined,
+              onSessionCreated: (session) => {
+                childSessionRef.current = session;
+              },
+              abortTask: (error) => {
+                if (!childController.signal.aborted) childController.abort(error);
+              },
+              runChildTask: async () => {
+                throw new Error('故障诊断子任务不能再次启动诊断');
+              },
+              writeTaskFiles: async (files, outputFiles = []) => {
+                writeProtectedTaskFiles(childWorkspaceDir, childBaseline, childExcluded, files, outputFiles);
+              },
+              prepareTaskOutputFiles: async (files = []) => {
+                prepareOutputPlaceholders(childWorkspaceDir, files);
+              },
+              readTaskOutput: () => readOutputContent(childWorkspaceDir, childOutputFile),
+              updatePersistentState: undefined,
+              initialStage: childPayloadWithId.initial_stage || 'diagnosis',
+              initialStageIndex: 0,
+              getUserQuestionAnswers: () => activeTask?.user_question_answers || [],
+              requestUserQuestion: async () => {
+                throw new Error('故障诊断任务不能向用户提问，请根据已有现场直接给出结论');
+              },
+              sourceDir: diagnosisSourceDir,
+              stateFile: '',
+            });
+            return {
+              success: true,
+              task_id: childId,
+              title: childPayloadWithId.title || '故障诊断',
+              workspace_dir: childWorkspaceDir,
+              runtime_workspace_dir: childWorkspaceDir,
+              runtime_root: layout.runtimeRoot,
+              output_file: childOutputFile,
+              output_content: childResult.output.content,
+              assistant_text: childResult.text,
+              diff: childResult.diff,
+              session_id: childResult.session.sessionId || '',
+              retry_count: childResult.retry_count || 0,
+              retry_attempts: childResult.retry_attempts || [],
+              validation_result: childResult.validation_result,
+            };
+          } finally {
+            stopChildAbort();
+            try {
+              childSessionRef.current?.dispose?.();
+            } catch {
+              /* ignore */
+            }
+          }
+        } finally {
+          try {
+            fs.rmSync(childRoot, { recursive: true, force: true });
+          } catch {
+            /* ignore */
+          }
+        }
+      };
+
+      const retryInput: Parameters<typeof runPiTaskWithRetry>[0] = {
         workspaceDir,
         title,
         prompt: payload.prompt || createDefaultAgentPrompt({ task: payload.task || '请分析当前输入文件，并输出可执行结果。', outputFile }),
@@ -1478,11 +1866,33 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
               task_id: taskId,
               title,
               output_file: outputFile,
-              stage: payload.persistent_task?.initial_stage || persistentTask.state.stage || 'running',
+              stage: initialStage,
             }, getDataDir());
           }
         },
-      });
+      };
+      const result = shouldUsePiTaskLoop(payload)
+        ? await runPiTaskLoopWithRetry({
+          ...retryInput,
+          payload,
+          taskId,
+          abortTask,
+          runChildTask,
+          writeTaskFiles: async (files, outputFiles = []) => {
+            writeProtectedTaskFiles(workspaceDir, baseline, excludedFromBaseline, files, outputFiles);
+          },
+          prepareTaskOutputFiles: async (files = []) => {
+            prepareOutputPlaceholders(workspaceDir, files);
+          },
+          readTaskOutput: () => readOutputContent(workspaceDir, outputFile),
+          updatePersistentState,
+          initialStage,
+          initialStageIndex,
+          getUserQuestionAnswers: () => activeTask?.user_question_answers || [],
+          sourceDir: diagnosisSourceDir,
+          stateFile: persistentTask?.paths.stateFile,
+        })
+        : await runPiTaskWithRetry(retryInput);
       sessionRef = result.session;
       sessionSnapshotRef = result.sessionSnapshot;
 
@@ -1511,6 +1921,8 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
         retry_count: result.retry_count || 0,
         retry_attempts: result.retry_attempts || [],
         validation_result: result.validation_result,
+        accepted_submission_issues: result.accepted_submission_issues || [],
+        final_stage: result.final_stage || initialStage,
       };
       writeTaskResult(taskId, taskResult as unknown as Record<string, unknown>);
       if (persistentTask) {
@@ -1520,6 +1932,9 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
           task_id: taskId,
           title,
           output_file: outputFile,
+          stage: result.final_stage || initialStage,
+          stage_index: result.final_stage_index ?? initialStageIndex,
+          compaction_pending: null,
           result_file: persistentTask.paths.resultFile,
           last_result: {
             output_file: outputFile,
@@ -1539,6 +1954,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
             task_id: taskId,
             title,
             output_file: outputFile,
+            stage: activeTask?.stage || initialStage,
             session_file: sessionRef?.sessionFile || persistentTask.sessionFile,
           }, getDataDir());
         } catch {

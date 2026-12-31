@@ -48,6 +48,90 @@ export interface AgentValidationContext {
   retry_attempts: unknown[];
 }
 
+export interface AgentValidationIssue {
+  severity?: string;
+  message?: string;
+  file?: string;
+  [key: string]: unknown;
+}
+
+export interface AgentValidationReport {
+  value?: unknown;
+  issues?: AgentValidationIssue[];
+  progress?: number;
+  minimumGoal?: string;
+}
+
+export interface AgentTaskCandidate {
+  success: true;
+  task_id: string;
+  title: string;
+  output_file: string;
+  output_content: string;
+  assistant_text: string;
+  session_id: string;
+  retry_count: number;
+  retry_attempts: AgentRetryAttempt[];
+  validation_result?: unknown;
+}
+
+export interface AgentTaskWorkflowMeta {
+  stage: number;
+  workflow_stage: string;
+  task_id: string;
+  title: string;
+  output_file: string;
+  workspace_dir: string;
+  session_id: string;
+  signal: AbortSignal;
+  onActivity: (event: AgentActivityEvent) => void;
+  user_question_answers: Array<Record<string, unknown>>;
+  readFile: (filePath: string) => Promise<string> | string;
+  writeFiles: (files: AgentTaskFile[]) => Promise<void>;
+  baseline?: unknown;
+  validation_result?: unknown;
+  accepted_issues?: AgentValidationIssue[];
+}
+
+export interface AgentTaskContinuation {
+  stage?: string;
+  stage_index?: number;
+  prompt?: string;
+  message?: string;
+  files?: AgentTaskFile[];
+  complete?: boolean;
+  prepare_output_files?: string[];
+  compact_before_prompt?: boolean;
+  await_before_prompt?: unknown;
+  compaction_stage?: string;
+  compaction_instructions?: string;
+  compaction_message?: string;
+  compaction_complete_message?: string;
+  compaction_optional?: boolean;
+}
+
+export interface AgentTaskRetryRequest {
+  kind: 'execution' | 'submission' | string;
+  error?: unknown;
+  report?: AgentValidationReport;
+  mode?: string;
+  [key: string]: unknown;
+}
+
+export type AgentTaskContinuationHandler = (
+  candidate: AgentTaskCandidate,
+  meta: AgentTaskWorkflowMeta,
+) => AgentTaskContinuation | null | undefined | Promise<AgentTaskContinuation | null | undefined>;
+
+export type AgentTaskRetryPromptHandler = (
+  request: AgentTaskRetryRequest,
+  meta: AgentTaskWorkflowMeta & { attempt?: number; max_retries?: number; retry_attempts?: AgentRetryAttempt[] },
+) => string | null | undefined | Promise<string | null | undefined>;
+
+export type AgentTaskStalledStageFinisher = (
+  meta: AgentTaskWorkflowMeta & { diagnosis?: unknown },
+) => AgentTaskContinuation | null | undefined | Promise<AgentTaskContinuation | null | undefined>;
+
 export interface AgentRunTaskPayload {
   task_id?: string;
   title?: string;
@@ -90,6 +174,27 @@ export interface AgentRunTaskPayload {
   workspace_instructions?: string;
   /** pi: 诊断子任务由父 Agent 统一处理失败报告，不再向用户发起终止确认 */
   failure_handled_by_parent?: boolean;
+  /** pi: 多阶段任务的初始阶段名与阶段序号（默认从 created / 0 开始） */
+  initial_stage?: string;
+  initial_stage_index?: number;
+  /** pi: 阶段续跑前要由程序预建的空输出文件（仅不存在时创建） */
+  prepare_output_files?: string[];
+  /** pi: 单条提示词之后允许的最大模型轮数；0 表示不限制 */
+  max_turns_per_prompt?: number;
+  /** pi: 当前任务是故障诊断子任务（不再递归触发诊断） */
+  is_diagnosis?: boolean;
+  /** pi: 并行子任务把故障诊断交回父任务与主运行时处理 */
+  delegate_diagnosis_to_parent?: boolean;
+  /** pi: 诊断允许程序直接修改的工作副本文件列表（或按错误解析） */
+  diagnosis_editable_files?: string[] | ((error: unknown) => string[] | Promise<string[]>);
+  /** pi: 诊断允许只读访问的工作区外路径（或按错误解析） */
+  diagnosis_readonly_paths?: string[] | ((error: unknown) => string[] | Promise<string[]>);
+  /** pi: 阶段完成后返回下一阶段的提示词/文件；complete 或空表示结束 */
+  continueTask?: AgentTaskContinuationHandler;
+  /** pi: 空转诊断结束收尾时按阶段名调用 */
+  stalled_stage_finishers?: Record<string, AgentTaskStalledStageFinisher>;
+  /** pi: 执行失败或提交修复时的业务提示词；返回 null 时执行失败不再重试 */
+  buildRetryPrompt?: AgentTaskRetryPromptHandler;
 }
 
 export interface AgentRetryAttempt {
@@ -117,6 +222,8 @@ export interface AgentRunTaskSuccessResult {
   retry_count: number;
   retry_attempts: AgentRetryAttempt[];
   validation_result?: unknown;
+  accepted_submission_issues?: Array<{ stage: string; issues: AgentValidationIssue[] }>;
+  final_stage?: string;
   opencode_request_log?: unknown[];
   opencode_stderr_tail?: string;
   opencode_stdout_tail?: string;
