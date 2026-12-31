@@ -333,6 +333,8 @@ export interface AgentPendingQuestion {
   options: AgentQuestionOption[];
   /** 结构化问题的附加数据；普通 ask-user 不传。 */
   metadata?: unknown;
+  /** pi: 是否允许自动采用推荐项；false 时必须由用户手动确认（如再次请求终止） */
+  auto_answer?: boolean;
   asked_at: string;
 }
 

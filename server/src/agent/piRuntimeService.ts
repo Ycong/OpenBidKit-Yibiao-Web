@@ -968,7 +968,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     request: PiUserQuestionRequest,
     signal: AbortSignal | undefined,
     taskToken: string,
-    waitOptions?: { recordAnswer?: boolean },
+    waitOptions?: { recordAnswer?: boolean; autoAnswer?: boolean },
   ): Promise<PiUserQuestionResolution> {
     const recordAnswer = waitOptions?.recordAnswer !== false;
     if (!activeTask || activeTask.activity_token !== taskToken) {
@@ -989,6 +989,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
       project_id: activeTask.project_id,
       question: request.question,
       options,
+      ...(typeof waitOptions?.autoAnswer === 'boolean' ? { auto_answer: waitOptions.autoAnswer } : {}),
       asked_at: nowIso(),
     };
     activeTask.waiting_for_user = true;
@@ -1080,7 +1081,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
       },
       signal,
       activeTask?.activity_token || '',
-      { recordAnswer: false },
+      { recordAnswer: false, autoAnswer: request.auto_answer },
     );
     const match = /^option-(\d+)$/.exec(String(resolution.option_id || ''));
     const selected = match ? request.options[Number(match[1])] : undefined;

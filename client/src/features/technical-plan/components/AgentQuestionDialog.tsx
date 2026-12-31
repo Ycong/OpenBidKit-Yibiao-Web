@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Switch from '@radix-ui/react-switch';
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentPendingQuestion } from '../../../shared/api/agent';
-import { useAutoConfirmation, useAutoConfirmationCountdown } from '../../../shared/ui';
+import { isAutoAnswerAllowed, useAutoConfirmation, useAutoConfirmationCountdown } from '../../../shared/ui';
 import { Button } from '../../../shared/ui/primitives';
 
 interface AgentQuestionDialogProps {
@@ -62,6 +62,7 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
   const autoActive = Boolean(
     question
     && autoOption
+    && isAutoAnswerAllowed(question)
     && autoEnabled
     && suppressedQuestionId !== question.question_id
     && !submitting,
@@ -167,7 +168,10 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
                     : `即将自动执行“${autoOption.label}”`}
                 </small>
               )}
-              {!autoActive && (
+              {!autoActive && question.auto_answer === false && (
+                <span className="text-xs leading-[1.5] text-ink-muted">本次确认必须由您手动选择，不会自动采用推荐项。</span>
+              )}
+              {!autoActive && question.auto_answer !== false && (
                 <span className="text-xs leading-[1.5] text-ink-muted">请人工确认后继续，确保本项目目录策略准确。</span>
               )}
             </div>

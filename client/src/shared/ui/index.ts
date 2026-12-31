@@ -27,6 +27,7 @@ export {
 export { default as MarkdownRenderer } from './MarkdownRenderer';
 export {
   AUTO_CONFIRMATION_DELAY_MS,
+  isAutoAnswerAllowed,
   readAutoConfirmationEnabled,
   useAutoConfirmation,
   useAutoConfirmationCountdown,

@@ -82,6 +82,8 @@ export interface AgentPendingQuestion {
   question: string;
   options: AgentQuestionOption[];
   metadata?: unknown;
+  /** 服务端要求是否允许自动采用推荐项；false 时必须由用户手动确认。 */
+  auto_answer?: boolean;
   asked_at: string;
   /** 服务端/客户端已确定自动采用推荐项的截止时间；缺省时由前端可选倒计时计算。 */
   auto_answer_at?: string;

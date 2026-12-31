@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 // 以 localStorage 持久化并广播给同页/跨标签页的确认弹窗。
 export const AUTO_CONFIRMATION_DELAY_MS = 8_000;
 
+/** 服务端声明 auto_answer=false 时只展示推荐项，禁止前端倒计时自动提交。 */
+export function isAutoAnswerAllowed(question: { auto_answer?: boolean } | null | undefined): boolean {
+  return question?.auto_answer !== false;
+}
+
 const STORAGE_KEY = 'yibiao.agent_auto_answer_enabled';
 const CHANGE_EVENT = 'yibiao:auto-confirmation-change';
 
