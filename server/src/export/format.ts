@@ -153,6 +153,8 @@ export interface ExportWordPayload {
   export_format?: Record<string, unknown> | null;
   base_dir?: string;
   baseDir?: string;
+  /** 服务端按项目读取的工程附表原表规格；仅导出内部使用，客户端不传。 */
+  appendix_specs?: Record<string, unknown> | null;
   /** 可行性研究报告专属导出选项（封面/编制说明/附表/项目信息），由 export 路由透传。 */
   feasibility_options?: Record<string, unknown>;
   // 服务端内部字段：导出时对投标主体代称替换后的全称插入核对批注。

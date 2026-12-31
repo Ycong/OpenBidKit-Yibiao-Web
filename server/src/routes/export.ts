@@ -40,6 +40,7 @@ async function resolveExportPayload(
   let projectCode: string | undefined;
   let projectName: string | undefined = body?.project_name;
   let subjectReplacementCommentTerms: string[] = [];
+  let appendixSpecs: Record<string, unknown> = {};
   try {
     const project = await prisma.project.findUnique({
       where: { id: Number(projectId) },
@@ -55,6 +56,11 @@ async function resolveExportPayload(
   } catch (err) {
     req.log.warn({ err, projectId }, '读取项目编号/名称失败（不影响导出）');
   }
+  try {
+    appendixSpecs = await createTechnicalPlanStore(prisma).readAppendixSpecs(Number(projectId));
+  } catch (err) {
+    req.log.warn({ err, projectId }, '读取工程附表原表规格失败（导出将只使用当前正文表格）');
+  }
 
   return {
     requestId: body?.requestId,
@@ -66,6 +72,7 @@ async function resolveExportPayload(
     base_dir: body?.base_dir || body?.baseDir || createWorkspacePaths(Number(projectId)).workspaceDir,
     subject_replacement_comment_terms: subjectReplacementCommentTerms,
     feasibility_options: body?.feasibility_options,
+    appendix_specs: appendixSpecs,
   };
 }
 

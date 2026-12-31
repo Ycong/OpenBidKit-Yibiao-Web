@@ -12,6 +12,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import * as cheerio from 'cheerio';
 import { renderMarkdownHtml } from './markdown';
+import { applyAppendixSpecsToHtml } from './appendixSpecTable';
 import { sanitizeFilename, formatExportTimestampMinute, type ExportWordPayload } from './format';
 import { getOpenXmlHelperService, type OpenXmlHelperService } from '../openxml/service';
 import { fillExportPageNumbers, type ExportPageAnchor, type ExportTocEntry } from './pageNumbers';
@@ -23,6 +24,7 @@ import {
   type BidTemplateChapterMeta,
 } from '../technical-plan/bidTemplate';
 import { formatTemplateLayoutIssues } from '../technical-plan/templateLayoutCheck';
+import type { AppendixSpecs } from '../technical-plan/appendixSpecs';
 import type { PrismaClient } from '@prisma/client';
 
 export { collectPageReferenceIds } from './pageReferences';
@@ -90,6 +92,8 @@ interface AssembleOptions {
   businessChapterIds?: Set<string>;
   /** 规则表/商务字段值中页码引用到的目录节点 ID（正文里的 {{YBPAGE:…}} 也会自动收集）。 */
   referencedNodeIds?: Iterable<string>;
+  /** 工程附表原表规格（按节点 ID）：导出时恢复行/列合并几何，文本仍取当前正文。 */
+  appendixSpecs?: AppendixSpecs | null;
 }
 
 interface FlatOutlineEntry {
@@ -264,6 +268,10 @@ export async function assembleWholeDocumentHtml(
     const content = String(item.content || '').trim();
     if (content) {
       body = await markdownToRestrictedHtml(content, warnings, label);
+      const appendixSpec = options.appendixSpecs?.[id];
+      if (appendixSpec && Array.isArray(appendixSpec.tables_2d) && appendixSpec.tables_2d.length) {
+        body = applyAppendixSpecsToHtml(body, appendixSpec, warnings, label);
+      }
     } else if (isHtmlBodyContentMode(contentMode)) {
       warnings.push(`小节 ${label} 未生成正文，仅保留标题与占位`);
       body = '<p><em>【待填写】本节正文尚未生成</em></p>';
@@ -390,6 +398,7 @@ export async function exportWordWithOpenXml(
   const assembled = await assembleWholeDocumentHtml(outline as unknown as Array<Record<string, unknown>>, {
     businessChapterIds: businessIds,
     referencedNodeIds,
+    appendixSpecs: (payload.appendix_specs || null) as AppendixSpecs | null,
   });
 
   onProgress?.({ phase: 'running', progress: 45, message: '正在按模板转换整本 Word。', warnings: [] });

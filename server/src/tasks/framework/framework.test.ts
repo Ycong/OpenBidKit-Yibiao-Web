@@ -497,6 +497,14 @@ test('runContentFrameworkV2：覆盖审计 Agent 模式调用文件任务并回�
   };
   ctx.payload.generationOptions.enableOriginalPlanCoverageAudit = true;
   ctx.payload.generationOptions.originalPlanCoverageRepairMode = 'agent';
+  ctx.workspaceStore.readAppendixSpecs = async () => ({
+    'appendix-test': {
+      node_id: 'appendix-test',
+      original_title: '附表一 设备表',
+      raw_text: '附表一 设备表',
+      tables_2d: [{ rows: [[{ text: '设备名称', rowspan: 1, colspan: 2 }]], logical_col_count: 2, header_row_count: 1, has_total_row: false }],
+    },
+  });
   const agentCalls: any[] = [];
   ctx.agentService = {
     runTask: async (request: Record<string, any>) => {
@@ -504,8 +512,11 @@ test('runContentFrameworkV2：覆盖审计 Agent 模式调用文件任务并回�
       const files = Array.isArray(request.files) ? request.files : [];
       const sourceFile = files.find((file: any) => file.path === 'original-coverage-sources.md');
       const planFile = files.find((file: any) => file.path === 'technical-plan.md');
+      const appendixFile = files.find((file: any) => file.path === '材料/招标附表原表二维结构.json');
       assert.ok(sourceFile);
       assert.ok(planFile);
+      assert.ok(appendixFile);
+      assert.match(String(appendixFile.content || ''), /"appendix-test"/);
       const repaired = String(planFile.content || '').replace(
         '已还原并优化的项目理解正文。\n<!-- yibiao-section-end id="1" -->',
         '已还原并优化的项目理解正文。\n\nAgent 补回的项目理解内容。\n<!-- yibiao-section-end id="1" -->',
@@ -534,6 +545,8 @@ test('runContentFrameworkV2：覆盖审计 Agent 模式调用文件任务并回�
   assert.match(String(agentRequest.prompt || ''), /原方案覆盖修复/);
   const sourceMarkdown = String((agentRequest.files || []).find((file: any) => file.path === 'original-coverage-sources.md')?.content || '');
   const planMarkdown = String((agentRequest.files || []).find((file: any) => file.path === 'technical-plan.md')?.content || '');
+  const appendixMaterial = String((agentRequest.files || []).find((file: any) => file.path === '材料/招标附表原表二维结构.json')?.content || '');
+  assert.match(appendixMaterial, /"appendix-test"/);
   assert.match(sourceMarkdown, /## 1 项目理解/);
   assert.match(sourceMarkdown, /<source id="P001">/);
   assert.match(planMarkdown, /yibiao-section-start id="1" title="项目理解"/);

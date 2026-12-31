@@ -51,6 +51,7 @@ type BorderStyleValue = (typeof BorderStyle)[keyof typeof BorderStyle];
 type PageOrientationValue = (typeof PageOrientation)[keyof typeof PageOrientation];
 import type { CheerioAPI } from 'cheerio';
 import { renderMarkdownHtml } from './markdown';
+import { mapAppendixSpecToGeneratedTable } from './appendixSpecTable';
 import { renderChromePngs, type RenderedChrome, type RenderedChromePng } from './chromeAssets';
 import { resolveChromeLayoutWithText } from './chrome/index.mjs';
 import {
@@ -71,6 +72,7 @@ import {
   readFeasibilityExportContext,
   type FeasibilityExportContext,
 } from './feasibilityDocx';
+import type { AppendixSpecs, AppendixTable2D } from '../technical-plan/appendixSpecs';
 import {
   chineseSizeToHalfPt,
   charsToTwips,
@@ -142,6 +144,8 @@ interface ExportContext {
   layoutCheck?: boolean;
   layoutSources?: LayoutSource[];
   layoutImageOrdinals?: Map<string, number>;
+  appendixSpecs?: AppendixSpecs | null;
+  activeAppendixTableSpecs?: AppendixTable2D[];
   currentLayoutSectionId?: string;
   // 正文样式注入（buildDocxResult 计算）
   bodyRunFont?: string;
@@ -995,8 +999,9 @@ function tableCellWidth(columnSpan: number, totalColumns: number): number {
   return Math.round((DOCX_TABLE_WIDTH_TWIPS * safeSpan) / safeTotal);
 }
 
-function createTableCell(opts: { children: Paragraph[]; context: ExportContext; isHeader?: boolean; isFirstColumn?: boolean; columnSpan?: number; totalColumns?: number }): TableCell {
+function createTableCell(opts: { children: Paragraph[]; context: ExportContext; isHeader?: boolean; isFirstColumn?: boolean; columnSpan?: number; rowSpan?: number; totalColumns?: number }): TableCell {
   const safeSpan = Math.max(1, opts.columnSpan || 1);
+  const safeRowSpan = Math.max(1, opts.rowSpan || 1);
   const table = getTableStyle(opts.context);
   const cellStyle = getTableCellStyle(opts.context, { isHeader: opts.isHeader, isFirstColumn: opts.isFirstColumn });
   const fullWidth = table.full_width !== false;
@@ -1008,6 +1013,7 @@ function createTableCell(opts: { children: Paragraph[]; context: ExportContext; 
     shading: { type: ShadingType.CLEAR, fill: normalizeDocxColor(cellStyle?.background_color as string | undefined, 'FFFFFF') },
     margins: tableCellMargins(opts.context),
     columnSpan: safeSpan > 1 ? safeSpan : undefined,
+    rowSpan: safeRowSpan > 1 ? safeRowSpan : undefined,
     width: fullWidth ? { size: tableCellWidth(safeSpan, opts.totalColumns || 1), type: WidthType.DXA } : undefined,
     verticalAlign,
   });
@@ -1535,6 +1541,51 @@ async function htmlTableToDocx($: CheerioAPI, tableNode: HtmlNode, context: Expo
     return { cells, columnCount: cells.reduce((sum, cell) => sum + cell.columnSpan, 0) };
   }).filter((row) => row.cells.length);
   const maxColumns = Math.max(1, ...rowDescriptors.map((row) => row.columnCount));
+  const specTable = context.activeAppendixTableSpecs?.shift();
+  if (specTable) {
+    const mappingResult = mapAppendixSpecToGeneratedTable(
+      specTable,
+      rowDescriptors.map((row) => ({ cells: row.cells.map((cell) => ({ columnSpan: cell.columnSpan })) })),
+    );
+    if (mappingResult.ok) {
+      const totalColumns = Math.max(1, Number(specTable.logical_col_count) || maxColumns);
+      const headerRowCount = Math.max(1, Math.min(
+        Number(specTable.header_row_count) || 1,
+        mappingResult.mapping.rows.length,
+      ));
+      const appendixRows: TableRow[] = [];
+      for (let rowIndex = 0; rowIndex < mappingResult.mapping.rows.length; rowIndex += 1) {
+        const refs = mappingResult.mapping.rows[rowIndex];
+        const appendixCells: TableCell[] = [];
+        for (let cellIndex = 0; cellIndex < refs.length; cellIndex += 1) {
+          const ref = refs[cellIndex];
+          const sourceCell = rowDescriptors[ref.generatedRow]?.cells[ref.generatedCell];
+          if (!sourceCell) continue;
+          const cellNode = sourceCell.node;
+          const isHeader = rowIndex < headerRowCount || htmlTagName(cellNode) === 'th';
+          const isFirstColumn = !isHeader && cellIndex === 0;
+          const cellStyle = getTableCellStyle(context, { isHeader, isFirstColumn }) as Record<string, unknown>;
+          appendixCells.push(createTableCell({
+            children: [paragraph(
+              await htmlInlineRuns($, ($(cellNode as never).contents().toArray() as HtmlNode[]), context, tableCellRunMarks(cellStyle)),
+              tableCellParagraphOptions(cellStyle),
+            )],
+            context,
+            isHeader,
+            isFirstColumn,
+            columnSpan: ref.colSpan,
+            rowSpan: ref.rowSpan,
+            totalColumns,
+          }));
+        }
+        if (appendixCells.length) appendixRows.push(new TableRow({ children: appendixCells }));
+      }
+      if (appendixRows.length) return [createDocxTable(appendixRows, totalColumns, context)];
+    } else {
+      const section = context.currentLayoutSectionId ? `小节 ${context.currentLayoutSectionId} 的` : '';
+      addWarning(context, `附表${section}表格与原表结构不一致（${mappingResult.reason}），未应用原表合并结构。`);
+    }
+  }
   for (const [rowIndex, row] of rowDescriptors.entries()) {
     const cells: TableCell[] = [];
     const rowHasExplicitHeader = row.cells.some((cell) => htmlTagName(cell.node) === 'th');
@@ -1783,10 +1834,18 @@ async function markdownToDocxBlocks(content: string, context: ExportContext, sec
   const markdown = normalizeMarkdownTablesForDocx(normalizeMarkdownListMarkersForDocx(content));
   const html = await renderMarkdownHtml(markdown, { allowRawHtml: true, enableGfm: true });
   const previousSectionId = context.currentLayoutSectionId;
+  const previousAppendixTables = context.activeAppendixTableSpecs;
+  const appendixSpec = sectionId && context.appendixSpecs ? context.appendixSpecs[sectionId] : null;
+  const appendixTables = appendixSpec && appendixSpec.tables_2d.length ? [...appendixSpec.tables_2d] : null;
+  if (appendixTables) context.activeAppendixTableSpecs = appendixTables;
   if (sectionId) context.currentLayoutSectionId = sectionId;
   try {
     return await htmlToDocxBlocks(html, context);
   } finally {
+    if (appendixTables && context.activeAppendixTableSpecs?.length) {
+      addWarning(context, `附表小节 ${sectionId} 有 ${context.activeAppendixTableSpecs.length} 张原表结构未在正文中找到对应表格，未应用原表合并结构。`);
+    }
+    context.activeAppendixTableSpecs = previousAppendixTables;
     context.currentLayoutSectionId = previousSectionId;
   }
 }
@@ -2014,7 +2073,7 @@ function buildHeadingDefaultOverrides(exportFormat: ExportFormatLike | null): Re
 
 // ── 顶层装配 ────────────────────────────────────────────────────────────────
 export async function buildDocxResult(
-  payload: { project_name?: string; outline?: OutlineItemLike[]; export_format?: Record<string, unknown> | null; base_dir?: string; baseDir?: string; subject_replacement_comment_terms?: string[]; feasibility_options?: Record<string, unknown> },
+  payload: { project_name?: string; outline?: OutlineItemLike[]; export_format?: Record<string, unknown> | null; base_dir?: string; baseDir?: string; subject_replacement_comment_terms?: string[]; feasibility_options?: Record<string, unknown>; appendix_specs?: Record<string, unknown> | null },
   options: { onProgress?: (p: BuildProgress) => void; warnings?: string[]; layoutCheck?: boolean } = {},
 ): Promise<BuildResult> {
   const exportFormat = (payload && payload.export_format) || null;
@@ -2037,6 +2096,7 @@ export async function buildDocxResult(
     subjectReplacementCommentTerms: normalizeCommentTerms(payload.subject_replacement_comment_terms),
     comments: new ExportCommentRegistry(),
     feasibility: readFeasibilityExportContext(payload),
+    appendixSpecs: (payload.appendix_specs || null) as AppendixSpecs | null,
     ...(options.layoutCheck ? {
       layoutCheck: true,
       layoutSources: [] as LayoutSource[],

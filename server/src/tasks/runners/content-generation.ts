@@ -147,6 +147,7 @@ import {
 } from '../../ai/imageAttachments';
 import { commonMessagePrefix, warmPromptPrefix } from '../../ai/promptPrefixCache';
 import { isContentFrameworkV2Selected, runContentFrameworkV2 } from '../framework/v2Runner';
+import { createMaterialCatalog } from '../../technical-plan/materialCatalog';
 
 // ---- 本地常量（helpers 中为 module-private，entry 自带同值副本） ----
 
@@ -310,6 +311,7 @@ const runContentGenerationLegacy: TaskRunner = async (ctx) => {
   const appendixSpecs: Record<string, any> = typeof workspaceStore.readAppendixSpecs === 'function'
     ? await workspaceStore.readAppendixSpecs().catch(() => ({}))
     : {};
+  const materialCatalog = createMaterialCatalog({ store: workspaceStore });
 
   const resume = Boolean(payload.resume);
   // Rule 0: entry cache
@@ -720,16 +722,24 @@ const runContentGenerationLegacy: TaskRunner = async (ctx) => {
     function normalizeAgentFilePath(value: any): string {
       return String(value || '').replace(/\\/g, '/').replace(/^\/+/, '').replace(/^(\.\/)+/, '').toLowerCase();
     }
+    const materialFiles = await materialCatalog.collectWorkspaceFiles(['tender.originals']);
+    const runPayload = {
+      ...payload,
+      files: [
+        ...materialFiles,
+        ...(Array.isArray(payload.files) ? payload.files : []),
+      ],
+    };
     function findSeededOutputContent(): string | null {
-      const outputPath = normalizeAgentFilePath(payload.output_file || '');
+      const outputPath = normalizeAgentFilePath(runPayload.output_file || '');
       if (!outputPath) return null;
-      const seededOutput = (Array.isArray(payload.files) ? payload.files : [])
+      const seededOutput = (Array.isArray(runPayload.files) ? runPayload.files : [])
         .find((file: any) => normalizeAgentFilePath(file?.path) === outputPath);
       return seededOutput ? String(seededOutput.content || '') : null;
     }
 
     try {
-      const result = await agentService.runTask(payload);
+      const result = await agentService.runTask(runPayload);
       if (isAgentBusyResult(result)) {
         writeDeveloperLog(`${eventPrefix}.opencode.busy`, {
           message: result?.message || 'Agent 正在处理其他任务',

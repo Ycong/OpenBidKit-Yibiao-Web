@@ -98,6 +98,7 @@ import { applySubjectReplacement, normalizeSubjectReplacements } from '../utils/
 import { generateBusinessTableContent, type BusinessTableContext } from '../../technical-plan/businessTables';
 import { buildFrameworkPlan, resolveCategoryDeclaration, type FrameworkPlanTask } from './index';
 import { calculateOriginalPlanRestoration } from '../../technical-plan/originalPlanRestoration';
+import { createMaterialCatalog } from '../../technical-plan/materialCatalog';
 import { createWorkspacePaths } from '../../document/paths';
 import { runIllustrationStage } from '../../illustration/stage';
 import { parseHtmlImageTypes } from '../../illustration/plan';
@@ -156,6 +157,7 @@ export async function runContentFrameworkV2(
   legacy: TaskRunner,
 ): Promise<void> {
   const store = ctx.workspaceStore as unknown as V2Store;
+  const materialCatalog = createMaterialCatalog({ store });
   const ai = ctx.aiService as unknown as DesktopAiService & Record<string, any>;
   const agentService = ctx.agentService as any;
   const updateTask = ctx.updateTask;
@@ -929,11 +931,19 @@ workspace 文件说明：
   }
 
   async function runAgentCoverageTaskWithRecoveredOutput(payload: any): Promise<any> {
-    const outputPath = normalizeAgentFilePath(payload.output_file || '');
-    const seeded = (Array.isArray(payload.files) ? payload.files : [])
+    const materialFiles = await materialCatalog.collectWorkspaceFiles(['tender.originals']);
+    const runPayload = {
+      ...payload,
+      files: [
+        ...materialFiles,
+        ...(Array.isArray(payload.files) ? payload.files : []),
+      ],
+    };
+    const outputPath = normalizeAgentFilePath(runPayload.output_file || '');
+    const seeded = (Array.isArray(runPayload.files) ? runPayload.files : [])
       .find((file: any) => normalizeAgentFilePath(file?.path) === outputPath);
     try {
-      return await agentService.runTask(payload);
+      return await agentService.runTask(runPayload);
     } catch (error: any) {
       throwIfTaskCancelled(error);
       if (pauseRequested() || isPauseLikeError(error) || error?.agentValidationFailed) throw error;

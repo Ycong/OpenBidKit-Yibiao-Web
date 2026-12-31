@@ -45,6 +45,7 @@ export async function exportWordToBuffer(payload: ExportWordPayload, options: Ex
       base_dir: payload.base_dir || payload.baseDir,
       subject_replacement_comment_terms: payload.subject_replacement_comment_terms,
       feasibility_options: payload.feasibility_options,
+      appendix_specs: payload.appendix_specs,
     },
     { onProgress, warnings: [] },
   );

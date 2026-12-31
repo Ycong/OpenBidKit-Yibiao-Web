@@ -82,6 +82,71 @@ test('HTML 表格显式 th 仍使用表头样式', async () => {
   assert.match(firstRow, /<w:shd[^>]*w:fill="EEF5FF"/);
 });
 
+test('工程附表导出按 appendix-specs 恢复行/列合并并保留当前正文文本', async () => {
+  const result = await buildDocxResult({
+    project_name: '附表合并测试',
+    appendix_specs: {
+      'app-1': {
+        node_id: 'app-1',
+        original_title: '附表一 设备表',
+        raw_text: '附表一 设备表',
+        tables_2d: [{
+          rows: [
+            [{ text: '序号', rowspan: 1, colspan: 1 }, { text: '设备名称', rowspan: 1, colspan: 2 }],
+            [{ text: '1', rowspan: 2, colspan: 1 }, { text: '挖掘机', rowspan: 1, colspan: 1 }, { text: '2', rowspan: 1, colspan: 1 }],
+            [{ text: '装载机', rowspan: 1, colspan: 1 }, { text: '1', rowspan: 1, colspan: 1 }],
+            [{ text: '合计', rowspan: 1, colspan: 1 }, { text: '—', rowspan: 1, colspan: 2 }],
+          ],
+          logical_col_count: 3,
+          header_row_count: 1,
+          has_total_row: true,
+        }],
+      },
+    },
+    outline: [{
+      id: 'app-1',
+      title: '拟投入本工程的主要施工设备表',
+      content: '| 序号 | 设备名称 | 规格型号 |\n| --- | --- | --- |\n| 1 | 挖掘机 | 2 |\n| 2 | 装载机 | 1 |\n| 合计 | — |  |',
+    }],
+  });
+
+  const documentXml = readZipEntry(result.buffer, 'word/document.xml');
+  assert.match(documentXml, /<w:gridSpan w:val="2"\/>/);
+  assert.match(documentXml, /<w:vMerge w:val="restart"\/>/);
+  assert.match(documentXml, /设备名称/);
+  assert.match(documentXml, /装载机/);
+  assert.match(documentXml, /合计/);
+  assert.doesNotMatch(documentXml, /规格型号/);
+  assert.equal(result.warnings.length, 0, result.warnings.join('；'));
+});
+
+test('工程附表与当前表格结构不一致时安全回退并告警', async () => {
+  const result = await buildDocxResult({
+    project_name: '附表结构回退测试',
+    appendix_specs: {
+      'app-1': {
+        node_id: 'app-1',
+        original_title: '附表一 设备表',
+        raw_text: '附表一 设备表',
+        tables_2d: [{
+          rows: [[{ text: '序号', rowspan: 1, colspan: 1 }]],
+          logical_col_count: 2,
+          header_row_count: 1,
+          has_total_row: false,
+        }],
+      },
+    },
+    outline: [{
+      id: 'app-1',
+      title: '设备表',
+      content: '| 序号 | 名称 |\n| --- | --- |\n| 1 | 挖掘机 |',
+    }],
+  });
+  const documentXml = readZipEntry(result.buffer, 'word/document.xml');
+  assert.match(documentXml, /挖掘机/);
+  assert.ok(result.warnings.some((warning) => warning.includes('与原表结构不一致') && warning.includes('未应用原表合并结构')));
+});
+
 test('yibiao-asset:// 配图按 base_dir 解析并嵌入 Word', async () => {
   const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-export-asset-'));
   try {
