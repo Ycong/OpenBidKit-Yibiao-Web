@@ -719,6 +719,31 @@ async function chatWithConfig(app: any, config: any, request: any): Promise<stri
   }
 }
 
+/**
+ * 为普通 chat 调用补 AI 诊断 attempt；JSON 调用已有各自的 attempt/repair 记录，避免重复。
+ * 只记录消息元数据、请求/响应字符数与错误分类，不落提示词正文。
+ */
+async function chatWithDiagnostics(request: any, run: () => Promise<string>): Promise<string> {
+  const reporter = request?.diagnostic?.reporter;
+  const traceId = request?.diagnostic?.context?.traceId;
+  const attemptId = reporter && traceId
+    ? await reporter.startAttempt(traceId, diagnosticRequestMeta(request, 'primary', 1))
+    : undefined;
+  try {
+    const content = await run();
+    if (reporter && attemptId) await reporter.completeAttempt(attemptId, { responseChars: String(content ?? '').length });
+    return content;
+  } catch (error: any) {
+    const issue = classifyDiagnosticError(error, 'request');
+    if (reporter && attemptId && traceId) await reporter.failAttempt(traceId, attemptId, issue, error?.raw_response_body);
+    throw error;
+  }
+}
+
+export function chatWithDiagnosticsForTest(request: any, run: () => Promise<string>): Promise<string> {
+  return chatWithDiagnostics(request, run);
+}
+
 // ---------- requestJson（带重试 + 修复） ----------
 
 async function repairJsonResponse(app: any, config: any, invalidContent: any, issues: string[], temperature: number, responseFormat: any, progressCallback: any, progressLabel: string, repairMessagesBuilder: any, logTitle: string, chat = chatWithConfig): Promise<string> {
@@ -1333,7 +1358,7 @@ export function getAiService(): AiService {
 
   singleton = {
     async chat(config: any, request: any): Promise<string> {
-      return enqueueTextRequest(request, async () => chatWithConfig(STUB_APP, config, request));
+      return enqueueTextRequest(request, async () => chatWithDiagnostics(request, () => chatWithConfig(STUB_APP, config, request)));
     },
     async requestJson(config: any, request: any): Promise<any> {
       return enqueueTextRequest(request, async () => collectJsonResponseWithConfig(STUB_APP, config, request));

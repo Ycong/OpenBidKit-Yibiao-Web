@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { collectJsonResponseWithConfigForTest, parseOrRepairJsonResponseWithConfigForTest } from './service';
+import { chatWithDiagnosticsForTest, collectJsonResponseWithConfigForTest, parseOrRepairJsonResponseWithConfigForTest } from './service';
 
 function reporterFixture() {
   const calls: Array<{ method: string; args: any[] }> = [];
@@ -80,4 +80,38 @@ test('instruments parseJsonResponseContent repair path', async () => {
   assert.equal(result.ok, true);
   assert.equal(calls.filter((call) => call.method === 'start').length, 2);
   assert.equal(calls.some((call) => call.method === 'fail' && call.args[2].stage === 'parse'), true);
+});
+
+test('records plain chat attempts with message metadata and response chars only', async () => {
+  const { reporter, calls } = reporterFixture();
+  const content = '生成的正文片段，不应写入诊断 attempts。';
+  const result = await chatWithDiagnosticsForTest({
+    messages: [{ role: 'system', content: 'TOP SECRET PROMPT' }, { role: 'user', content: '章节正文' }],
+    diagnostic: { context: { traceId: 'trace-chat', operation: 'content-generation' }, reporter },
+  }, async () => content);
+  assert.equal(result, content);
+  const start = calls.find((call) => call.method === 'start');
+  assert.equal(start?.args[0], 'trace-chat');
+  assert.deepEqual(start?.args[1].messageRoles, ['system', 'user']);
+  assert.equal(start?.args[1].messageCount, 2);
+  assert.equal(start?.args[1].requestChars, 'TOP SECRET PROMPT'.length + '章节正文'.length);
+  assert.equal(typeof start?.args[1].requestHash, 'string');
+  const complete = calls.find((call) => call.method === 'complete');
+  assert.equal(complete?.args[1].responseChars, content.length);
+  assert.equal(JSON.stringify(calls).includes('TOP SECRET PROMPT'), false);
+  assert.equal(JSON.stringify(calls).includes(content), false);
+});
+
+test('records failed plain chat request attempt and rethrows original error', async () => {
+  const { reporter, calls } = reporterFixture();
+  const upstream: any = new Error('rate limited');
+  upstream.status = 429;
+  await assert.rejects(chatWithDiagnosticsForTest({
+    messages: [{ role: 'user', content: 'generate' }],
+    diagnostic: { context: { traceId: 'trace-chat-fail', operation: 'content-generation' }, reporter },
+  }, async () => { throw upstream; }), /rate limited/);
+  const failure = calls.find((call) => call.method === 'fail');
+  assert.equal(failure?.args[0], 'trace-chat-fail');
+  assert.equal(failure?.args[2].stage, 'request');
+  assert.equal(failure?.args[2].code, 'AI_RATE_LIMITED');
 });
