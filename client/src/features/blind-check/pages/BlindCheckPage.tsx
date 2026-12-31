@@ -159,7 +159,7 @@ function errorMessage(error: unknown, fallback: string): string {
   return String(data?.error || (error instanceof Error ? error.message : '')) || fallback;
 }
 
-function TaskProgressPanel({ state }: { state: BlindCheckWebState }) {
+function TaskProgressPanel({ state, cancelingField, onCancel }: { state: BlindCheckWebState; cancelingField: BlindCheckTaskField | null; onCancel: (field: BlindCheckTaskField) => void }) {
   const items = TASK_ITEMS
     .map((item) => ({ ...item, task: state[item.field] }))
     .filter((item): item is (typeof TASK_ITEMS)[number] & { task: BlindCheckTaskState } => Boolean(item.task));
@@ -196,6 +196,18 @@ function TaskProgressPanel({ state }: { state: BlindCheckWebState }) {
                 开始 {task.started_at ? new Date(task.started_at).toLocaleString('zh-CN', { hour12: false }) : '-'}
                 {task.error ? ` · ${task.error}` : ''}
               </div>
+              {task.status === 'running' && (
+                <div className="mt-2 flex justify-end">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={cancelingField === item.field}
+                    onClick={() => onCancel(item.field)}
+                  >
+                    {cancelingField === item.field ? '正在取消…' : '取消任务'}
+                  </Button>
+                </div>
+              )}
               <div className="mt-2 grid max-h-[180px] gap-[3px] overflow-auto rounded-lg bg-surface-subtle px-2.5 py-2 text-xs leading-[1.55] text-ink-secondary">
                 {task.logs.length ? task.logs.map((log, index) => <div key={`${index}-${log}`}>{log}</div>) : <div>暂无日志</div>}
               </div>
@@ -737,6 +749,7 @@ export default function BlindCheckPage() {
   const [presets, setPresets] = useState<BlindCheckPreset[]>([]);
   const [loading, setLoading] = useState(true);
   const [localBusy, setLocalBusy] = useState<'upload' | 'check' | 'review' | 'fix' | 'download' | 'preset' | 'name' | 'extract' | 'credential' | null>(null);
+  const [cancelingField, setCancelingField] = useState<BlindCheckTaskField | null>(null);
   const [presetTab, setPresetTab] = useState<BlindCheckPresetTab>('page');
   const [resultTab, setResultTab] = useState<BlindCheckResultTab>('all');
   const [step, setStep] = useState<BlindCheckStep>('upload');
@@ -794,16 +807,85 @@ export default function BlindCheckPage() {
 
   useEffect(() => {
     if (activeProjectId == null) return;
+    const finishTask = async (field: BlindCheckTaskField, task: BlindCheckTaskState) => {
+      setCancelingField(null);
+      try {
+        const [next, list] = await Promise.all([
+          blindCheckApi.loadState(),
+          field === 'extractionTask' ? blindCheckApi.listPresets() : Promise.resolve([]),
+        ]);
+        applyState(next);
+        const label = TASK_ITEMS.find((item) => item.field === field)?.label || '任务';
+        if (task.status === 'error') {
+          showToast(task.error || `${label}失败`, 'error');
+          return;
+        }
+        if (field === 'extractionTask') {
+          setPresets(list);
+          const preset = list.find((item) => item.id === next.presetId) || list[0];
+          setPresetNameDraft(preset?.name || '');
+          setPresetTab('source');
+          void blindCheckApi.saveUiState({ presetTab: 'source' }).catch(() => undefined);
+          const stats = task.stats;
+          const notes: string[] = [];
+          if (stats?.fewFields) notes.push(`仅提取到 ${stats.fieldCount ?? 0} 项，请检查是否漏提`);
+          if ((stats?.unverified ?? 0) > 0) notes.push(`${stats?.unverified} 项依据待核对`);
+          if ((stats?.omissions ?? 0) > 0) notes.push(`${stats?.omissions} 项疑似漏提`);
+          showToast(
+            notes.length
+              ? `已生成预设「${stats?.presetName || preset?.name || '新预设'}」：${notes.join('；')}。请在 AI 提取说明及各页签逐项核对。`
+              : `已从招标文件生成预设「${stats?.presetName || preset?.name || '新预设'}」，共提取 ${stats?.fieldCount ?? 0} 项格式要求。`,
+            notes.length ? 'info' : 'success',
+          );
+          return;
+        }
+        if (field === 'checkTask') {
+          const summary = next.result?.summary;
+          if (next.result?.status === 'error') {
+            showToast(next.result.error || '暗标检查失败', 'error');
+            return;
+          }
+          showToast(
+            summary && summary.total
+              ? `检查完成：高风险 ${summary.high} 处、中风险 ${summary.medium} 处、低风险 ${summary.low} 处。`
+              : '检查完成，未发现问题。',
+            summary?.high ? 'info' : 'success',
+          );
+          return;
+        }
+        if (field === 'fixTask') {
+          if (next.fixResult?.status === 'error') {
+            showToast(next.fixResult.error || '暗标自动修复失败', 'error');
+            return;
+          }
+          if (next.fixResult?.agent?.status === 'error') {
+            showToast(`程序修复已完成，AI 修复未完成：${next.fixResult.agent.error || '未知原因'}`, 'info');
+            return;
+          }
+          showToast('自动修复完成，已生成修复副本', 'success');
+          return;
+        }
+        if (field === 'reviewTask') {
+          if (next.review?.status === 'error') {
+            showToast(next.review.error || 'AI 复核失败', 'error');
+            return;
+          }
+          showToast('AI 复核完成', 'success');
+        }
+      } catch (error) {
+        showToast(errorMessage(error, '刷新暗标检查状态失败'), 'error');
+      }
+    };
     const unsubscribe = sseManager.subscribe('blind-check', (payload) => {
       const event = payload as { field?: BlindCheckTaskField; task?: BlindCheckTaskState };
       if (!event?.field || !event.task || !TASK_ITEMS.some((item) => item.field === event.field)) return;
       setState((current) => ({ ...current, [event.field!]: event.task }));
       if (event.task.status !== 'running') {
-        void blindCheckApi.loadState().then((next) => setState(next)).catch(() => undefined);
+        void finishTask(event.field, event.task);
       }
     });
     return unsubscribe;
-  }, [activeProjectId]);
+  }, [activeProjectId, applyState, showToast]);
 
   useEffect(() => {
     if (activePreset) setPresetNameDraft(activePreset.name);
@@ -938,26 +1020,11 @@ export default function BlindCheckPage() {
     setSourceDialogOpen(false);
     setLocalBusy('extract');
     try {
-      const result = source === 'file' && file
+      const { task } = source === 'file' && file
         ? await blindCheckApi.extractPresetFile(file)
         : await blindCheckApi.extractPreset();
-      setPresets((current) => {
-        const exists = current.some((preset) => preset.id === result.preset.id);
-        return exists ? current.map((preset) => (preset.id === result.preset.id ? result.preset : preset)) : [...current, result.preset];
-      });
-      applyState(result.state);
-      setPresetTab('source');
-      setPresetNameDraft(result.preset.name);
-      void blindCheckApi.saveUiState({ presetTab: 'source' }).catch(() => undefined);
-      const notes: string[] = [];
-      if (result.fewFields) notes.push(`仅提取到 ${result.fieldCount} 项，请检查是否漏提`);
-      if (result.unverified > 0) notes.push(`${result.unverified} 项依据待核对`);
-      if (result.omissions > 0) notes.push(`${result.omissions} 项疑似漏提`);
-      if (notes.length) {
-        showToast(`已生成预设「${result.preset.name}」：${notes.join('；')}。请在 AI 提取说明及各页签逐项核对。`, 'info');
-      } else {
-        showToast(`已从招标文件生成预设「${result.preset.name}」，共提取 ${result.fieldCount} 项格式要求。`, 'success');
-      }
+      setState((current) => ({ ...current, extractionTask: task }));
+      showToast('AI 预设提取任务已在后台启动', 'success');
     } catch (error) {
       showToast(errorMessage(error, '从招标文件提取格式要求失败'), 'error');
     } finally {
@@ -1029,16 +1096,11 @@ export default function BlindCheckPage() {
     if (!state.file) return;
     setLocalBusy('check');
     try {
-      const next = await blindCheckApi.runCheck();
-      applyState(next);
+      const { task } = await blindCheckApi.runCheck();
+      setState((current) => ({ ...current, checkTask: task }));
       setStep('results');
       void blindCheckApi.saveUiState({ step: 'results' }).catch(() => undefined);
-      if (next.result.status === 'error') {
-        showToast(next.result.error || '暗标检查失败', 'error');
-      } else {
-        const summary = next.result.summary;
-        showToast(summary && summary.total ? `检查完成：高风险 ${summary.high} 处、中风险 ${summary.medium} 处、低风险 ${summary.low} 处。` : '检查完成，未发现问题。', summary?.high ? 'info' : 'success');
-      }
+      showToast('暗标检查任务已在后台启动', 'success');
     } catch (error) {
       showToast(errorMessage(error, '启动暗标检查失败'), 'error');
     } finally {
@@ -1049,12 +1111,11 @@ export default function BlindCheckPage() {
   const runReview = async () => {
     setLocalBusy('review');
     try {
-      const next = await blindCheckApi.runReview();
-      applyState(next);
+      const { task } = await blindCheckApi.runReview();
+      setState((current) => ({ ...current, reviewTask: task }));
       setStep('results');
       void blindCheckApi.saveUiState({ step: 'results' }).catch(() => undefined);
-      if (next.review?.status === 'error') showToast(next.review.error || 'AI 复核失败', 'error');
-      else showToast('AI 复核完成', 'success');
+      showToast('AI 复核任务已在后台启动', 'success');
     } catch (error) {
       showToast(errorMessage(error, 'AI 复核失败'), 'error');
     } finally {
@@ -1088,17 +1149,31 @@ export default function BlindCheckPage() {
     if (!state.file || (state.fixRules.length === 0 && !ai)) return;
     setLocalBusy('fix');
     try {
-      const next = await blindCheckApi.runFix({ fixRules: state.fixRules, ai });
-      applyState(next);
+      const { task } = await blindCheckApi.runFix({ fixRules: state.fixRules, ai });
+      setState((current) => ({ ...current, fixTask: task }));
       setStep('fix');
       void blindCheckApi.saveUiState({ step: 'fix' }).catch(() => undefined);
-      if (next.fixResult.status === 'error') showToast(next.fixResult.error || '暗标自动修复失败', 'error');
-      else if (next.fixResult.agent?.status === 'error') showToast(`程序修复已完成，AI 修复未完成：${next.fixResult.agent.error || '未知原因'}`, 'info');
-      else showToast('自动修复完成，已生成修复副本', 'success');
+      showToast('暗标自动修复任务已在后台启动', 'success');
     } catch (error) {
       showToast(errorMessage(error, '启动暗标自动修复失败'), 'error');
     } finally {
       setLocalBusy(null);
+    }
+  };
+
+  const cancelTask = async (field: BlindCheckTaskField) => {
+    if (cancelingField) return;
+    setCancelingField(field);
+    try {
+      const result = await blindCheckApi.cancelTask(field);
+      if (!result.cancelled.length) setCancelingField(null);
+      showToast(
+        result.cancelled.length ? '已请求取消任务，等待服务端停止' : result.message || '没有正在运行的任务',
+        'info',
+      );
+    } catch (error) {
+      setCancelingField(null);
+      showToast(errorMessage(error, '取消任务失败'), 'error');
     }
   };
 
@@ -1203,7 +1278,7 @@ export default function BlindCheckPage() {
 
       {loading ? <div className={EMPTY_BOX}>正在读取暗标检查状态…</div> : null}
 
-      <TaskProgressPanel state={state} />
+      <TaskProgressPanel state={state} cancelingField={cancelingField} onCancel={(field) => void cancelTask(field)} />
 
       {step === 'upload' && !loading && (
         <Card className={PANEL}>

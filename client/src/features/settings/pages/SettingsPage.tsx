@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { InputWithAction, useToast } from '../../../shared/ui';
+import { useConfirm } from '../../../shared/ui/useConfirm';
 import { Button, Card, Input, Select, Tabs, WorkflowActionBar, type WorkflowActionGroup } from '../../../shared/ui/primitives';
 import { useSystemSettings, useSaveSystemSettings } from '../../../shared/api/system-settings';
 import { useAuth } from '../../../shared/api/auth';
@@ -10,6 +11,9 @@ import logoUrl from '../../../../assets/icon_256.png';
 import type { AgentModeScenariosConfig, AiRequestMode, ClientConfig, ConfiguredTextModelProvider, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelSize, ImageModelStatus, TextModelConfig, TextModelProfiles, TextModelProvider } from '../../../shared/types';
 import type { SettingsPageState } from '../types';
 import { AiDiagnosticsPanel } from '../components/AiDiagnosticsPanel';
+import { fetchModelInfo, type ModelInfo } from '../../../shared/api/config';
+import { aiApi } from '../../../shared/api/ai';
+import { cleanStorage, getStorageUsage, type StorageUsage } from '../../../shared/api/admin';
 
 type SettingsTab = 'basic' | 'general' | 'text-model' | 'image-model' | 'file-parser' | 'agent' | 'ai-diagnostics';
 type AgentSelfCheckUiStatus = 'untested' | 'checking' | 'normal' | 'busy' | 'error';
@@ -102,12 +106,15 @@ const DEFAULT_JEV_MODEL_NAME = 'jev-latest';
 const DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT = 400000;
 const DEFAULT_TEXT_CONCURRENCY_LIMIT = 10;
 const DEFAULT_TEXT_REQUEST_QUEUE_LIMIT = 24;
+const DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT = 128000;
+const DEFAULT_TEXT_TEMPERATURE = 0.7;
+const COMMON_REASONING_EFFORTS = ['low', 'medium', 'high'];
 
 const textProviderDefaults: Record<ConfiguredTextModelProvider, TextModelConfig> = {
-  volcengine: { api_key: '', base_url: 'https://ark.cn-beijing.volces.com/api/v3', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
-  deepseek: { api_key: '', base_url: 'https://api.deepseek.com', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
-  longcat: { api_key: '', base_url: 'https://api.longcat.chat/openai/v1', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
-  custom: { api_key: '', base_url: '', model_name: '', multimodal_enabled: false, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
+  volcengine: { api_key: '', base_url: 'https://ark.cn-beijing.volces.com/api/v3', model_name: '', multimodal_enabled: false, reasoning_effort: '', output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT, temperature_enabled: false, temperature: DEFAULT_TEXT_TEMPERATURE, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
+  deepseek: { api_key: '', base_url: 'https://api.deepseek.com', model_name: '', multimodal_enabled: false, reasoning_effort: '', output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT, temperature_enabled: false, temperature: DEFAULT_TEXT_TEMPERATURE, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
+  longcat: { api_key: '', base_url: 'https://api.longcat.chat/openai/v1', model_name: '', multimodal_enabled: false, reasoning_effort: '', output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT, temperature_enabled: false, temperature: DEFAULT_TEXT_TEMPERATURE, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
+  custom: { api_key: '', base_url: '', model_name: '', multimodal_enabled: false, reasoning_effort: '', output_token_limit: DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT, temperature_enabled: false, temperature: DEFAULT_TEXT_TEMPERATURE, context_length_limit: DEFAULT_TEXT_CONTEXT_LENGTH_LIMIT, concurrency_limit: DEFAULT_TEXT_CONCURRENCY_LIMIT, request_mode: 'stream' },
 };
 
 const textProviderApiKeyUrls: Partial<Record<ConfiguredTextModelProvider, string>> = {
@@ -136,6 +143,17 @@ function normalizeTextConcurrencyLimit(value?: number | string): number {
   return Number.isFinite(number) && number > 0 ? Math.round(number) : DEFAULT_TEXT_CONCURRENCY_LIMIT;
 }
 
+function normalizeTextOutputTokenLimit(value?: number | string): number {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : DEFAULT_TEXT_OUTPUT_TOKEN_LIMIT;
+}
+
+function normalizeTextTemperature(value?: number | string): number {
+  if (value === '' || value === undefined) return DEFAULT_TEXT_TEMPERATURE;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= 2 ? number : DEFAULT_TEXT_TEMPERATURE;
+}
+
 function parseTextContextLengthInput(value: string): number | '' {
   if (value === '') return '';
   const number = Number(value);
@@ -146,6 +164,26 @@ function parseTextConcurrencyLimitInput(value: string): number | '' {
   if (value === '') return '';
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(1, Math.round(number)) : '';
+}
+
+function parseTextOutputTokenInput(value: string): number | '' {
+  if (value === '') return '';
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(1, Math.floor(number)) : '';
+}
+
+function parseTextTemperatureInput(value: string): number | '' {
+  if (value === '') return '';
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(2, Math.max(0, number)) : '';
+}
+
+function formatStorageBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
 }
 
 function normalizeTextRequestQueueLimit(value?: number | string): number {
@@ -167,6 +205,10 @@ function normalizeTextModelProfile(provider: ConfiguredTextModelProvider, profil
     base_url: baseUrl,
     model_name: profile?.model_name ?? defaults.model_name,
     multimodal_enabled: profile?.multimodal_enabled ?? defaults.multimodal_enabled,
+    reasoning_effort: String(profile?.reasoning_effort ?? defaults.reasoning_effort ?? '').trim(),
+    output_token_limit: normalizeTextOutputTokenLimit(profile?.output_token_limit ?? defaults.output_token_limit),
+    temperature_enabled: profile?.temperature_enabled === undefined ? defaults.temperature_enabled : Boolean(profile.temperature_enabled),
+    temperature: normalizeTextTemperature(profile?.temperature ?? defaults.temperature),
     context_length_limit: normalizeTextContextLengthLimit(profile?.context_length_limit ?? defaults.context_length_limit),
     concurrency_limit: normalizeTextConcurrencyLimit(profile?.concurrency_limit ?? defaults.concurrency_limit),
     request_mode: normalizeAiRequestMode(profile?.request_mode ?? defaults.request_mode),
@@ -195,6 +237,10 @@ function textProfileFromState(textModel: SettingsPageState['textModel']): TextMo
     base_url: textModel.provider === 'custom' ? textModel.base_url : textProviderDefaults[textModel.provider].base_url,
     model_name: textModel.model_name,
     multimodal_enabled: textModel.multimodal_enabled,
+    reasoning_effort: String(textModel.reasoning_effort || '').trim(),
+    output_token_limit: normalizeTextOutputTokenLimit(textModel.output_token_limit),
+    temperature_enabled: Boolean(textModel.temperature_enabled),
+    temperature: normalizeTextTemperature(textModel.temperature),
     context_length_limit: normalizeTextContextLengthLimit(textModel.context_length_limit),
     concurrency_limit: normalizeTextConcurrencyLimit(textModel.concurrency_limit),
     request_mode: textModel.request_mode,
@@ -505,7 +551,14 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
   const [testingImageModel, setTestingImageModel] = useState(false);
   const [imageTestPreview, setImageTestPreview] = useState<{ src: string; title: string } | null>(null);
   const [selfCheckReport, setSelfCheckReport] = useState<AgentSelfCheckReport | null>(null);
+  const [modelInfo, setModelInfo] = useState<ModelInfo | null>(null);
+  const [probingModelInfo, setProbingModelInfo] = useState(false);
+  const [testingJev, setTestingJev] = useState(false);
+  const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [storageCleaning, setStorageCleaning] = useState(false);
   const { showToast } = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
 
@@ -526,6 +579,25 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
   useEffect(() => {
     void loadTextConfig();
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'general' || !isAdmin) return;
+    let canceled = false;
+    setStorageLoading(true);
+    void getStorageUsage()
+      .then((usage) => {
+        if (!canceled) setStorageUsage(usage);
+      })
+      .catch((error) => {
+        if (!canceled) showToast(error instanceof Error ? error.message : '读取存储用量失败', 'error');
+      })
+      .finally(() => {
+        if (!canceled) setStorageLoading(false);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [activeTab, isAdmin, showToast]);
 
   // 基本设置：服务端配置首次载入（或保存后刷新）时，同步到本地草稿。
   useEffect(() => {
@@ -619,6 +691,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
         },
       }));
       setSavedConfig(config);
+      setModelInfo(null);
       onDeveloperModeChange?.(Boolean(config.developer_mode));
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : '加载客户端配置失败';
@@ -650,6 +723,10 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       base_url: activeTextProfile.base_url,
       model_name: activeTextProfile.model_name,
       multimodal_enabled: activeTextProfile.multimodal_enabled,
+      reasoning_effort: activeTextProfile.reasoning_effort,
+      output_token_limit: activeTextProfile.output_token_limit,
+      temperature_enabled: activeTextProfile.temperature_enabled,
+      temperature: activeTextProfile.temperature,
       context_length_limit: activeTextProfile.context_length_limit,
       concurrency_limit: activeTextProfile.concurrency_limit,
       request_mode: activeTextProfile.request_mode,
@@ -759,6 +836,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
 
   const updateTextModelProvider = (provider: TextModelProvider) => {
     setTextModels([]);
+    setModelInfo(null);
     setState((prev) => ({
       ...prev,
       textModelProfiles: {
@@ -775,6 +853,9 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
   const updateTextModelConfig = (partial: Partial<Omit<SettingsPageState['textModel'], 'provider'>>, options: { clearModels?: boolean } = {}) => {
     if (options.clearModels) {
       setTextModels([]);
+    }
+    if (Object.prototype.hasOwnProperty.call(partial, 'model_name')) {
+      setModelInfo(null);
     }
 
     setState((prev) => ({
@@ -847,6 +928,93 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       showToast(error instanceof Error ? error.message : '测试失败', 'error');
     } finally {
       setTestingTextModel(false);
+    }
+  };
+
+  const probeTextModelInfo = async () => {
+    const modelName = state.textModel.model_name.trim();
+    if (!modelName) {
+      showToast('请先填写文本模型名称', 'info');
+      return;
+    }
+    setProbingModelInfo(true);
+    try {
+      const result = await fetchModelInfo(modelName);
+      if (!result.success || !result.model) {
+        showToast(result.message || '未获取到模型信息，请手动填写参数', 'info');
+        return;
+      }
+      const info = result.model;
+      setModelInfo(info);
+      updateTextModelConfig({
+        context_length_limit: info.context > 0 ? info.context : state.textModel.context_length_limit,
+        output_token_limit: info.output > 0 ? info.output : state.textModel.output_token_limit,
+        concurrency_limit: info.concurrencyLimit > 0 ? info.concurrencyLimit : state.textModel.concurrency_limit,
+        request_mode: info.requestMode,
+        multimodal_enabled: info.imageInputStatus === 'supported'
+          ? true
+          : info.imageInputStatus === 'unsupported' ? false : state.textModel.multimodal_enabled,
+        temperature_enabled: info.temperatureStatus === 'unsupported' ? false : state.textModel.temperature_enabled,
+        reasoning_effort: state.textModel.reasoning_effort || info.reasoningEfforts[0] || '',
+      });
+      showToast('已根据模型信息回填上下文、输出上限、并发与思考强度等参数', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '获取模型信息失败', 'error');
+    } finally {
+      setProbingModelInfo(false);
+    }
+  };
+
+  const testJevConnection = async () => {
+    setTestingJev(true);
+    try {
+      const result = await aiApi.testJev({
+        baseUrl: state.jev.base_url.trim(),
+        modelName: state.jev.model_name.trim(),
+        apiKey: state.jev.api_key.trim(),
+      });
+      if (result.success) {
+        const probability = typeof result.probability === 'number' ? `（概率 ${result.probability.toFixed(3)}）` : '';
+        showToast(`${result.message || 'Jev 连接测试成功'}${probability}`, 'success');
+      } else {
+        showToast(result.message || 'Jev 连接测试失败', 'error');
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Jev 连接测试失败', 'error');
+    } finally {
+      setTestingJev(false);
+    }
+  };
+
+  const refreshStorageUsage = async () => {
+    setStorageLoading(true);
+    try {
+      setStorageUsage(await getStorageUsage());
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '读取存储用量失败', 'error');
+    } finally {
+      setStorageLoading(false);
+    }
+  };
+
+  const handleCleanStorage = async () => {
+    if (storageCleaning) return;
+    const accepted = await confirm({
+      title: '清理缓存与诊断日志',
+      description: '将清空 Agent 缓存和 AI 任务诊断日志，不会删除项目工作区、资信库或共享资料。是否继续？',
+      confirmText: '确认清理',
+      danger: true,
+    });
+    if (!accepted) return;
+    setStorageCleaning(true);
+    try {
+      const result = await cleanStorage();
+      setStorageUsage(result.usage);
+      showToast(result.message || `已释放 ${formatStorageBytes(result.freedBytes)}`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '清理缓存与诊断日志失败', 'error');
+    } finally {
+      setStorageCleaning(false);
     }
   };
 
@@ -1422,6 +1590,49 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
         </Card>
       )}
 
+      {activeTab === 'general' && isAdmin && (
+        <Card className="overflow-hidden">
+          <div className={SETTINGS_SECTION_TITLE}>
+            <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
+            <h3 className="text-lg font-semibold text-ink">存储用量与清理</h3>
+          </div>
+          <div className="grid gap-4 border-t border-line px-5 py-5 min-[861px]:px-9">
+            {storageLoading && !storageUsage ? (
+              <span className="text-sm text-ink-secondary">正在读取存储用量…</span>
+            ) : storageUsage ? (
+              <>
+                <div className="flex flex-col items-start justify-between gap-3 min-[861px]:flex-row min-[861px]:items-center">
+                  <div className="grid gap-1">
+                    <strong className="text-[17px] font-semibold text-ink">数据目录总用量：{formatStorageBytes(storageUsage.totalBytes)}</strong>
+                    <span className="text-sm text-ink-secondary">可安全清理的缓存/诊断日志：{formatStorageBytes(storageUsage.cleanableBytes)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Button variant="secondary" size="lg" onClick={() => void refreshStorageUsage()} disabled={storageLoading || storageCleaning}>
+                      {storageLoading ? '刷新中…' : '刷新用量'}
+                    </Button>
+                    <Button variant="secondary" size="lg" onClick={() => void handleCleanStorage()} disabled={storageLoading || storageCleaning || storageUsage.cleanableBytes <= 0}>
+                      {storageCleaning ? '清理中…' : '清理缓存与诊断日志'}
+                    </Button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 min-[861px]:grid-cols-3 min-[1101px]:grid-cols-6">
+                  {storageUsage.categories.map((category) => (
+                    <div key={category.key} className="grid gap-1 rounded-lg border border-line bg-surface-subtle px-3 py-2.5">
+                      <span className="text-xs text-ink-secondary">{category.label}</span>
+                      <strong className="text-sm tabular-nums text-ink">{formatStorageBytes(category.bytes)}</strong>
+                      <small className="text-[11px] text-ink-muted">{category.files} 个文件{category.cleanable ? ' · 可清理' : ''}</small>
+                    </div>
+                  ))}
+                </div>
+                <span className="break-all text-xs text-ink-secondary">数据目录：{storageUsage.dataDir}</span>
+              </>
+            ) : (
+              <span className="text-sm text-ink-secondary">暂未读取到存储用量。</span>
+            )}
+          </div>
+        </Card>
+      )}
+
       {activeTab === 'text-model' && (
         <Card className="overflow-hidden">
           <div className={SETTINGS_SECTION_TITLE}>
@@ -1509,6 +1720,22 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 </Button>
               </div>
             </label>
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
+                <strong>模型信息探测</strong>
+                <span>
+                  {modelInfo
+                    ? `已探测：思考强度 ${modelInfo.reasoningEfforts.length ? modelInfo.reasoningEfforts.join(' / ') : '未提供'}；温度${modelInfo.temperatureStatus === 'supported' ? '支持' : modelInfo.temperatureStatus === 'unsupported' ? '不支持' : '未知'}；图片输入${modelInfo.imageInputStatus === 'supported' ? '支持' : modelInfo.imageInputStatus === 'unsupported' ? '不支持' : '未知'}。`
+                    : '按模型名称查询信息缓存，并自动回填上下文、输出上限、并发、请求方式与思考强度。'}
+                </span>
+              </div>
+              <div className="flex items-center justify-end gap-3 max-[860px]:justify-start">
+                <Button variant="secondary" size="lg" onClick={() => void probeTextModelInfo()} disabled={probingModelInfo || !state.textModel.model_name.trim()}>
+                  {probingModelInfo && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {probingModelInfo ? '探测中…' : '探测并回填参数'}
+                </Button>
+              </div>
+            </div>
             <label className={SETTINGS_ROW}>
               <div className={SETTINGS_ROW_COPY}>
                 <strong>上下文长度限制</strong>
@@ -1582,6 +1809,68 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 ))}
               </Select>
             </label>
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
+                <strong>思考强度</strong>
+                <span>留空表示不向上游发送 reasoning_effort；可选值会结合模型探测结果展示</span>
+              </div>
+              <Select className={SETTINGS_CONTROL}
+                value={state.textModel.reasoning_effort}
+                onChange={(event) => updateTextModelConfig({ reasoning_effort: event.target.value })}
+              >
+                {Array.from(new Set(['', ...(modelInfo?.reasoningEfforts?.length ? modelInfo.reasoningEfforts : COMMON_REASONING_EFFORTS), state.textModel.reasoning_effort || ''])).map((effort) => (
+                  <option value={effort} key={effort || 'default'}>{effort || '不传（使用模型默认）'}</option>
+                ))}
+              </Select>
+            </label>
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
+                <strong>输出 Token 上限</strong>
+                <span>单次文本请求的最大输出 token；留空或非法值保存时回退为 128000</span>
+              </div>
+              <Input className={SETTINGS_CONTROL}
+                type="number"
+                min={1}
+                step={1}
+                value={state.textModel.output_token_limit}
+                placeholder="128000"
+                onChange={(event) => updateTextModelConfig({ output_token_limit: parseTextOutputTokenInput(event.target.value) })}
+              />
+            </label>
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
+                <strong>启用温度参数</strong>
+                <span>{modelInfo?.temperatureStatus === 'unsupported' ? '当前模型信息标记为不支持温度参数，已自动关闭。' : '关闭时不向上游发送 temperature，使用服务端默认行为'}</span>
+              </div>
+              <span className={SETTINGS_SWITCH}>
+                <input
+                  type="checkbox"
+                  className={SETTINGS_SWITCH_INPUT}
+                  aria-label="启用温度参数"
+                  checked={state.textModel.temperature_enabled}
+                  disabled={modelInfo?.temperatureStatus === 'unsupported'}
+                  onChange={(event) => updateTextModelConfig({ temperature_enabled: event.target.checked })}
+                />
+                <span className={SETTINGS_SWITCH_TRACK} aria-hidden="true" />
+                <span className={SETTINGS_SWITCH_THUMB} aria-hidden="true" />
+              </span>
+            </label>
+            <label className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
+                <strong>温度</strong>
+                <span>合法范围 0–2；仅在启用温度参数时随请求发送</span>
+              </div>
+              <Input className={SETTINGS_CONTROL}
+                type="number"
+                min={0}
+                max={2}
+                step={0.1}
+                value={state.textModel.temperature}
+                placeholder="0.7"
+                disabled={!state.textModel.temperature_enabled || modelInfo?.temperatureStatus === 'unsupported'}
+                onChange={(event) => updateTextModelConfig({ temperature: parseTextTemperatureInput(event.target.value) })}
+              />
+            </label>
           </div>
         </Card>
       )}
@@ -1642,6 +1931,23 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 onAction={() => setState((prev) => ({ ...prev, jev: { ...prev.jev, base_url: DEFAULT_JEV_BASE_URL } }))}
               />
             </label>
+            <div className={SETTINGS_ROW}>
+              <div className={SETTINGS_ROW_COPY}>
+                <strong>连接测试</strong>
+                <span>使用当前填写的地址、模型名称与 API Key 发起测试，不会保存未提交的配置</span>
+              </div>
+              <div className="flex items-center justify-end gap-3 max-[860px]:justify-start">
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => void testJevConnection()}
+                  disabled={!isAdmin || testingJev || !state.jev.base_url.trim() || !state.jev.model_name.trim() || !state.jev.api_key.trim()}
+                >
+                  {testingJev && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {testingJev ? '测试中…' : '测试 Jev 连接'}
+                </Button>
+              </div>
+            </div>
           </div>
         </Card>
       )}
@@ -2002,6 +2308,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
       {activeTab === 'ai-diagnostics' && user?.role === 'admin' && <AiDiagnosticsPanel />}
 
       </div>
+      {confirmDialog}
       <WorkflowActionBar
         groups={settingsToolbarGroups}
         status={canSaveActiveTab ? (activeTabDirty ? '当前设置有未保存修改' : '当前设置已保存') : undefined}

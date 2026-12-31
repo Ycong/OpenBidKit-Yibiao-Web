@@ -190,18 +190,38 @@ export function createDuplicateAnalysisRunner(deps: DuplicateAnalysisRunnerDeps 
     };
 
     const runPipeline = deps.runPipeline || runDuplicatePipelineInWorker;
-    const finalStatus = await runPipeline({
-      input: {
-        workspaceDir: paths.workspaceDir,
-        contentDir: paths.duplicateCheckContentDir,
-        tenderFiles,
-        bidFiles,
-      },
-      signal: ctx.taskControl.signal,
-      onSection: async (section, partial) => {
-        await updateAnalysisSection(workspaceStore, section, partial, notify, isCurrent);
-      },
-    });
+    let finalStatus: 'success' | 'error';
+    try {
+      finalStatus = await runPipeline({
+        input: {
+          workspaceDir: paths.workspaceDir,
+          contentDir: paths.duplicateCheckContentDir,
+          tenderFiles,
+          bidFiles,
+        },
+        signal: ctx.taskControl.signal,
+        onSection: async (section, partial) => {
+          await updateAnalysisSection(workspaceStore, section, partial, notify, isCurrent);
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error && error.message ? error.message : String(error || '标书查重分析失败');
+      if (await isCurrent()) {
+        const currentState = (await workspaceStore.loadDuplicateCheck()) || {};
+        const patch: Record<string, unknown> = {};
+        for (const sectionKey of ['metadataAnalysis', 'outlineAnalysis', 'contentAnalysis', 'imageAnalysis'] as const) {
+          const section = currentState[sectionKey] as Record<string, unknown> | undefined;
+          if (section && section.status !== 'success' && section.status !== 'error') {
+            patch[sectionKey] = { ...section, status: 'error', progress: analysisProgress(section), message, updated_at: now() };
+          }
+        }
+        if (Object.keys(patch).length) {
+          const nextState = await workspaceStore.updateDuplicateCheck(patch);
+          await updateTask({ status: 'running', logs: [message] }, nextState as unknown as boolean);
+        }
+      }
+      throw error;
+    }
 
     const doneLog = finalStatus === 'success' ? '标书查重分析完成。' : '标书查重分析完成，部分结果失败。';
     const finalTask = await updateTask({ status: finalStatus, progress: 100, logs: [doneLog] });

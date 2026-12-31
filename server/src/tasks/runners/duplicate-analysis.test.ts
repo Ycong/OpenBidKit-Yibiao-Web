@@ -102,3 +102,19 @@ test('查重 runner：四小节均成功且签名一致时跳过流水线', asyn
   assert.equal(state().analysisTask?.status, 'success');
   assert.match(String(updates.at(-1)?.logs?.[0] || ''), /无需重复分析/);
 });
+
+test('查重 runner：取消/流水线抛错时未完成小节写入 error 并继续向上抛出', async () => {
+  const { ctx, state } = makeContext(payload);
+  const runner = createDuplicateAnalysisRunner({
+    runPipeline: async (options) => {
+      await options.onSection('metadataAnalysis', { status: 'success', progress: 100, message: '元数据分析完成' });
+      throw Object.assign(new Error('用户取消标书查重分析任务'), { code: 'TASK_CANCELLED' });
+    },
+  });
+  await assert.rejects(() => runner(ctx), /用户取消标书查重分析任务/);
+  assert.equal(state().metadataAnalysis?.status, 'success');
+  assert.equal(state().outlineAnalysis?.status, 'error');
+  assert.equal(state().contentAnalysis?.status, 'error');
+  assert.equal(state().imageAnalysis?.status, 'error');
+  assert.match(String(state().outlineAnalysis?.message || ''), /用户取消/);
+});

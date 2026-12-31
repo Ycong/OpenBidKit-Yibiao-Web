@@ -4,6 +4,7 @@ import type {
   BlindCheckCredentialWord,
   BlindCheckPreset,
   BlindCheckProfile,
+  BlindCheckTaskState,
   BlindCheckTenderSources,
   BlindCheckWorkspaceState,
 } from '../../features/blind-check/types';
@@ -29,7 +30,18 @@ export interface BlindCheckPresetExtractionResult {
   fewFields: boolean;
 }
 
-const LONG_TIMEOUT = 15 * 60 * 1000;
+export interface BlindCheckTaskStartResult {
+  ok: boolean;
+  task: BlindCheckTaskState;
+}
+
+export interface BlindCheckCancelResult {
+  ok: boolean;
+  cancelled: string[];
+  message: string;
+}
+
+export type BlindCheckTaskField = 'checkTask' | 'reviewTask' | 'fixTask' | 'extractionTask';
 
 export const blindCheckApi = {
   loadState(): Promise<BlindCheckWebState> {
@@ -64,13 +76,13 @@ export const blindCheckApi = {
   tenderSources(): Promise<BlindCheckTenderSources> {
     return http.get<BlindCheckTenderSources>('/blind-check/tender-sources').then((res) => res.data);
   },
-  extractPreset(): Promise<BlindCheckPresetExtractionResult> {
-    return http.post<BlindCheckPresetExtractionResult>('/blind-check/extract-preset', {}, { timeout: LONG_TIMEOUT }).then((res) => res.data);
+  extractPreset(): Promise<BlindCheckTaskStartResult> {
+    return http.post<BlindCheckTaskStartResult>('/blind-check/extract-preset', {}).then((res) => res.data);
   },
-  extractPresetFile(file: File): Promise<BlindCheckPresetExtractionResult> {
+  extractPresetFile(file: File): Promise<BlindCheckTaskStartResult> {
     const form = new FormData();
     form.append('file', file, file.name);
-    return http.post<BlindCheckPresetExtractionResult>('/blind-check/extract-preset-file', form, { timeout: LONG_TIMEOUT }).then((res) => res.data);
+    return http.post<BlindCheckTaskStartResult>('/blind-check/extract-preset-file', form, { timeout: 120000 }).then((res) => res.data);
   },
   updatePreset(presetId: string, patch: { name?: string; description?: string; profile?: BlindCheckProfile }): Promise<BlindCheckWebState> {
     return http.post<BlindCheckWebState>(`/blind-check/presets/${encodeURIComponent(presetId)}`, patch).then((res) => res.data);
@@ -78,14 +90,17 @@ export const blindCheckApi = {
   deletePreset(presetId: string): Promise<BlindCheckWebState> {
     return http.delete<BlindCheckWebState>(`/blind-check/presets/${encodeURIComponent(presetId)}`).then((res) => res.data);
   },
-  runCheck(): Promise<BlindCheckWebState> {
-    return http.post<BlindCheckWebState>('/blind-check/run-check', {}, { timeout: LONG_TIMEOUT }).then((res) => res.data);
+  runCheck(): Promise<BlindCheckTaskStartResult> {
+    return http.post<BlindCheckTaskStartResult>('/blind-check/run-check', {}).then((res) => res.data);
   },
-  runReview(): Promise<BlindCheckWebState> {
-    return http.post<BlindCheckWebState>('/blind-check/run-review', {}, { timeout: LONG_TIMEOUT }).then((res) => res.data);
+  runReview(): Promise<BlindCheckTaskStartResult> {
+    return http.post<BlindCheckTaskStartResult>('/blind-check/run-review', {}).then((res) => res.data);
   },
-  runFix(payload: { fixRules?: string[]; ai?: boolean } = {}): Promise<BlindCheckWebState> {
-    return http.post<BlindCheckWebState>('/blind-check/run-fix', payload, { timeout: LONG_TIMEOUT }).then((res) => res.data);
+  runFix(payload: { fixRules?: string[]; ai?: boolean } = {}): Promise<BlindCheckTaskStartResult> {
+    return http.post<BlindCheckTaskStartResult>('/blind-check/run-fix', payload).then((res) => res.data);
+  },
+  cancelTask(field: BlindCheckTaskField): Promise<BlindCheckCancelResult> {
+    return http.post<BlindCheckCancelResult>('/blind-check/cancel', { field }).then((res) => res.data);
   },
   async downloadFixedDocument(): Promise<{ blob: Blob; fileName: string }> {
     const response = await http.get<Blob>('/blind-check/fixed-document', { responseType: 'blob', timeout: 120000 });

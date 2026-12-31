@@ -1,9 +1,11 @@
 import type { AgentModeScenariosConfig, ConfiguredTextModelProvider, FileParserConfig, ImageModelConfig, ImageModelProfiles, TextModelConfig, TextModelProfiles } from '../../shared/types';
 
 export interface SettingsPageState {
-  textModel: Omit<TextModelConfig, 'context_length_limit' | 'concurrency_limit'> & {
+  textModel: Omit<TextModelConfig, 'context_length_limit' | 'concurrency_limit' | 'output_token_limit' | 'temperature'> & {
     context_length_limit: number | '';
     concurrency_limit: number | '';
+    output_token_limit: number | '';
+    temperature: number | '';
     provider: ConfiguredTextModelProvider;
   };
   textModelProfiles: TextModelProfiles;

@@ -21,6 +21,7 @@ import { getAgentStatus, restartAgent, runAgentSelfCheck, runAgentTask, type Age
 import type { WordExportProgressEvent } from './export';
 import { tasksApi } from './tasks';
 import { sseManager } from './sse';
+import { fetchSystemFonts } from './system';
 import { pickFiles, DOCUMENT_ACCEPT, DUPLICATE_CHECK_ACCEPT } from './filePicker';
 import type {
   KnowledgeBaseIndex,
@@ -341,7 +342,7 @@ export function installWebBridge(): void {
       run: () => Promise.reject(new Error('Web 版暂不支持该开发测试')),
     },
     systemFonts: {
-      list: () => Promise.resolve([]),
+      list: () => fetchSystemFonts(),
     },
 
     // config 命名空间：已接入真实 GET /api/config

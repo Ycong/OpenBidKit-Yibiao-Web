@@ -13,7 +13,8 @@ import {
 } from '../../../shared/ai/imageAttachments';
 import type { ClientConfig, ImageModelStatus, OutlineData, OutlineItem } from '../../../shared/types';
 import { countReadableWords } from '../../../shared/utils/wordCount';
-import type { BackgroundTaskState, ConsistencyRepairMode, ContentGenerationOptions, ContentGenerationSectionStatus, ContentGenerationSections, ContentIllustrationKind, ContentIllustrationPlanState, ContentTableRequirement, OriginalPlanCoverageRepairMode, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
+import type { BackgroundTaskState, ConsistencyRepairMode, ContentGenerationOptions, ContentGenerationSectionStatus, ContentGenerationSections, ContentIllustrationKind, ContentIllustrationPlanState, ContentImageQuantity, ContentTableRequirement, OriginalPlanCoverageRepairMode, TechnicalPlanState, TechnicalPlanWorkflowKind } from '../types';
+import { getDefaultImageLayoutShares, IMAGE_LAYOUT_OPTIONS, resolveImageLayoutShares } from '../utils/imageLayout';
 import type { ExportFailureRecord } from '../../../shared/api/technical-plan';
 import type { ExportFormatConfig } from '../../../shared/types/exportFormat';
 import { DEFAULT_EXPORT_FORMAT } from '../../../shared/types/exportFormat';
@@ -96,6 +97,12 @@ const tableRequirementOptions: Array<{ value: ContentTableRequirement; label: st
   { value: 'heavy', label: '大量' },
 ];
 
+const IMAGE_QUANTITY_OPTIONS: ContentImageQuantity[] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+
+function isContentImageQuantity(value: unknown): value is ContentImageQuantity {
+  return IMAGE_QUANTITY_OPTIONS.some((item) => item === value);
+}
+
 const consistencyRepairModeOptions: Array<{ value: ConsistencyRepairMode; label: string }> = [
   { value: 'agent', label: 'Agent 修复（推荐）' },
   { value: 'normal', label: '普通修复' },
@@ -130,6 +137,12 @@ function ImageExampleIcon() {
 const DEFAULT_HTML_IMAGE_TYPES = '甘特图、进度网络图、组织架构图、泳道图、RACI 职责矩阵、风险矩阵、系统架构与拓扑图、WBS 工作分解结构图、鱼骨图、柱状图、折线图、饼图';
 
 const defaultContentGenerationOptions: ContentGenerationOptions = {
+  imageQuantity: 0,
+  layoutCheck: false,
+  useSingleImageLayout: true,
+  useImageTextLayout: true,
+  useThreeImagesLayout: true,
+  useFourImagesLayout: true,
   useAiImages: false,
   maxAiImages: 6,
   useMermaidImages: true,
@@ -174,9 +187,18 @@ function normalizeGenerationOptions(options: ContentGenerationOptions | DraftCon
   const requestedMaxMermaidImages = Number(options?.maxMermaidImages ?? fallback.maxMermaidImages);
   const requestedMaxHtmlImages = Number(options?.maxHtmlImages ?? fallback.maxHtmlImages);
   const tableRequirement = options?.tableRequirement;
+  const requestedImageQuantity = Number(options?.imageQuantity ?? fallback.imageQuantity);
+  const imageQuantity = isContentImageQuantity(requestedImageQuantity) ? requestedImageQuantity : fallback.imageQuantity;
+  const imageLayoutEnabled = imageQuantity > 0;
 
   return {
     ...(options?.contentFramework === 'v2' ? { contentFramework: 'v2' as const } : {}),
+    imageQuantity,
+    layoutCheck: Boolean(options?.layoutCheck ?? fallback.layoutCheck),
+    useSingleImageLayout: imageLayoutEnabled ? Boolean(options?.useSingleImageLayout ?? fallback.useSingleImageLayout) : true,
+    useImageTextLayout: imageLayoutEnabled ? Boolean(options?.useImageTextLayout ?? fallback.useImageTextLayout) : true,
+    useThreeImagesLayout: imageLayoutEnabled ? Boolean(options?.useThreeImagesLayout ?? fallback.useThreeImagesLayout) : true,
+    useFourImagesLayout: imageLayoutEnabled ? Boolean(options?.useFourImagesLayout ?? fallback.useFourImagesLayout) : true,
     useAiImages: Boolean(options?.useAiImages ?? fallback.useAiImages) && imageModelAvailable,
     maxAiImages: Math.max(0, Math.min(Number.isFinite(requestedMaxAiImages) ? Math.round(requestedMaxAiImages) : fallback.maxAiImages, maxAiImagesLimit)),
     useMermaidImages: Boolean(options?.useMermaidImages ?? fallback.useMermaidImages),
@@ -189,6 +211,17 @@ function normalizeGenerationOptions(options: ContentGenerationOptions | DraftCon
     consistencyRepairMode: isConsistencyRepairMode(options?.consistencyRepairMode) ? options.consistencyRepairMode : fallback.consistencyRepairMode,
     enableOriginalPlanCoverageAudit: isExpansionWorkflow ? Boolean(options?.enableOriginalPlanCoverageAudit ?? fallback.enableOriginalPlanCoverageAudit) : false,
     originalPlanCoverageRepairMode: isExpansionWorkflow && isOriginalPlanCoverageRepairMode(options?.originalPlanCoverageRepairMode) ? options.originalPlanCoverageRepairMode : fallback.originalPlanCoverageRepairMode,
+  };
+}
+
+function buildImageLayoutPayload(options: ContentGenerationOptions): Record<string, unknown> {
+  if (options.imageQuantity <= 0) return {};
+  return {
+    imageQuantity: options.imageQuantity,
+    useSingleImageLayout: options.useSingleImageLayout,
+    useImageTextLayout: options.useImageTextLayout,
+    useThreeImagesLayout: options.useThreeImagesLayout,
+    useFourImagesLayout: options.useFourImagesLayout,
   };
 }
 
@@ -743,6 +776,14 @@ function ContentEditPage({
                 : '生成正文';
   const editing = Boolean(selectedItem && selectedIsLeaf && editingItemId === selectedItem.id);
   const imageModelAvailable = imageModelStatus === 'available';
+  const draftDefaultImageLayoutShares = useMemo(
+    () => getDefaultImageLayoutShares(draftGenerationOptions.imageQuantity),
+    [draftGenerationOptions.imageQuantity],
+  );
+  const draftImageLayoutShares = useMemo(
+    () => resolveImageLayoutShares(draftGenerationOptions),
+    [draftGenerationOptions],
+  );
 
   const handlePreviewImage = useCallback((src: string, alt: string) => setPreviewImage({ src, alt }), []);
 
@@ -839,6 +880,27 @@ function ContentEditPage({
     } catch (error) {
       showToast(error instanceof Error ? error.message : '正文生成配置保存失败', 'error');
     }
+  };
+
+  const changeImageQuantity = (value: string) => {
+    const imageQuantity = Number(value);
+    if (!isContentImageQuantity(imageQuantity)) return;
+    setDraftGenerationOptions((prev) => ({
+      ...prev,
+      imageQuantity,
+      ...(imageQuantity > 0
+        ? {
+            useSingleImageLayout: true,
+            useImageTextLayout: true,
+            useThreeImagesLayout: true,
+            useFourImagesLayout: true,
+          }
+        : {}),
+    }));
+  };
+
+  const toggleImageLayout = (optionKey: (typeof IMAGE_LAYOUT_OPTIONS)[number]['optionKey'], checked: boolean) => {
+    setDraftGenerationOptions((prev) => ({ ...prev, [optionKey]: checked }));
   };
 
   // 打开 HTML 图片类型设置并建立独立草稿。
@@ -1000,6 +1062,8 @@ function ContentEditPage({
         ...(uploadedAttachmentIds.length ? { imageAttachmentIds: uploadedAttachmentIds } : {}),
         generationOptions: {
           contentFramework: savedGenerationOptions.contentFramework,
+          ...buildImageLayoutPayload(savedGenerationOptions),
+          layoutCheck: savedGenerationOptions.layoutCheck,
           useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
           maxAiImages: savedGenerationOptions.maxAiImages,
           useMermaidImages: savedGenerationOptions.useMermaidImages,
@@ -1133,6 +1197,8 @@ function ContentEditPage({
           ...(uploadedAttachmentIds.length ? { imageAttachmentIds: uploadedAttachmentIds } : {}),
           generationOptions: {
             contentFramework: savedGenerationOptions.contentFramework,
+            ...buildImageLayoutPayload(savedGenerationOptions),
+            layoutCheck: savedGenerationOptions.layoutCheck,
             useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
             maxAiImages: savedGenerationOptions.maxAiImages,
             useMermaidImages: savedGenerationOptions.useMermaidImages,
@@ -1548,6 +1614,7 @@ function ContentEditPage({
                   onChange={(event) => setDraftGenerationOptions((prev) => ({
                     ...prev,
                     contentFramework: event.target.value === 'v2' ? 'v2' : undefined,
+                    layoutCheck: event.target.value === 'v2' ? prev.layoutCheck : false,
                   }))}
                 >
                   <option value="legacy">标准（兼容旧流程）</option>
@@ -1557,6 +1624,25 @@ function ContentEditPage({
               <div className={CONFIG_NOTE_CLASS}>
                 v2 框架启用声明式调度、商务表专用生成（rule-page / priced-boq 等）、一致性审计与格式自检；遇到已有方案扩写、字数控制、局部重生成、Agent 一致性修复或非 heavy 表格需求时会自动回退标准流程。默认保持标准流程。
               </div>
+              {draftGenerationOptions.contentFramework === 'v2' && (
+                <>
+                  <label className={CONFIG_ROW_CLASS}>
+                    <span><strong>Word 留白检测</strong></span>
+                    <Switch.Root
+                      className={CONFIG_SWITCH_CLASS}
+                      checked={draftGenerationOptions.layoutCheck}
+                      disabled={generationStrategyLocked}
+                      onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, layoutCheck: checked }))}
+                      aria-label="是否启用 Word 留白检测"
+                    >
+                      <Switch.Thumb className={CONFIG_SWITCH_THUMB_CLASS} />
+                    </Switch.Root>
+                  </label>
+                  <div className={CONFIG_NOTE_CLASS}>
+                    开启后会在 v2 生成末尾试导出 DOCX 并检测页栏留白，结果写入任务统计与日志；当前只提示，不自动补写过渡段，也不阻断导出。
+                  </div>
+                </>
+              )}
               <label className={CONFIG_ROW_CLASS}>
                 <span>
                   <strong>表格需求</strong>
@@ -1762,6 +1848,54 @@ function ContentEditPage({
                     <span><strong>高级设置</strong></span>
                     <Button variant="secondary" size="lg" onClick={openHtmlImageTypesDialog} disabled={generationStrategyLocked}>打开</Button>
                   </div>
+                </>
+              )}
+              <label className={CONFIG_ROW_CLASS}>
+                <span><strong>配图比例</strong></span>
+                <select
+                  className={CONFIG_CONTROL_CLASS}
+                  value={draftGenerationOptions.imageQuantity}
+                  disabled={generationStrategyLocked}
+                  onChange={(event) => changeImageQuantity(event.target.value)}
+                >
+                  {IMAGE_QUANTITY_OPTIONS.map((quantity) => (
+                    <option value={quantity} key={quantity}>{quantity}%</option>
+                  ))}
+                </select>
+              </label>
+              {draftGenerationOptions.imageQuantity > 0 && (
+                <>
+                  <div className={CONFIG_NOTE_CLASS}>
+                    配图布局按比例档位分配份额；关闭某个布局后，其份额会按整数余数均分给仍开启的布局。至少保留一种可用布局。
+                  </div>
+                  {IMAGE_LAYOUT_OPTIONS.map(({ key, optionKey, label }) => {
+                    const shares = draftImageLayoutShares[key];
+                    const available = draftDefaultImageLayoutShares[key] > 0;
+                    const checked = shares > 0;
+                    const enabledCount = IMAGE_LAYOUT_OPTIONS.filter((option) => draftImageLayoutShares[option.key] > 0).length;
+                    const isLastEnabled = checked && enabledCount === 1;
+                    return (
+                      <label className={CONFIG_ROW_CLASS} key={key}>
+                        <span>
+                          <strong>{label}</strong>
+                          {!available && <small className="ml-2 text-xs text-ink-muted">当前比例不可用</small>}
+                          {isLastEnabled && <small className="ml-2 text-xs text-ink-muted">至少保留一种布局</small>}
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <em className="not-italic tabular-nums text-ink-secondary">{shares}%</em>
+                          <Switch.Root
+                            className={CONFIG_SWITCH_CLASS}
+                            checked={checked}
+                            disabled={generationStrategyLocked || !available || isLastEnabled}
+                            onCheckedChange={(nextChecked) => toggleImageLayout(optionKey, nextChecked)}
+                            aria-label={`是否使用${label}布局`}
+                          >
+                            <Switch.Thumb className={CONFIG_SWITCH_THUMB_CLASS} />
+                          </Switch.Root>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </>
               )}
             </div>

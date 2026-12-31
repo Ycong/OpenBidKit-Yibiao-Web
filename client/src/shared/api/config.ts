@@ -46,3 +46,33 @@ export function useSaveUserConfig() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['config'] }),
   });
 }
+
+export interface ModelInfo {
+  reasoningEfforts: string[];
+  context: number;
+  output: number;
+  inputModalities: string[];
+  outputModalities: string[];
+  imageInputStatus: 'supported' | 'unsupported' | 'mixed' | 'unknown';
+  temperatureStatus: 'supported' | 'unsupported' | 'mixed' | 'unknown';
+  concurrencyLimit: number;
+  requestMode: 'normal' | 'stream';
+  sourceCount: number;
+}
+
+export interface ModelInfoResult {
+  success: boolean;
+  message: string;
+  modelName: string;
+  model: ModelInfo | null;
+  syncedAt: string;
+}
+
+/** 探测上游模型缓存信息，供设置页回填上下文/输出上限、思考强度、温度支持等。 */
+export async function fetchModelInfo(modelName: string): Promise<ModelInfoResult> {
+  const { data } = await http.get<ModelInfoResult>('/config/model-info', {
+    params: { modelName },
+    timeout: 25000,
+  });
+  return data;
+}

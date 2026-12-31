@@ -34,6 +34,12 @@ export interface TestImageModelResult {
   mime_type?: string;
 }
 
+export interface TestJevResult {
+  success: boolean;
+  message: string;
+  probability?: number;
+}
+
 export interface UploadedAiImageAttachment {
   id: string;
   name: string;
@@ -84,6 +90,15 @@ export const aiApi = {
   async testImageModel(config: unknown): Promise<TestImageModelResult> {
     try {
       const { data } = await http.post<TestImageModelResult>('/ai/test-image-model', config);
+      return data;
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  },
+
+  async testJev(payload: { baseUrl: string; modelName: string; apiKey: string }): Promise<TestJevResult> {
+    try {
+      const { data } = await http.post<TestJevResult>('/ai/test-jev', payload, { timeout: 60000 });
       return data;
     } catch (err) {
       throw normalizeError(err);

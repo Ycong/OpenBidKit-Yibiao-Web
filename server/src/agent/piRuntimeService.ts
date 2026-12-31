@@ -30,7 +30,11 @@ import {
 import type { RequestUserQuestion, PiUserQuestionRequest, PiUserQuestionResolution } from './pi/piUserQuestionTool';
 import { restorePiErrorMessage } from './pi/piRetryErrorNormalizer';
 import { createWorkspaceBaseline, type WorkspaceBaseline } from './pi/piWorkspaceBaseline';
-import { AGENT_REPORTED_FAILURE_CODE } from './pi/piTaskFailureTool';
+import {
+  AGENT_REPORTED_FAILURE_CODE,
+  type PiTerminationDecisionAnswer,
+  type PiTerminationDecisionRequest,
+} from './pi/piTaskFailureTool';
 import {
   createPiEnvironmentSnapshot,
   createPiSelfCheckSteps,
@@ -907,7 +911,9 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     request: PiUserQuestionRequest,
     signal: AbortSignal | undefined,
     taskToken: string,
+    waitOptions?: { recordAnswer?: boolean },
   ): Promise<PiUserQuestionResolution> {
+    const recordAnswer = waitOptions?.recordAnswer !== false;
     if (!activeTask || activeTask.activity_token !== taskToken) {
       throw new Error('当前 Agent 任务已结束，无法继续提问');
     }
@@ -962,18 +968,22 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
           pendingQuestions.delete(questionId);
           if (activeTask?.activity_token === taskToken) {
             const selectedOption = options.find((option) => option.id === resolution.option_id);
-            activeTask.user_question_answers.push({
-              question: String(request.question || ''),
-              answer: resolution.custom_answer || selectedOption?.label || '',
-              selected_option: resolution.option_id || '',
-              is_custom: Boolean(selectedOption?.custom),
-              answered_at: nowIso(),
-            });
+            if (recordAnswer) {
+              activeTask.user_question_answers.push({
+                question: String(request.question || ''),
+                answer: resolution.custom_answer || selectedOption?.label || '',
+                selected_option: resolution.option_id || '',
+                is_custom: Boolean(selectedOption?.custom),
+                answered_at: nowIso(),
+              });
+            }
             activeTask.waiting_for_user = false;
             touchActivity({
               task_token: taskToken,
               stage: 'running',
-              message: '已收到回答，Agent 正在继续执行',
+              message: recordAnswer
+                ? '已收到回答，Agent 正在继续执行'
+                : `终止确认：用户选择“${resolution.custom_answer || selectedOption?.label || ''}”`,
               source: 'pi.user-question.settled',
               visible: true,
               activity: true,
@@ -995,6 +1005,33 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
       });
       emitQuestion(pendingQuestion);
     });
+  }
+
+  async function requestTerminationDecision(
+    request: PiTerminationDecisionRequest,
+    signal?: AbortSignal,
+  ): Promise<PiTerminationDecisionAnswer> {
+    const resolution = await waitForUserQuestion(
+      {
+        tool_call_id: request.tool_call_id,
+        question: request.question,
+        options: request.options.map((option) => ({
+          label: option.label,
+          description: option.description,
+          custom: option.custom,
+        })),
+      },
+      signal,
+      activeTask?.activity_token || '',
+      { recordAnswer: false },
+    );
+    const match = /^option-(\d+)$/.exec(String(resolution.option_id || ''));
+    const selected = match ? request.options[Number(match[1])] : undefined;
+    return {
+      selected_option: selected?.label,
+      is_custom: selected?.custom === true,
+      answer: resolution.custom_answer,
+    };
   }
 
   function getPendingQuestion(): AgentPendingQuestion | null {
@@ -1222,6 +1259,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
     summaryEnabled?: boolean;
     isFinalToolCall?: (part: any) => boolean;
     reportTaskFailure?: (reason: string, options?: { userConfirmedTermination?: boolean }) => void;
+    requestTerminationDecision?: ((request: PiTerminationDecisionRequest, signal?: AbortSignal) => Promise<PiTerminationDecisionAnswer>) | null;
     workspaceInstructions?: string;
     sessionsDir?: string;
     sessionFile?: string;
@@ -1239,6 +1277,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
       summaryEnabled: input.summaryEnabled,
       isFinalToolCall: input.isFinalToolCall,
       reportTaskFailure: input.reportTaskFailure,
+      requestTerminationDecision: input.requestTerminationDecision,
       workspaceInstructions: input.workspaceInstructions,
       sessionsDir: input.sessionsDir,
       sessionFile: input.sessionFile,
@@ -1417,6 +1456,7 @@ export function createPiRuntimeService(options: CreatePiRuntimeServiceOptions = 
         summaryEnabled: payload.summary_enabled !== false,
         isFinalToolCall: payload.is_final_tool_call,
         workspaceInstructions: payload.workspace_instructions,
+        requestTerminationDecision: payload.failure_handled_by_parent === true ? null : requestTerminationDecision,
         reportTaskFailure: (reason, options) => {
           const error = new Error(String(reason || '').trim() || 'Agent 无法继续当前任务') as Error & {
             code?: string;

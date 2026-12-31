@@ -9,6 +9,10 @@ export interface TextModelConfig {
   base_url: string;
   model_name: string;
   multimodal_enabled: boolean;
+  reasoning_effort: string;
+  output_token_limit: number;
+  temperature_enabled: boolean;
+  temperature: number;
   context_length_limit: number;
   concurrency_limit: number;
   request_mode: AiRequestMode;

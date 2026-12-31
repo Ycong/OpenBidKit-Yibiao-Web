@@ -28,7 +28,7 @@ export const dualLayerPdfApi = {
   },
 
   async start(): Promise<DualLayerPdfState> {
-    const response = await http.post<DualLayerPdfState>('/dual-layer-pdf/start', null, { timeout: 60000 });
+    const response = await http.post<DualLayerPdfState>('/dual-layer-pdf/start', {}, { timeout: 60000 });
     return response.data;
   },
 
@@ -52,7 +52,7 @@ export const dualLayerPdfApi = {
     return response.data;
   },
 
-  async setOptions(options: { ocrEnabled: boolean }): Promise<DualLayerPdfState> {
+  async setOptions(options: { ocrEnabled?: boolean; imageZipEnabled?: boolean }): Promise<DualLayerPdfState> {
     const response = await http.post<DualLayerPdfState>('/dual-layer-pdf/options', options);
     return response.data;
   },
@@ -75,6 +75,25 @@ export const dualLayerPdfApi = {
       const anchor = document.createElement('a');
       anchor.href = url;
       anchor.download = fileName || 'dual-layer.pdf';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  },
+
+  /** 下载逐页图片 ZIP（需开启 imageZipEnabled 并完成转换）。 */
+  async downloadImages(itemId: string, fileName: string): Promise<void> {
+    const response = await http.get<Blob>(`/dual-layer-pdf/download/${encodeURIComponent(itemId)}/images`, {
+      responseType: 'blob',
+      timeout: 5 * 60 * 1000,
+    });
+    const url = URL.createObjectURL(response.data);
+    try {
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName || '逐页图片.zip';
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();

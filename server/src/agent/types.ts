@@ -88,6 +88,8 @@ export interface AgentRunTaskPayload {
   is_final_tool_call?: (part: any) => boolean;
   /** pi: 额外工作区约定（诊断任务用于声明只读/可写路径例外） */
   workspace_instructions?: string;
+  /** pi: 诊断子任务由父 Agent 统一处理失败报告，不再向用户发起终止确认 */
+  failure_handled_by_parent?: boolean;
 }
 
 export interface AgentRetryAttempt {

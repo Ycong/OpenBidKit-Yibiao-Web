@@ -13,6 +13,8 @@ export interface DualLayerPdfItem {
   backendLabel: string;
   outputPath: string;
   outputName: string;
+  imageZipPath: string;
+  imageZipName: string;
   message: string;
   warnings: string[];
   ocrImagePages: number;
@@ -36,6 +38,7 @@ export interface DualLayerPdfState {
   running: boolean;
   canceling: boolean;
   ocrEnabled: boolean;
+  imageZipEnabled: boolean;
   task: DualLayerPdfTaskState | null;
   items: DualLayerPdfItem[];
 }

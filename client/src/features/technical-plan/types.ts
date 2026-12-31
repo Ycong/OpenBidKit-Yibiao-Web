@@ -25,6 +25,7 @@ export type BackgroundTaskType =
 export type BackgroundTaskStatus = 'running' | 'pausing' | 'paused' | 'success' | 'error';
 export type ContentGenerationSectionStatus = 'idle' | 'running' | 'success' | 'error';
 export type ContentTableRequirement = 'none' | 'light' | 'moderate' | 'heavy';
+export type ContentImageQuantity = 0 | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 | 90 | 100;
 export type ConsistencyRepairMode = 'agent' | 'normal';
 export type OriginalPlanCoverageRepairMode = 'agent' | 'normal';
 export type SaveOutlineReason = 'sort' | 'edit' | 'delete' | 'add-root' | 'add-child' | 'replace';
@@ -39,6 +40,13 @@ export interface SaveOutlineRequest {
 export interface ContentGenerationOptions {
   /** 正文生成框架：缺省 legacy（兼容旧流程）；v2 为 12-22 新框架适配层（实验）。 */
   contentFramework?: 'legacy' | 'v2';
+  /** 配图比例档位；0 表示不启用布局分档并保持旧流程。 */
+  imageQuantity: ContentImageQuantity;
+  layoutCheck: boolean;
+  useSingleImageLayout: boolean;
+  useImageTextLayout: boolean;
+  useThreeImagesLayout: boolean;
+  useFourImagesLayout: boolean;
   useAiImages: boolean;
   maxAiImages: number;
   useMermaidImages: boolean;

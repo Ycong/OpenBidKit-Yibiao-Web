@@ -571,7 +571,7 @@ function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageA
   );
 }
 
-function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outlineAnalysis, contentAnalysis, imageAnalysis, bidFiles, startingAnalysis, onRerun }: { activeTab: DuplicateAnalysisTabId; onTabChange: (tab: DuplicateAnalysisTabId) => void; metadataAnalysis?: DuplicateMetadataAnalysisState; outlineAnalysis?: DuplicateOutlineAnalysisState; contentAnalysis?: DuplicateContentAnalysisState; imageAnalysis?: DuplicateImageAnalysisState; bidFiles: LocalFileSelection[]; startingAnalysis: boolean; onRerun: () => void }) {
+function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outlineAnalysis, contentAnalysis, imageAnalysis, bidFiles, analysisRunning, cancelingAnalysis, onRerun, onCancel }: { activeTab: DuplicateAnalysisTabId; onTabChange: (tab: DuplicateAnalysisTabId) => void; metadataAnalysis?: DuplicateMetadataAnalysisState; outlineAnalysis?: DuplicateOutlineAnalysisState; contentAnalysis?: DuplicateContentAnalysisState; imageAnalysis?: DuplicateImageAnalysisState; bidFiles: LocalFileSelection[]; analysisRunning: boolean; cancelingAnalysis: boolean; onRerun: () => void; onCancel: () => void }) {
   const activeItem = analysisTabs.find((item) => item.id === activeTab) || analysisTabs[0];
   const metadataStatus = metadataAnalysis?.status || 'pending';
   const metadataProgress = metadataAnalysis?.status === 'success' || metadataAnalysis?.status === 'error'
@@ -579,7 +579,6 @@ function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outli
     : metadataAnalysis?.metadataExtraction?.total
       ? Math.round((metadataAnalysis.metadataExtraction.completed / metadataAnalysis.metadataExtraction.total) * 100)
       : 0;
-  const analysisRunning = startingAnalysis || metadataStatus === 'running' || outlineAnalysis?.status === 'running' || contentAnalysis?.status === 'running' || imageAnalysis?.status === 'running';
   const hasEmbeddedPanel = activeItem.id === 'metadata' || activeItem.id === 'outline' || activeItem.id === 'content' || activeItem.id === 'image';
 
   return (
@@ -589,9 +588,16 @@ function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outli
           <span className={SECTION_KICKER}>STEP 02</span>
           <h2 className="mt-2 text-[28px] font-bold tracking-[-0.035em] text-ink">查重结果</h2>
         </div>
-        <Button variant="secondary" onClick={onRerun} disabled={!bidFiles.length || analysisRunning}>
-          {analysisRunning ? '分析中...' : '重新查重'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {analysisRunning && (
+            <Button variant="ghost" onClick={onCancel} disabled={cancelingAnalysis}>
+              {cancelingAnalysis ? '正在取消...' : '取消分析'}
+            </Button>
+          )}
+          <Button variant="secondary" onClick={onRerun} disabled={!bidFiles.length || analysisRunning}>
+            {analysisRunning ? '分析中...' : '重新查重'}
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-px overflow-hidden rounded-lg border border-line bg-line max-[1100px]:grid-cols-2 max-[860px]:grid-cols-1" role="tablist" aria-label="标书查重维度">
@@ -686,6 +692,7 @@ function DuplicateCheckPage() {
   const [imageAnalysis, setImageAnalysis] = useState<DuplicateImageAnalysisState | undefined>();
   const [analysisTask, setAnalysisTask] = useState<DuplicateCheckTaskState | undefined>();
   const [startingAnalysis, setStartingAnalysis] = useState(false);
+  const [cancelingAnalysis, setCancelingAnalysis] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [busy, setBusy] = useState<'tender' | 'bid' | null>(null);
   const startedMetadataSignatureRef = useRef<string | null>(null);
@@ -713,10 +720,12 @@ function DuplicateCheckPage() {
   const totalSize = useMemo(() => bidFiles.reduce((sum, file) => sum + file.size, tenderFiles.reduce((tenderSum, file) => tenderSum + file.size, 0)), [bidFiles, tenderFiles]);
   const isAnalysisRunning = startingAnalysis
     || analysisTask?.status === 'running'
-    || metadataAnalysis?.status === 'running'
-    || outlineAnalysis?.status === 'running'
-    || contentAnalysis?.status === 'running'
-    || imageAnalysis?.status === 'running';
+    || (!analysisTask && (
+      metadataAnalysis?.status === 'running'
+      || outlineAnalysis?.status === 'running'
+      || contentAnalysis?.status === 'running'
+      || imageAnalysis?.status === 'running'
+    ));
   const canGoNext = bidFiles.length > 0;
   const activeIndex = steps.indexOf(step);
   const isNextDisabled = activeIndex >= steps.length - 1 || !canGoNext;
@@ -780,6 +789,9 @@ function DuplicateCheckPage() {
       setContentAnalysis(event.duplicateCheck.contentAnalysis);
       setImageAnalysis(event.duplicateCheck.imageAnalysis);
       setAnalysisTask(event.duplicateCheck.analysisTask);
+      if (event.duplicateCheck.analysisTask?.status !== 'running') {
+        setCancelingAnalysis(false);
+      }
     });
     window.yibiao?.tasks?.getActiveTasks().catch((error) => {
       console.warn('获取标书查重后台任务状态失败', error);
@@ -815,6 +827,7 @@ function DuplicateCheckPage() {
       startedMetadataSignatureRef.current = null;
     }
     startedMetadataSignatureRef.current = currentAnalysisSignature;
+    setCancelingAnalysis(false);
     setStartingAnalysis(true);
     void window.yibiao?.tasks?.startDuplicateAnalysis({ tenderFile: tenderFiles[0] || null, tenderFiles, bidFiles, force })
       .then(() => {
@@ -832,8 +845,23 @@ function DuplicateCheckPage() {
       });
   };
 
+  const cancelDuplicateAnalysis = () => {
+    if (!isAnalysisRunning || cancelingAnalysis) return;
+    setCancelingAnalysis(true);
+    void window.yibiao?.tasks?.cancelTask('duplicate-analysis', '用户取消标书查重分析任务')
+      .then(() => {
+        showToast('已请求取消查重分析，等待服务端停止', 'info');
+      })
+      .catch((error) => {
+        setCancelingAnalysis(false);
+        showToast(error instanceof Error ? error.message : '取消查重分析失败', 'error');
+      });
+  };
+
   useEffect(() => {
     if (step !== 'analysis' || !bidFiles.length) return;
+    if (analysisTask?.status === 'running') return;
+    if (analysisTask?.status === 'error' && metadataAnalysis?.signature === currentAnalysisSignature) return;
     if (metadataAnalysis?.status === 'success'
       && metadataAnalysis.signature
       && outlineAnalysis?.status === 'success'
@@ -841,7 +869,7 @@ function DuplicateCheckPage() {
       && imageAnalysis?.status === 'success') return;
     if (startedMetadataSignatureRef.current === currentAnalysisSignature) return;
     startDuplicateAnalysis(false);
-  }, [bidFiles, contentAnalysis?.status, currentAnalysisSignature, imageAnalysis?.status, metadataAnalysis?.signature, metadataAnalysis?.status, outlineAnalysis?.status, showToast, step, tenderFiles]);
+  }, [analysisTask?.status, bidFiles, contentAnalysis?.status, currentAnalysisSignature, imageAnalysis?.status, metadataAnalysis?.signature, metadataAnalysis?.status, outlineAnalysis?.status, showToast, step, tenderFiles]);
 
   const selectFiles = async (multiple: boolean) => {
     const selector = window.yibiao?.file?.selectDuplicateCheckFiles;
@@ -1160,7 +1188,7 @@ function DuplicateCheckPage() {
           </Card>
         </>
       ) : (
-        <DuplicateAnalysisPane activeTab={activeAnalysisTab} onTabChange={setActiveAnalysisTab} metadataAnalysis={metadataAnalysis} outlineAnalysis={outlineAnalysis} contentAnalysis={contentAnalysis} imageAnalysis={imageAnalysis} bidFiles={bidFiles} startingAnalysis={startingAnalysis || analysisTask?.status === 'running'} onRerun={() => startDuplicateAnalysis(true)} />
+        <DuplicateAnalysisPane activeTab={activeAnalysisTab} onTabChange={setActiveAnalysisTab} metadataAnalysis={metadataAnalysis} outlineAnalysis={outlineAnalysis} contentAnalysis={contentAnalysis} imageAnalysis={imageAnalysis} bidFiles={bidFiles} analysisRunning={isAnalysisRunning} cancelingAnalysis={cancelingAnalysis} onRerun={() => startDuplicateAnalysis(true)} onCancel={cancelDuplicateAnalysis} />
       )}
 
       <WorkflowActionBar groups={toolbarGroups} label="标书查重工具条" />

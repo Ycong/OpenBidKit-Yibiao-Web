@@ -402,22 +402,37 @@ function DualLayerPdfPage() {
               <span className="text-xs font-bold uppercase tracking-[0.08em] text-brand">02 · 处理参数与运行环境</span>
               <h3 className="mb-0 mt-[5px] text-xl tracking-[-0.02em] text-ink">文字层与离线 OCR</h3>
             </div>
-            <label className={cn('inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink', running && 'cursor-not-allowed opacity-60')}>
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-brand"
-                checked={state?.ocrEnabled ?? true}
-                disabled={running || loading || !state}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  void runAction('options', () => dualLayerPdfApi.setOptions({ ocrEnabled: enabled }), '保存参数失败');
-                }}
-              />
-              <span>对图片/扫描页运行离线 OCR</span>
-            </label>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <label className={cn('inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink', running && 'cursor-not-allowed opacity-60')}>
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-brand"
+                  checked={state?.ocrEnabled ?? true}
+                  disabled={running || loading || !state}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    void runAction('options', () => dualLayerPdfApi.setOptions({ ocrEnabled: enabled }), '保存参数失败');
+                  }}
+                />
+                <span>对图片/扫描页运行离线 OCR</span>
+              </label>
+              <label className={cn('inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink', running && 'cursor-not-allowed opacity-60')}>
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-brand"
+                  checked={state?.imageZipEnabled ?? false}
+                  disabled={running || loading || !state}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    void runAction('options', () => dualLayerPdfApi.setOptions({ imageZipEnabled: enabled }), '保存参数失败');
+                  }}
+                />
+                <span>同时生成逐页图片 ZIP</span>
+              </label>
+            </div>
           </div>
           <p className="m-0 text-[13px] leading-[1.65] text-ink-secondary">
-            关闭后只保留原 PDF 的正文文字层，不做图片文字识别；不安装 OCR 依赖同样可以转换，缺模型时不会阻断整份文件。
+            关闭 OCR 后只保留原 PDF 的正文文字层；开启逐页图片 ZIP 后，会在转换成功时额外打包 150dpi 页面图片供下载。
           </p>
           <div className="grid grid-cols-1 gap-x-3.5 gap-y-2.5 min-[961px]:grid-cols-2">
             <div className="flex items-start justify-between gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
@@ -560,6 +575,11 @@ function DualLayerPdfPage() {
                           {item.ocrImagePages > 0 ? `（含 ${item.ocrImagePages} 页图片${item.ocrFailedPages ? `，${item.ocrFailedPages} 页 OCR 失败` : '，已执行 OCR'}）` : ''}
                         </div>
                       ) : null}
+                      {item.status === 'done' && item.imageZipName ? (
+                        <div className="break-all text-xs text-ink-secondary" title={item.imageZipName}>
+                          逐页图片 ZIP：{item.imageZipName}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
                       {item.status === 'done' ? (
@@ -569,6 +589,16 @@ function DualLayerPdfPage() {
                           onClick={() => void runAction(`download-${item.id}`, () => dualLayerPdfApi.download(item.id, item.outputName), '下载失败')}
                         >
                           下载 PDF
+                        </Button>
+                      ) : null}
+                      {item.status === 'done' && item.imageZipName ? (
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          disabled={busyAction === `download-images-${item.id}`}
+                          onClick={() => void runAction(`download-images-${item.id}`, () => dualLayerPdfApi.downloadImages(item.id, item.imageZipName), '下载逐页图片失败')}
+                        >
+                          下载图片 ZIP
                         </Button>
                       ) : null}
                       {item.status === 'error' || item.status === 'canceled' ? (
