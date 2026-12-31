@@ -64,7 +64,9 @@ export const FRAMEWORK_CATEGORY_DECLARATIONS: FrameworkCategoryDeclaration[] = [
   },
   {
     contentMode: 'engineering-appendix', label: '工程附表', ruleSource: 'builtin', executorType: 'ai',
-    outputKind: 'section-markdown', flowFlags: { ...AI_FLOW_FLAGS },
+    outputKind: 'section-markdown',
+    // 工程附表按招标原件原表规格生成结构化表格：不走原方案还原/覆盖审计，不去表格、不做留白补写，但参与一致性审计。
+    flowFlags: { needsRestoredDraft: false, joinAudit: true, joinTableCleanup: false, joinLayoutCheck: false },
   },
   {
     contentMode: 'rule-page', label: '规则和页码', ruleSource: 'builtin', executorType: 'business-table',

@@ -20,6 +20,9 @@ test('规则声明：分类与固定流程口径（业务表为 Web 适配补充
   assert.deepEqual(FRAMEWORK_CATEGORY_MAP.get('ai-generate')?.flowFlags, {
     needsRestoredDraft: true, joinAudit: true, joinTableCleanup: true, joinLayoutCheck: true,
   });
+  assert.deepEqual(FRAMEWORK_CATEGORY_MAP.get('engineering-appendix')?.flowFlags, {
+    needsRestoredDraft: false, joinAudit: true, joinTableCleanup: false, joinLayoutCheck: false,
+  });
   assert.equal(FRAMEWORK_CATEGORY_MAP.get('rule-page')?.executorType, 'business-table');
   assert.equal(FRAMEWORK_CATEGORY_MAP.get('priced-boq')?.ruleSource, 'web-adapter');
   assert.equal(FRAMEWORK_CATEGORY_MAP.get('priced-boq')?.executorType, 'business-table');
@@ -101,6 +104,26 @@ test('buildFrameworkPlan：原方案覆盖审计启用并排在一致性审计�
     enableOriginalPlanCoverageAudit: false, layoutCheck: true,
   });
   assert.ok(!disabled.some((task) => task.taskId === 'flow:original-coverage'));
+});
+
+test('buildFrameworkPlan：工程附表不参与还原/覆盖/去表格/留白但参与一致性审计', () => {
+  const mixedLeaves = [
+    { id: '1', title: '项目理解', contentMode: 'ai-generate' },
+    { id: 'app-1', title: '主要施工设备表', contentMode: 'engineering-appendix' },
+  ];
+  const plan = buildFrameworkPlan(mixedLeaves, {
+    mode: 'normal', hasOriginalPlan: true, hasRestoredDrafts: false, hasBidTemplate: false,
+    tableRequirement: 'none', enableConsistencyAudit: true,
+    enableOriginalPlanCoverageAudit: true, layoutCheck: true,
+  });
+  const byId = new Map(plan.map((task) => [task.taskId, task]));
+  assert.ok(byId.has('cat:engineering-appendix'));
+  assert.deepEqual(byId.get('flow:restore')?.targetNodeIds, ['1']);
+  assert.deepEqual(byId.get('flow:original-coverage')?.targetNodeIds, ['1']);
+  assert.deepEqual(byId.get('flow:audit')?.targetNodeIds.sort(), ['1', 'app-1']);
+  assert.deepEqual(byId.get('flow:table-cleanup')?.targetNodeIds, ['1']);
+  assert.deepEqual(byId.get('flow:layout-check')?.targetNodeIds, ['1']);
+  assert.ok(!byId.get('cat:engineering-appendix')?.dependsOnTaskIds.includes('flow:restore'));
 });
 
 test('sortFrameworkTasks 检测循环依赖', () => {
@@ -217,6 +240,56 @@ test('runContentFrameworkV2：假 AI 生成两个正文与一个商务表并成�
   const finalUpdate = updates.at(-1) as any;
   assert.equal(finalUpdate.status, 'success');
   assert.equal(finalUpdate.progress, 100);
+});
+
+test('runContentFrameworkV2：工程附表读取原表规格并按表格生成且不被去表格', async () => {
+  const { ctx, getPlan, updates } = buildV2Context();
+  const plan = getPlan();
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+    { id: 'app-1', title: '拟投入本工程的主要施工设备表', description: '按招标原表编制', contentMode: 'engineering-appendix' },
+  ];
+  const spec = {
+    node_id: 'app-1',
+    original_title: '附表一 拟投入本工程的主要施工设备表',
+    raw_text: '注：设备进场前须提供检定证书。',
+    tables_2d: [{
+      logical_col_count: 3,
+      header_row_count: 1,
+      has_total_row: true,
+      rows: [
+        [{ text: '序号' }, { text: '设备名称' }, { text: '数量（台）' }],
+        [{ text: '1' }, { text: '履带式挖掘机' }, { text: '4' }],
+        [{ text: '合计' }, { text: '—' }, { text: '4' }],
+      ],
+    }],
+  };
+  ctx.workspaceStore.readAppendixSpecs = async () => ({ 'app-1': spec });
+  ctx.payload.generationOptions.tableRequirement = 'none';
+  const chatCalls: any[] = [];
+  ctx.aiService.chat = async (request: any) => {
+    chatCalls.push(request);
+    if (String(request.logTitle || '').includes('app-1')) {
+      return '| 序号 | 设备名称 | 数量（台） |\n| --- | --- | --- |\n| 1 | 履带式挖掘机 | 4 |\n| 合计 | — | 4 |';
+    }
+    return '普通正文。';
+  };
+  await runContentFrameworkV2(ctx, async () => { throw new Error('不应回退 legacy'); });
+  const appendixCall = chatCalls.find((request) => String(request.logTitle || '').includes('app-1'));
+  assert.ok(appendixCall);
+  const prompt = (appendixCall.messages || []).map((message: any) => message.content).join('\n');
+  assert.match(prompt, /招标原件工程附表原表规格（本小节表格的权威依据）/);
+  assert.match(prompt, /逻辑列数 3，表头行数 1，含预置合计行/);
+  assert.match(prompt, /履带式挖掘机/);
+  assert.match(prompt, /必须使用 Markdown 表格输出/);
+  assert.ok(!chatCalls.some((request) => String(request.logTitle || '').includes('正文去表格-app-1')));
+  const finalAppendix = getPlan().contentGenerationSections['app-1'];
+  assert.equal(finalAppendix.status, 'success');
+  assert.match(finalAppendix.content, /\| 序号 \| 设备名称 \| 数量（台） \|/);
+  assert.match(finalAppendix.content, /\| 合计 \| — \| 4 \|/);
+  const finalUpdate = updates.at(-1) as any;
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('工程附表原表规格已加载：1/1 个节点。')));
+  assert.equal(finalUpdate.status, 'success');
 });
 
 test('runContentFrameworkV2：一致性 Agent 修复仍回退 legacy 且不写状态', async () => {

@@ -1,7 +1,8 @@
 // 正文框架 v2 执行器（Web 适配层）。
 //
 // 范围（默认旧 runner 不变；显式 contentFramework='v2' 才启用）：
-//  - ai-generate / 工程附表 / 兜底模式：编排（复用旧提示词）+ 正文生成 + 镜像搬运；
+//  - ai-generate / 工程附表（注入 appendix-specs 原表规格，强制 Markdown 表格且豁免去表格）/ 兜底模式：
+//    编排（复用旧提示词）+ 正文生成 + 镜像搬运；
 //  - rule-page、priced-boq、bid-opening-summary、itemized-pricing、energy-eco-list、product-config-list：
 //    复用 Web 商务表格生成器（generateBusinessTableContent）；
 //  - flow:audit：普通（非 Agent）一致性审计 + 局部替换修复（复用 contentGenerationHelpers）；
@@ -114,6 +115,7 @@ interface V2Store {
   loadTechnicalPlan(): Promise<Record<string, any>>;
   updateTechnicalPlan(partial: Record<string, unknown>): Promise<Record<string, any>>;
   readOriginalPlanMarkdown?(): Promise<string>;
+  readAppendixSpecs?(): Promise<Record<string, any>>;
 }
 
 function pauseError(): Error {
@@ -143,6 +145,9 @@ export async function runContentFrameworkV2(
   const payload = ctx.payload || {};
   const pauseRequested = () => ctx.taskControl.isPauseRequested();
   let plan = await store.loadTechnicalPlan();
+  const appendixSpecs: Record<string, any> = typeof store.readAppendixSpecs === 'function'
+    ? await store.readAppendixSpecs().catch(() => ({}))
+    : {};
   const outlineDataStored: Record<string, any> = plan.outlineData || {};
   if (!outlineDataStored.outline?.length) throw new Error('请先生成目录，再生成正文');
   const outlineLeavesRaw = collectLeafContexts(outlineDataStored.outline);
@@ -285,6 +290,11 @@ export async function runContentFrameworkV2(
         ? `原方案覆盖审计已启用：${originalPlanCoverageRepairMode === 'agent' ? 'Agent 修复' : '普通修复'}。`
         : '原方案覆盖审计未启用。',
     ];
+  }
+  const appendixLeaves = leavesAfterReset.filter((leaf: any) => leaf.contentMode === 'engineering-appendix');
+  if (appendixLeaves.length) {
+    const appendixSpecCount = appendixLeaves.filter((leaf: any) => Boolean(appendixSpecs[leaf.id])).length;
+    logs = [...logs, `工程附表原表规格已加载：${appendixSpecCount}/${appendixLeaves.length} 个节点。`];
   }
   const targets = new Set<string>(leavesAfterReset.filter((leaf: any) => {
     const section = sections[leaf.id];
@@ -650,6 +660,7 @@ export async function runContentFrameworkV2(
           regenerateRequirement,
           contentPlan,
           knowledgeContents: resolveKnowledgeContents(contentPlan.knowledge?.item_ids, knowledgeContentMap),
+          appendixSpec: leaf.contentMode === 'engineering-appendix' ? appendixSpecs[nodeId] : undefined,
           bidderName,
           wordControl: undefined,
           generationTarget: 0,

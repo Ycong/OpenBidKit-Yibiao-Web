@@ -1,6 +1,6 @@
 // 工程附表原表二维规格抽取（移植自桌面 outlineFormatExtraction.cjs）：
 // 用目录节点的 source 原文区间，从 Word 原件 XML 或带行号 Markdown 中摘出段落与二维表格，
-// 结果按稳定 node_id 索引，供后续 materialCatalog/正文生成使用。
+// 结果按稳定 node_id 索引，由正文生成（v2/legacy）按节点读取并注入提示词。
 import fs from 'node:fs';
 import path from 'node:path';
 import AdmZip from 'adm-zip';

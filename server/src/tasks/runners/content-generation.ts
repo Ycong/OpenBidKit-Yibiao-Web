@@ -292,6 +292,7 @@ interface ContentWorkspaceStore {
   loadTechnicalPlan(): Promise<Record<string, unknown>>;
   updateTechnicalPlan(partial: Record<string, unknown>): Promise<Record<string, unknown>>;
   readOriginalPlanMarkdown(): Promise<string>;
+  readAppendixSpecs?(): Promise<Record<string, any>>;
   clearMermaidCache?(): void;
 }
 
@@ -306,6 +307,9 @@ const runContentGenerationLegacy: TaskRunner = async (ctx) => {
   const knowledgeBaseService = ctx.knowledgeBaseService as any;
   const workspaceStore = ctx.workspaceStore as unknown as ContentWorkspaceStore;
   const { updateTask, payload, taskControl, previousState } = ctx;
+  const appendixSpecs: Record<string, any> = typeof workspaceStore.readAppendixSpecs === 'function'
+    ? await workspaceStore.readAppendixSpecs().catch(() => ({}))
+    : {};
 
   const resume = Boolean(payload.resume);
   // Rule 0: entry cache
@@ -598,6 +602,13 @@ const runContentGenerationLegacy: TaskRunner = async (ctx) => {
         ? '原方案覆盖审计已启用，本次将使用普通模式检查并修复当前小节的原文保留情况。'
         : `原方案覆盖审计已启用，本次将使用${originalPlanCoverageRepairMode === 'agent' ? ' Agent' : '普通模式'}检查并补回原文保留情况。`
       : '原方案覆盖审计未启用。'];
+  }
+  const appendixLeafCount = leaves.filter(({ item }: any) =>
+    String(item.contentMode || item.content_mode || '') === 'engineering-appendix').length;
+  if (appendixLeafCount) {
+    const appendixSpecCount = leaves.filter(({ item }: any) =>
+      String(item.contentMode || item.content_mode || '') === 'engineering-appendix' && appendixSpecs[item.id]).length;
+    logs = [...logs, `工程附表原表规格已加载：${appendixSpecCount}/${appendixLeafCount} 个节点。`];
   }
 
   // 原方案还原统计：按已落库的还原计划实时计算，任务续跑/页面刷新后仍保持一致。
@@ -1619,6 +1630,8 @@ const runContentGenerationLegacy: TaskRunner = async (ctx) => {
     overrides: { contentPlan?: any; restoredContent?: string; needsRestoredOptimization?: boolean } = {},
   ): any[] {
     const { item } = context;
+    const contentMode = String(item.contentMode || item.content_mode || 'ai-generate');
+    const appendixSpec = contentMode === 'engineering-appendix' ? appendixSpecs[item.id] : undefined;
     const contentPlan = overrides.contentPlan ?? getContentPlanForItem(item.id);
     const previousContent = sections[item.id]?.content || item.content || '';
     const needsRestoredOptimization = overrides.needsRestoredOptimization ?? getOriginalMaterialRuntimeState(item).needsOptimization;
@@ -1629,11 +1642,11 @@ const runContentGenerationLegacy: TaskRunner = async (ctx) => {
       ? buildRestoredChapterContentMessages({
         chapter: item, projectOverview, selectedFactsText, regenerateRequirement, contentPlan,
         knowledgeContents, restoredContent: overrides.restoredContent ?? previousContent,
-        bidderName: projectBidderName, wordControl, generationTarget,
+        appendixSpec, bidderName: projectBidderName, wordControl, generationTarget,
       })
       : buildChapterContentMessages({
         chapter: item, projectOverview, selectedFactsText, regenerateRequirement, contentPlan,
-        knowledgeContents, bidderName: projectBidderName, wordControl, generationTarget,
+        knowledgeContents, appendixSpec, bidderName: projectBidderName, wordControl, generationTarget,
       });
   }
 
@@ -3785,6 +3798,7 @@ workspace 文件说明：
     const normalizedTargetId = String(cleanupTargetItemId || '').trim();
     return leaves
       .filter(({ item }: any) => !normalizedTargetId || item.id === normalizedTargetId)
+      .filter(({ item }: any) => String(item.contentMode || item.content_mode || '') !== 'engineering-appendix')
       .map((context: any) => {
         const content = getCurrentSuccessfulContent(context.item);
         return {

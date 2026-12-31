@@ -1260,6 +1260,54 @@ export function formatKnowledgeContentsForPrompt(contents: unknown[] | null | un
     .join('\n\n');
 }
 
+export interface AppendixSpecTableCellForPrompt {
+  text?: string;
+  rowspan?: number;
+  colspan?: number;
+}
+
+export interface AppendixTable2DForPrompt {
+  rows?: AppendixSpecTableCellForPrompt[][];
+  logical_col_count?: number;
+  header_row_count?: number;
+  has_total_row?: boolean;
+}
+
+export interface AppendixSpecForPrompt {
+  node_id?: string;
+  original_title?: string;
+  raw_text?: string;
+  tables_2d?: AppendixTable2DForPrompt[];
+}
+
+/** 工程附表原表规格 → 模型可读的确定性文本（逐行保留单元格文本、合并信息、列数与合计行）。 */
+export function formatAppendixSpecForPrompt(spec?: AppendixSpecForPrompt | null): string {
+  if (!spec || typeof spec !== 'object') return '';
+  const lines: string[] = [];
+  const title = singleLine(spec.original_title);
+  if (title) lines.push(`原表标题：${title}`);
+  const rawText = String(spec.raw_text || '').trim();
+  if (rawText) lines.push(`原表文本及表前表后说明：\n${rawText}`);
+  const tables = Array.isArray(spec.tables_2d) ? spec.tables_2d : [];
+  tables.forEach((table: AppendixTable2DForPrompt, tableIndex: number) => {
+    const rows = Array.isArray(table?.rows) ? table.rows : [];
+    const logicalCols = Number(table?.logical_col_count) || 0;
+    const headerRows = Number(table?.header_row_count) || 0;
+    lines.push(`二维表格${tableIndex + 1}：逻辑列数 ${logicalCols || '未标注'}，表头行数 ${headerRows || '未标注'}，${table?.has_total_row ? '含预置合计行' : '无预置合计行'}。`);
+    rows.forEach((row: AppendixSpecTableCellForPrompt[], rowIndex: number) => {
+      const cells = (Array.isArray(row) ? row : []).map((cell: AppendixSpecTableCellForPrompt) => {
+        const text = String(cell?.text || '').replace(/\s+/g, ' ').trim() || '（空）';
+        const spans: string[] = [];
+        if (Number(cell?.rowspan) > 1) spans.push(`rowspan=${Number(cell.rowspan)}`);
+        if (Number(cell?.colspan) > 1) spans.push(`colspan=${Number(cell.colspan)}`);
+        return spans.length ? `${text}〔${spans.join(',')}〕` : text;
+      });
+      lines.push(`第${rowIndex + 1}行：${cells.join(' | ')}`);
+    });
+  });
+  return lines.join('\n');
+}
+
 export interface ChapterContentContext {
   chapter: OutlineItem | undefined;
   projectOverview?: string;
@@ -1267,6 +1315,8 @@ export interface ChapterContentContext {
   regenerateRequirement?: string;
   contentPlan?: ContentPlan;
   knowledgeContents?: unknown[];
+  /** 招标原件工程附表原表规格；仅 engineering-appendix 节点传入。 */
+  appendixSpec?: AppendixSpecForPrompt | null;
   preSectionInstruction?: string;
   bidderName?: string;
   wordControl?: OutlineWordControlSnapshot;
@@ -1275,11 +1325,22 @@ export interface ChapterContentContext {
 }
 
 export function buildChapterContentMessages(ctx: ChapterContentContext): ChatMessage[] {
-  const { chapter, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, preSectionInstruction, bidderName, wordControl, generationTarget, preserveOriginalMaterialForWordControl } = ctx;
+  const { chapter, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, appendixSpec, preSectionInstruction, bidderName, wordControl, generationTarget, preserveOriginalMaterialForWordControl } = ctx;
   const chapterId = chapter?.id || 'unknown';
   const chapterTitle = chapter?.title || '未命名章节';
   const chapterDescription = chapter?.description || '';
-  const tableAllowed = Boolean(contentPlan?.table?.needed);
+  const appendixSpecText = formatAppendixSpecForPrompt(appendixSpec);
+  const tableAllowed = Boolean(contentPlan?.table?.needed) || Boolean(appendixSpecText);
+  const promptContentPlan = appendixSpecText && contentPlan
+    ? {
+      ...contentPlan,
+      table: {
+        ...(contentPlan.table || {}),
+        needed: true,
+        purpose: contentPlan.table?.purpose || '按招标原件原表结构输出工程附表',
+      },
+    }
+    : contentPlan;
   const messages: ChatMessage[] = [
     {
       role: 'system',
@@ -1347,10 +1408,27 @@ export function buildChapterContentMessages(ctx: ChapterContentContext): ChatMes
     });
   }
 
-  if (contentPlan) {
+  if (promptContentPlan) {
     messages.push({
       role: 'user',
-      content: `正文编排决策：\n${formatContentPlanForPrompt(contentPlan)}`,
+      content: `正文编排决策：\n${formatContentPlanForPrompt(promptContentPlan)}`,
+    });
+  }
+
+  if (appendixSpecText) {
+    messages.push({
+      role: 'user',
+      content: `招标原件工程附表原表规格（本小节表格的权威依据）：\n${appendixSpecText}`,
+    });
+    messages.push({
+      role: 'user',
+      content: `工程附表输出要求：
+1. 本小节是工程附表，必须使用 Markdown 表格输出；即使正文编排决策未要求表格，也不得改写成普通段落、列表或删除表格。
+2. 严格按上述原表二维结构逐行逐列生成：保留表头、行列顺序、编号、单位、预置合计行、表前说明和表后注释，不得减少行列、合并错位或编造原表没有的数据。
+3. 原表中的合并单元格信息用于确定层级和覆盖范围；Markdown 表格须补全为列数一致的矩形，必要时在合并覆盖的单元格中重复对应值或明确其归属，严禁丢列。
+4. 原表含多张二维表格时逐张完整输出；可在表前加简短说明，但不得删减原表内容。
+5. 表格数据必须与提供的全局事实变量一致；原表已有数值优先采用，确实需要补充时仅补充不改变原表口径的说明。
+6. 直接返回工程附表正文，不要输出章节标题、解释、总结或“根据原表”等来源提示。`,
     });
   }
 
@@ -1363,7 +1441,7 @@ export function buildChapterContentMessages(ctx: ChapterContentContext): ChatMes
 章节标题: ${chapterTitle}
 章节描述: ${chapterDescription}
 
-请结合项目概述信息、本章节全局事实变量、参考正文素材和正文编排决策，围绕当前章节标题、描述和写作重点生成详细的专业内容。
+请结合项目概述信息、本章节全局事实变量、参考正文素材${appendixSpecText ? '、招标原件工程附表原表规格' : ''}和正文编排决策，围绕当前章节标题、描述和写作重点生成详细的专业内容。
 直接返回编写的正文内容，不要输出标题、Markdown 标题、带任何形式编号的加粗引导语、伪目录标题、解释、总结等任何其他内容`,
   });
 

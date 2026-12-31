@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildChapterContentMessages,
   computeGenerationWordTarget,
+  formatAppendixSpecForPrompt,
   normalizeOutlineWordControlSnapshot,
   resolveSuccessfulSectionContent,
   stripRepeatedChapterTitle,
@@ -90,4 +91,66 @@ test('falls back to persisted snapshot when in-memory section has no successful 
     '仅持久化有正文。',
   );
   assert.equal(resolveSuccessfulSectionContent(undefined, undefined, 's1'), '');
+});
+
+test('formats appendix specs with merged cells, header counts and total row', () => {
+  const text = formatAppendixSpecForPrompt({
+    original_title: '附表一 拟投入本工程的主要施工设备表',
+    raw_text: '附表一 拟投入本工程的主要施工设备表\n注：设备进场前须提供检定证书。',
+    tables_2d: [{
+      logical_col_count: 4,
+      header_row_count: 2,
+      has_total_row: true,
+      rows: [
+        [{ text: '序号', rowspan: 2 }, { text: '设备名称', rowspan: 2 }, { text: '规格型号', rowspan: 2 }, { text: '数量（台）', rowspan: 2 }],
+        [{ text: '拟投入', colspan: 2 }, { text: '备注', rowspan: 2 }],
+        [{ text: '1' }, { text: '履带式挖掘机' }, { text: 'PC220' }, { text: '4' }],
+        [{ text: '合计' }, { text: '', colspan: 3 }],
+      ],
+    }],
+  });
+  assert.match(text, /原表标题：附表一 拟投入本工程的主要施工设备表/);
+  assert.match(text, /注：设备进场前须提供检定证书。/);
+  assert.match(text, /逻辑列数 4，表头行数 2，含预置合计行/);
+  assert.match(text, /数量（台）〔rowspan=2〕/);
+  assert.match(text, /拟投入〔colspan=2〕/);
+  assert.match(text, /第4行：合计 \| （空）〔colspan=3〕/);
+});
+
+test('injects appendix spec and allows Markdown tables even when plan forbids tables', () => {
+  const base = {
+    chapter: { id: 'app-1', title: '拟投入本工程的主要施工设备表', description: '按原表编制' },
+    contentPlan: {
+      writing_focus: '按原表列项',
+      knowledge: { item_ids: [] },
+      facts: { titles: [] },
+      table: { needed: false, purpose: '' },
+    },
+  };
+  const plain = buildChapterContentMessages(base).map((message) => message.content).join('\n');
+  assert.match(plain, /只能使用 Markdown 段落、普通列表和加粗引导语，严禁输出 Markdown 表格或 HTML 表格/);
+  const appendix = buildChapterContentMessages({
+    ...base,
+    appendixSpec: {
+      original_title: '附表一 拟投入本工程的主要施工设备表',
+      raw_text: '表底说明：设备进场前须提供检定证书。',
+      tables_2d: [{
+        logical_col_count: 3,
+        header_row_count: 1,
+        has_total_row: true,
+        rows: [
+          [{ text: '序号' }, { text: '设备名称' }, { text: '数量（台）' }],
+          [{ text: '1' }, { text: '履带式挖掘机' }, { text: '4' }],
+          [{ text: '合计' }, { text: '—' }, { text: '4' }],
+        ],
+      }],
+    },
+  }).map((message) => message.content).join('\n');
+  assert.match(appendix, /可以使用 Markdown 段落、列表和表格/);
+  assert.match(appendix, /招标原件工程附表原表规格（本小节表格的权威依据）/);
+  assert.match(appendix, /逻辑列数 3，表头行数 1，含预置合计行/);
+  assert.match(appendix, /履带式挖掘机/);
+  assert.match(appendix, /表底说明：设备进场前须提供检定证书。/);
+  assert.match(appendix, /必须使用 Markdown 表格输出/);
+  assert.match(appendix, /不得减少行列、合并错位或编造原表没有的数据/);
 });

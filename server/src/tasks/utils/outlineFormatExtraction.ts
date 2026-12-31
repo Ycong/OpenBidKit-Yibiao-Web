@@ -1,6 +1,6 @@
 // 目录格式抽取（移植自桌面 outlineFormatExtraction.cjs 的 v2 所需子集）。
 // 与桌面保持一致：保留稳定 UUID（编号只写入 number），按原文块号/行号校验 source 与标题。
-// appendix-specs 抽取独立移植在 technical-plan/appendixSpecs.ts；Web 暂无 materialCatalog 消费方。
+// appendix-specs 抽取独立移植在 technical-plan/appendixSpecs.ts；v2/legacy 正文生成已通过 readAppendixSpecs 消费。
 import { buildBidSectionContextHint } from './bidAnalysis';
 import { isBidTemplateAutoFillMode } from '../../technical-plan/bidTemplateGuides';
 import {
