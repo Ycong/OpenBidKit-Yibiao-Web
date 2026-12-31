@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { imageSize } from 'image-size';
-import { renderInfographicToPng } from './infographic';
+import { buildInfographicInitScript, buildInfographicInvokeScript, renderInfographicToPng } from './infographic';
 import { compileIsoScriptToSvg, renderIsoScriptToPng } from './iso';
 import { closeImageRenderer, isImageRendererAvailable } from './render';
 
@@ -61,6 +61,35 @@ test('renderInfographicToPng 拒绝外网资源与未知模板', async (t) => {
     /未知的 Infographic 模板名/,
   );
   await closeImageRenderer();
+});
+
+test('Infographic 初始化脚本加宽流程/时序模板间距并切换灰阶主题', () => {
+  const script = buildInfographicInitScript({
+    INFOGRAPHIC_ICONS: { check: '<svg></svg>' },
+    ICON_ALIASES: {},
+    FALLBACK_ICON_SVG: '<svg></svg>',
+  });
+  assert.match(script, /lib\.getTemplates\(\)/);
+  assert.match(script, /lib\.registerTemplate\(key/);
+  assert.match(script, /ranksep: isLr \? 130 : 84/);
+  assert.match(script, /nodesep: 56/);
+  assert.match(script, /key\.startsWith\('sequence-interaction-'\)/);
+  assert.match(script, /width: isPill \? 220 : Math\.max\(Number\(tpl\.design\.item\.width\) \|\| 0, 196\)/);
+  assert.match(script, /height: 54/);
+  assert.match(script, /cfg\.monochrome \?/);
+  assert.match(script, /#111111/);
+  assert.match(script, /#2b2b2b/);
+  assert.match(script, /#444444/);
+  assert.match(script, /#5e5e5e/);
+  assert.match(script, /#777777/);
+  assert.match(script, /#333333/);
+});
+
+test('Infographic 调用脚本默认输出彩色主题标记，显式开启时输出 monochrome=true', () => {
+  const normal = buildInfographicInvokeScript('infographic sequence-circular-simple\ndata\n  title 示例', 1240, 827, 1000);
+  const monochrome = buildInfographicInvokeScript('infographic sequence-circular-simple\ndata\n  title 示例', 1240, 827, 1000, true);
+  assert.match(normal, /"monochrome":false/);
+  assert.match(monochrome, /"monochrome":true/);
 });
 
 test('compileIsoScriptToSvg 执行 iso-kit 脚本并输出完整 SVG', async () => {

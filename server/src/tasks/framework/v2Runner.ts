@@ -1726,6 +1726,7 @@ workspace 文件说明：
         imageLayout,
         kindBudgets: { ai: aiMax, mermaid: svgMax, html: htmlMax },
         htmlImageTypes: parseHtmlImageTypes(opts.htmlImageTypes ?? opts.html_image_types),
+        monochrome: plan?.darkBidMode === 'dark',
         isPauseRequested: pauseRequested,
         createPauseError: createContentGenerationPausedError,
         onPlanUpdated: async (illustrationPlan) => {

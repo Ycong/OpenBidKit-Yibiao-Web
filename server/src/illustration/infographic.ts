@@ -75,7 +75,7 @@ function buildInfographicShellDocument(width: number, height: number): string {
 }
 
 // 离线字体接管、本地图标注册，并挂载渲染与清理函数（与桌面 buildInfographicInitScript 等价）。
-function buildInfographicInitScript(dict: IconDict): string {
+export function buildInfographicInitScript(dict: IconDict): string {
   const dictPayload = JSON.stringify({
     icons: dict.INFOGRAPHIC_ICONS,
     aliases: dict.ICON_ALIASES,
@@ -110,6 +110,46 @@ function buildInfographicInitScript(dict: IconDict): string {
       return dict.fallbackIcon;
     };
     lib.registerResourceLoader((resourceCfg) => lib.loadSVGResource(resolveOfflineSvg(resourceCfg?.data)));
+
+    // 加宽有向流程图默认层距与时序交互图节点宽度，避免横向连线文字贴箭头或 6 字以上节点孤字拆行。
+    for (const key of lib.getTemplates()) {
+      const isLr = key.startsWith('relation-dagre-flow-lr-');
+      const isTb = !isLr && key.startsWith('relation-dagre-flow-tb-');
+      if (isLr || isTb) {
+        const tpl = lib.getTemplate(key);
+        if (tpl && tpl.design && tpl.design.structure) {
+          lib.registerTemplate(key, {
+            ...tpl,
+            design: {
+              ...tpl.design,
+              structure: {
+                ...tpl.design.structure,
+                ranksep: isLr ? 130 : 84,
+                nodesep: 56,
+              },
+            },
+          });
+        }
+        continue;
+      }
+      if (key.startsWith('sequence-interaction-')) {
+        const tpl = lib.getTemplate(key);
+        if (tpl && tpl.design && tpl.design.item && !Array.isArray(tpl.design.item)) {
+          const isPill = tpl.design.item.type === 'rounded-rect-node';
+          lib.registerTemplate(key, {
+            ...tpl,
+            design: {
+              ...tpl.design,
+              item: {
+                ...tpl.design.item,
+                width: isPill ? 220 : Math.max(Number(tpl.design.item.width) || 0, 196),
+                ...(isPill ? { height: 54 } : {}),
+              },
+            },
+          });
+        }
+      }
+    }
 
     window.__yibiaoActiveInfographic = null;
     window.__yibiaoCleanupInfographic = () => {
@@ -161,7 +201,12 @@ function buildInfographicInitScript(dict: IconDict): string {
           height: cfg.height,
           padding: 28,
           theme: 'light',
-          themeConfig: {
+          themeConfig: cfg.monochrome ? {
+            colorBg: '#ffffff',
+            colorPrimary: '#222222',
+            palette: ['#111111', '#2b2b2b', '#444444', '#5e5e5e', '#777777', '#333333'],
+            base: { text: { 'font-family': cjkFont } },
+          } : {
             colorBg: '#ffffff',
             colorPrimary: '#1d4ed8',
             palette: ['#1d4ed8', '#0284c7', '#0f766e', '#2563eb', '#0d9488', '#334155'],
@@ -202,8 +247,14 @@ function buildInfographicInitScript(dict: IconDict): string {
   })()`;
 }
 
-function buildInfographicInvokeScript(dsl: string, width: number, height: number, waitMs: number): string {
-  const payload = JSON.stringify({ dsl: String(dsl || ''), width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)), waitMs });
+export function buildInfographicInvokeScript(dsl: string, width: number, height: number, waitMs: number, monochrome = false): string {
+  const payload = JSON.stringify({
+    dsl: String(dsl || ''),
+    width: Math.max(1, Math.round(width)),
+    height: Math.max(1, Math.round(height)),
+    waitMs,
+    monochrome: Boolean(monochrome),
+  });
   return `window.__yibiaoRenderInfographic(${payload})`;
 }
 
@@ -211,6 +262,8 @@ export interface InfographicRenderOptions {
   frameSize: FrameSize;
   deviceScaleFactor?: number;
   waitMs?: number;
+  /** 暗标模式：强制灰阶主题。 */
+  monochrome?: boolean;
 }
 
 /** 离屏运行 @antv/infographic 引擎渲染信息图 DSL（纯本地字体与图标字典，无外网请求）。 */
@@ -232,7 +285,9 @@ export async function renderInfographicToPng(dslSource: string, options: Infogra
     await page.addScriptTag({ content: bundle });
     const initResult = (await page.evaluate(buildInfographicInitScript(icons))) as { error?: string } | undefined;
     if (initResult?.error) throw new Error(initResult.error);
-    const rendered = (await page.evaluate(buildInfographicInvokeScript(dsl, width, height, waitMs))) as { error?: string } | undefined;
+    const rendered = (await page.evaluate(
+      buildInfographicInvokeScript(dsl, width, height, waitMs, options.monochrome === true),
+    )) as { error?: string } | undefined;
     if (rendered?.error) throw new Error(rendered.error);
     await page.waitForTimeout(120);
     await waitForFontsAndLayout(page);

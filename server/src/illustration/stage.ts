@@ -11,6 +11,14 @@ import {
   type ImageLayoutQuota,
 } from './imageLayout';
 
+export function resolveIllustrationPromptAppendices(monochrome: boolean): { image: string; ai: string } {
+  if (!monochrome) return { image: '', ai: '' };
+  return {
+    image: '暗标纯黑白灰阶工程示意图，严禁出现任何彩色色值或企业名称徽标。',
+    ai: '纯黑白单色线条工程图，白底黑灰线条，严禁彩色与文字水印。',
+  };
+}
+
 export type IllustrationPlanKind = 'ai' | 'mermaid' | 'html';
 
 export interface IllustrationPlanGenerationState {
@@ -76,6 +84,8 @@ export interface IllustrationStageDeps {
   kindBudgets?: IllustrationKindBudgets;
   /** HTML 引擎允许的图片类型 */
   htmlImageTypes?: string[];
+  /** 暗标模式：配图提示词与 infographic 渲染切换为灰阶黑白。 */
+  monochrome?: boolean;
   /** 桌面配图布局份额选项（imageQuantity + use*ImageLayout）；未传时保持旧行为。 */
   imageLayout?: ImageLayoutOptions | null;
   /** 仅重新配图：先移除正文中已有的生成图再重新规划（不跳过已有配图的小节） */
@@ -439,24 +449,37 @@ async function generateSelectedEntry(
   deps: IllustrationStageDeps,
 ): Promise<{ assetUrl: string; sourcePath?: string; attempts?: number }> {
   const { figure } = entry;
+  const monochrome = deps.monochrome === true;
+  const appendices = resolveIllustrationPromptAppendices(monochrome);
   if (figure.kind === 'svg') {
     const generated = await generateSvgFigure(
       { svgMode: figure.svgMode as never, frameSize: figure.frameSize, prompt: figure.prompt, caption: figure.caption },
-      { chat: deps.ai.chat as never, workspaceDir: deps.workspaceDir, logTitlePrefix: `正文配图-${sectionId}` },
+      {
+        chat: deps.ai.chat as never,
+        workspaceDir: deps.workspaceDir,
+        logTitlePrefix: `正文配图-${sectionId}`,
+        appendix: appendices.image,
+        monochrome,
+      },
     );
     return { assetUrl: generated.asset.assetUrl, sourcePath: generated.sourcePath, attempts: generated.attempts };
   }
   if (figure.kind === 'html') {
     const generated = await generateHtmlFigure(
       { frameSize: figure.frameSize, prompt: figure.prompt, caption: figure.caption },
-      { chat: deps.ai.chat as never, workspaceDir: deps.workspaceDir, logTitlePrefix: `正文配图-${sectionId}` },
+      {
+        chat: deps.ai.chat as never,
+        workspaceDir: deps.workspaceDir,
+        logTitlePrefix: `正文配图-${sectionId}`,
+        appendix: appendices.image,
+      },
     );
     return { assetUrl: generated.asset.assetUrl, sourcePath: generated.sourcePath, attempts: generated.attempts };
   }
   if (!deps.ai.generateImage) throw new Error('未配置可用的 AI 生图服务');
   const generated = await generateAiFigure(
     { prompt: figure.prompt, style: figure.style, frameSize: figure.frameSize, title: figure.caption, caption: figure.caption },
-    { generateImage: deps.ai.generateImage, workspaceDir: deps.workspaceDir },
+    { generateImage: deps.ai.generateImage, workspaceDir: deps.workspaceDir, appendix: appendices.ai },
   );
   return { assetUrl: generated.asset.assetUrl, attempts: generated.attempts };
 }

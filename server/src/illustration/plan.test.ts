@@ -53,7 +53,7 @@ test('buildIllustrationPlanMessages 注入数量上限与子引擎对照表', ()
   const messages = buildIllustrationPlanMessages({ sectionTitle: '实施流程', content: '第一步…', maxFigures: 2 });
   assert.equal(messages.length, 2);
   assert.match(messages[0].content, /每个小节最多 2 张图/);
-  assert.match(messages[0].content, /流程图=svg:diagram/);
+  assert.match(messages[0].content, /流程图=svg:infographic/);
   assert.match(messages[0].content, /思维导图=svg:infographic/);
   assert.match(messages[0].content, /平面布置图=svg:anatomy/);
   assert.match(messages[1].content, /小节标题：实施流程/);
@@ -87,8 +87,9 @@ test('normalizeIllustrationPlan 支持 svg / html / ai 三类生成方式并校�
 
 test('buildImageTypeTable 按启用方式裁剪并降级类型', () => {
   const svgOnly = buildImageTypeTable(['svg']);
-  assert.match(svgOnly, /流程图=svg:diagram/);
+  assert.match(svgOnly, /流程图=svg:infographic/);
   assert.match(svgOnly, /甘特图=svg:diagram/);
+  assert.match(svgOnly, /雷达图=svg:diagram/);
   assert.match(svgOnly, /时间轴图=svg:infographic/);
   assert.match(svgOnly, /对比示意图=svg:infographic/);
   assert.match(svgOnly, /效果图=svg:anatomy/);
@@ -103,6 +104,18 @@ test('buildImageTypeTable 按启用方式裁剪并降级类型', () => {
   assert.match(restricted, /甘特图=html/);
   assert.match(restricted, /时间轴图=svg:infographic/);
   assert.deepEqual(parseHtmlImageTypes('甘特图、时间轴图, 仪表图'), ['甘特图', '时间轴图', '仪表图']);
+});
+
+test('HTML 类型表覆盖雷达图、桑基图与韦恩图，并保留用户 HTML 列表过滤', () => {
+  const all = buildImageTypeTable(['svg', 'html']);
+  for (const name of ['雷达图', '桑基图', '韦恩图']) {
+    assert.match(all, new RegExp(`^${name}=html$`, 'm'));
+  }
+  assert.match(all, /流程图=svg:infographic/);
+  const restricted = buildImageTypeTable(['svg', 'html'], ['甘特图']);
+  assert.match(restricted, /甘特图=html/);
+  assert.match(restricted, /雷达图=svg:diagram/);
+  assert.match(restricted, /流程图=svg:infographic/);
 });
 
 test('selectFiguresWithinBudget 支持分方式上限', () => {

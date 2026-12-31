@@ -66,5 +66,29 @@ test('generateAiFigure 要求有效画面形式与图片数据', async () => {
     );
   } finally {
     fs.rmSync(workspaceDir, { recursive: true, force: true });
+    await closeImageRenderer();
+  }
+});
+
+test('generateAiFigure 将暗标附录追加到生图提示词末尾', async () => {
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-ai-figure-'));
+  try {
+    const calls: Array<Record<string, unknown>> = [];
+    await generateAiFigure(
+      { prompt: '机房内景', style: 'realistic_photo', frameSize: 'square' },
+      {
+        workspaceDir,
+        appendix: '纯黑白单色线条工程图，白底黑灰线条，严禁彩色与文字水印。',
+        generateImage: async (request) => {
+          calls.push(request);
+          return { success: true, buffer: TINY_PNG, mime_type: 'image/png' };
+        },
+      },
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].prompt, '机房内景\n\n纯黑白单色线条工程图，白底黑灰线条，严禁彩色与文字水印。');
+  } finally {
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
+    await closeImageRenderer();
   }
 });

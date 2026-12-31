@@ -8,6 +8,7 @@ import {
   extractAiSource,
   HTML_IMAGE_TYPE_TABLE,
   HTML_SOURCE_EXTENSION,
+  SVG_IMAGE_TYPE_TABLE,
   SVG_MODE_EXTENSIONS,
 } from './sources';
 
@@ -81,4 +82,37 @@ test('HTML 配图提示词与画框约束', () => {
   assert.throws(() => buildHtmlFrameUserPrompt('huge', 'x'), /合法的 frame_size/);
   assert.match(HTML_IMAGE_TYPE_TABLE, /甘特图=html/);
   assert.equal(HTML_SOURCE_EXTENSION, '.html');
+});
+
+test('SVG 配图路由与提示词对齐上游新路由和暗标约束', () => {
+  const movedTypes = ['流程图', '拓扑图', '实体关系图', '逻辑关系图', '时序图', '状态图', '进度网络图', '泳道图'];
+  for (const name of movedTypes) {
+    assert.match(SVG_IMAGE_TYPE_TABLE, new RegExp(`^${name}=svg:infographic$`, 'm'));
+  }
+  for (const name of ['雷达图', '桑基图', '韦恩图']) {
+    assert.doesNotMatch(SVG_IMAGE_TYPE_TABLE, new RegExp(`^${name}=`, 'm'));
+    assert.match(HTML_IMAGE_TYPE_TABLE, new RegExp(`^${name}=html$`, 'm'));
+  }
+  assert.doesNotMatch(SVG_IMAGE_TYPE_TABLE, /选型边界/);
+
+  const infographic = buildImageSourceSystemPrompt('infographic');
+  assert.match(infographic, /禁止在源码中编写 theme、palette 或任何颜色色值/);
+  assert.doesNotMatch(infographic, /可微调可用 "theme light"/);
+  for (const template of [
+    'relation-dagre-flow-lr-badge-card',
+    'relation-dagre-flow-tb-badge-card',
+    'relation-dagre-flow-lr-compact-card',
+    'relation-dagre-flow-tb-compact-card',
+    'sequence-interaction-default-badge-card',
+    'sequence-interaction-default-rounded-rect-node',
+    'sequence-snake-steps-compact-card',
+  ]) {
+    assert.ok(infographic.includes(template), `缺少模板 ${template}`);
+  }
+  assert.match(infographic, /DSL 范例 1（拓扑\/分支流程\/状态\/进度网络）：/);
+  assert.match(infographic, /DSL 范例 2（时序\/跨泳道流转）：/);
+  assert.match(infographic, /infographic relation-dagre-flow-tb-badge-card/);
+  assert.match(infographic, /infographic sequence-interaction-default-badge-card/);
+  assert.doesNotMatch(infographic, /infographic sequence-circular-simple/);
+  assert.match(buildHtmlSourceSystemPrompt(), /雷达图、桑基图、韦恩图/);
 });
