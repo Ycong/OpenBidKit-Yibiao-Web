@@ -293,6 +293,8 @@ test('runContentFrameworkV2：覆盖审计普通模式对 partial/missing 执行
     audit_total: 2, audit_completed: 2, issue_count: 1, conflict_count: 0,
     repair_total: 1, repaired_count: 1, failed_count: 0,
   });
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖审计已启用：普通修复。')));
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('开始原方案覆盖审计：2 个已还原小节。')));
   assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖修复完成：1 项目理解，应用 1 个局部补写')));
 });
 

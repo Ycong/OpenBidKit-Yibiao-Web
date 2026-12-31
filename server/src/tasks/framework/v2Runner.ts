@@ -277,7 +277,7 @@ export async function runContentFrameworkV2(
     logs = [
       ...logs,
       `已有方案扩写模式：已读取原方案并拆分为 ${originalPlanSegments.length} 个原文段。`,
-      '原方案覆盖审计未启用。',
+      enableOriginalPlanCoverageAudit ? '原方案覆盖审计已启用：普通修复。' : '原方案覆盖审计未启用。',
     ];
   }
   const targets = new Set<string>(leavesAfterReset.filter((leaf: any) => {
