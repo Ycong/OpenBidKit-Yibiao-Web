@@ -394,22 +394,38 @@ function formatJsonIssues(error: any): string[] {
   return [error?.message || String(error || '字段校验失败')];
 }
 
-function buildJsonRepairMessages(invalidContent: any, issues: string[], targetDescription: any): any[] {
+// 从原始请求消息末尾提取目标 JSON 格式说明段落（截断超长业务原文），供自动修复请求获知期望键名与嵌套结构。
+function extractJsonSchemaHintFromMessages(messages: any): string {
+  if (!Array.isArray(messages)) return '';
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const raw = typeof messages[i]?.content === 'string' ? messages[i].content : '';
+    if (!raw) continue;
+    const match = raw.match(/(?:JSON\s*格式|目标\s*JSON\s*结构|返回格式|只输出\s*JSON[，,：:\s]*格式如下|输出一个\s*JSON\s*对象|返回\s*JSON\s*[：:])[\s\S]{0,4000}/i);
+    if (match) {
+      return match[0].trim().slice(0, 4000);
+    }
+  }
+  return '';
+}
+
+function buildJsonRepairMessages(invalidContent: any, issues: string[], targetDescription: any, schemaHint = ''): any[] {
   const issueLines = (issues || []).map((item, index) => `${index + 1}. ${item}`).join('\n');
+  const schemaMessages = schemaHint ? [{ role: 'user', content: `目标 JSON 结构与字段要求：\n${schemaHint}` }] : [];
   return [
-    { role: 'system', content: `你是一个严格的 JSON 修复助手。请根据给出的原始内容和校验问题，修复现有结果。
+    { role: 'system', content: `你是一个严格的 JSON 修复助手。请根据给出的目标 JSON 结构、原始内容和校验问题，修复现有结果。
 
 要求：
 1. 优先在原结果基础上做最小必要修改，不要整体重写
-2. 尽量保留原有结构、字段值、节点顺序和已生成内容
+2. 严格对齐目标 JSON 结构要求的顶层键名、数组元素形态与枚举取值，修正拼写错误或多余包裹层级
 3. 若缺少必填字段，应结合现有上下文补齐合理内容，不要用空字符串敷衍
 4. 若存在多余说明、代码块包裹、字段名错误、children 结构不规范或顶层包裹错误，应修正为合法 JSON
 5. 必须修复 JSON 字符串中的非法反斜杠转义，例如将 1\\. 改为 1.，或将必须保留的反斜杠写成 \\\\
 6. 只返回修复后的完整 JSON，不要输出任何解释` },
     { role: 'user', content: `目标结果类型：${targetDescription}` },
+    ...schemaMessages,
     { role: 'user', content: `当前校验问题：\n${issueLines}` },
     { role: 'user', content: `待修复内容：\n\`\`\`json\n${String(invalidContent || '').slice(0, 60000)}\n\`\`\`` },
-    { role: 'user', content: '请在保留原有正确内容的前提下，仅修复上述问题，并返回完整 JSON。' },
+    { role: 'user', content: '请在保留原有正确内容的前提下，严格按目标 JSON 结构修复上述问题，并返回完整 JSON。' },
   ];
 }
 
@@ -746,10 +762,12 @@ export function chatWithDiagnosticsForTest(request: any, run: () => Promise<stri
 
 // ---------- requestJson（带重试 + 修复） ----------
 
-async function repairJsonResponse(app: any, config: any, invalidContent: any, issues: string[], temperature: number, responseFormat: any, progressCallback: any, progressLabel: string, repairMessagesBuilder: any, logTitle: string, chat = chatWithConfig): Promise<string> {
+async function repairJsonResponse(app: any, config: any, invalidContent: any, issues: string[], temperature: number, responseFormat: any, progressCallback: any, progressLabel: string, repairMessagesBuilder: any, logTitle: string, schemaHint = '', chat = chatWithConfig): Promise<string> {
   await emitProgress(progressCallback, `${progressLabel}格式校验失败，正在基于当前结果进行修复。`);
   return chat(app, config, {
-    messages: repairMessagesBuilder ? repairMessagesBuilder({ invalidContent, issues, progressLabel }) : buildJsonRepairMessages(invalidContent, issues, progressLabel),
+    messages: repairMessagesBuilder
+      ? repairMessagesBuilder({ invalidContent, issues, progressLabel, schemaHint })
+      : buildJsonRepairMessages(invalidContent, issues, progressLabel, schemaHint),
     temperature,
     response_format: responseFormat,
     logTitle: logTitle ? `${logTitle}修复` : `${progressLabel}修复`,
@@ -762,6 +780,7 @@ async function parseOrRepairJsonResponseWithConfig(app: any, config: any, reques
   const progressLabel = request.progressLabel || 'JSON结果';
   const failureMessage = request.failureMessage || '模型返回的 JSON 数据格式无效';
   const logTitle = resolveAiLogTitle(request, progressLabel);
+  const schemaHint = request.schemaHint || extractJsonSchemaHintFromMessages(request.messages);
   const reporter = request?.diagnostic?.reporter;
   const traceId = request?.diagnostic?.context?.traceId;
   const primaryId = reporter && traceId
@@ -776,14 +795,14 @@ async function parseOrRepairJsonResponseWithConfig(app: any, config: any, reques
     if (reporter && primaryId && traceId) await reporter.failAttempt(traceId, primaryId, issue, content);
     const issues = formatJsonIssues(error);
     const repairMessages = request.repairMessagesBuilder
-      ? request.repairMessagesBuilder({ invalidContent: content, issues, progressLabel })
-      : buildJsonRepairMessages(content, issues, progressLabel);
+      ? request.repairMessagesBuilder({ invalidContent: content, issues, progressLabel, schemaHint })
+      : buildJsonRepairMessages(content, issues, progressLabel, schemaHint);
     const repairId = reporter && traceId
       ? await reporter.startAttempt(traceId, diagnosticRequestMeta({ messages: repairMessages }, 'repair', 1))
       : undefined;
     let repairedContent: any;
     try {
-      repairedContent = await repairJsonResponse(app, config, content, issues, temperature, responseFormat, request.progressCallback, progressLabel, () => repairMessages, logTitle, chat);
+      repairedContent = await repairJsonResponse(app, config, content, issues, temperature, responseFormat, request.progressCallback, progressLabel, () => repairMessages, logTitle, schemaHint, chat);
       const value = await processDiagnosticJson(request, repairedContent, repairId);
       if (reporter && repairId) await reporter.completeAttempt(repairId, { responseChars: String(repairedContent ?? '').length, responseShape: summarizeResponseShape(value) });
       return value;
@@ -808,6 +827,7 @@ async function collectJsonResponseWithConfig(app: any, config: any, request: any
   const progressLabel = request.progressLabel || 'JSON结果';
   const failureMessage = request.failureMessage || '模型返回的 JSON 数据格式无效';
   const logTitle = resolveAiLogTitle(request, progressLabel);
+  const schemaHint = request.schemaHint || extractJsonSchemaHintFromMessages(request.messages);
   let lastError: any = null;
   for (let attempt = 0; attempt < totalAttempts; attempt += 1) {
     const reporter = request?.diagnostic?.reporter;
@@ -837,14 +857,14 @@ async function collectJsonResponseWithConfig(app: any, config: any, request: any
       if (reporter && primaryId && traceId) await reporter.failAttempt(traceId, primaryId, issue, content);
       const issues = formatJsonIssues(error);
       const repairMessages = request.repairMessagesBuilder
-        ? request.repairMessagesBuilder({ invalidContent: content, issues, progressLabel })
-        : buildJsonRepairMessages(content, issues, progressLabel);
+        ? request.repairMessagesBuilder({ invalidContent: content, issues, progressLabel, schemaHint })
+        : buildJsonRepairMessages(content, issues, progressLabel, schemaHint);
       const repairId = reporter && traceId
         ? await reporter.startAttempt(traceId, diagnosticRequestMeta({ messages: repairMessages }, 'repair', attempt + 1))
         : undefined;
       let repairedContent: any;
       try {
-        repairedContent = await repairJsonResponse(app, config, content, issues, temperature, responseFormat, request.progressCallback, progressLabel, () => repairMessages, logTitle, chat);
+        repairedContent = await repairJsonResponse(app, config, content, issues, temperature, responseFormat, request.progressCallback, progressLabel, () => repairMessages, logTitle, schemaHint, chat);
         if (reporter && repairId) await reporter.recordAttemptStage(repairId, 'response', { responseChars: String(repairedContent ?? '').length });
         const value = await processDiagnosticJson(request, repairedContent, repairId);
         if (reporter && repairId) await reporter.completeAttempt(repairId, { responseChars: String(repairedContent ?? '').length, responseShape: summarizeResponseShape(value) });

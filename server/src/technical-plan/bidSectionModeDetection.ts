@@ -107,7 +107,7 @@ function errorMessage(error: unknown): string {
 }
 
 function buildModeSystemPrompt(): string {
-  return `${sectionQuestion.instructions}\n是：${sectionQuestion.criteria.true}\n否：${sectionQuestion.criteria.false}\n只返回 JSON 对象，字段 has_multiple 必须为布尔值。`;
+  return `${sectionQuestion.instructions}\n是：${sectionQuestion.criteria.true}\n否：${sectionQuestion.criteria.false}\n只返回 JSON 对象，字段 has_multiple 必须为布尔值，JSON 格式：{"has_multiple":false}。`;
 }
 
 /**
