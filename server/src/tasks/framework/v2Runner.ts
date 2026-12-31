@@ -161,6 +161,16 @@ export async function runContentFrameworkV2(
   const updateTask = ctx.updateTask;
   const payload = ctx.payload || {};
   const pauseRequested = () => ctx.taskControl.isPauseRequested();
+  const taskCancelSignal = ctx.taskControl.signal;
+  const throwIfTaskCancelled = (fallback?: unknown): void => {
+    if (!taskCancelSignal?.aborted) return;
+    const reason = taskCancelSignal.reason;
+    if (reason instanceof Error) throw reason;
+    if (fallback instanceof Error) throw fallback;
+    const error = new Error('任务已取消') as Error & { code?: string };
+    error.code = 'TASK_CANCELLED';
+    throw error;
+  };
   let plan = await store.loadTechnicalPlan();
   const appendixSpecs: Record<string, any> = typeof store.readAppendixSpecs === 'function'
     ? await store.readAppendixSpecs().catch(() => ({}))
@@ -403,6 +413,7 @@ export async function runContentFrameworkV2(
     }, plan as unknown as boolean);
   };
   const pauseIfRequested = async (message = '正文生成已暂停，可导出当前已完成内容，稍后继续。'): Promise<void> => {
+    throwIfTaskCancelled();
     if (!pauseRequested()) return;
     logs = [...logs, message];
     await persist();
@@ -492,6 +503,7 @@ export async function runContentFrameworkV2(
       });
       const result = await ai.collectJsonResponse({
         messages: restoreMessages,
+        signal: taskCancelSignal,
         temperature: 0.1,
         logTitle: '原方案正文还原映射',
         progressLabel: '原方案还原',
@@ -563,6 +575,7 @@ export async function runContentFrameworkV2(
             globalFactTitlesText, regenerateRequirement, tableRequirement, maxTables,
             tableTotalSections: leavesAfterReset.length, knowledgeItems,
           }),
+          signal: taskCancelSignal,
           temperature: 0.2,
           logTitle: `正文编排-${leaf.id}-${leaf.title}`,
           progressLabel: '正文编排决策',
@@ -571,6 +584,7 @@ export async function runContentFrameworkV2(
           validator: validateContentPlan,
         });
       } catch (error: any) {
+        throwIfTaskCancelled(error);
         if (isPauseLikeError(error)) throw error;
         contentPlan = normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
         logs = [...logs, `编排失败：${leaf.id} ${leaf.title}，${error?.message || '模型返回无效'}，按纯正文生成。`];
@@ -638,11 +652,16 @@ export async function runContentFrameworkV2(
             const content = await generateBusinessTableContent({
               leaf: { id: leaf.id, title: leaf.title, contentMode: leaf.contentMode, ...(leaf.item.description ? { description: String(leaf.item.description) } : {}) },
               context: tableContext,
-            }, (request) => ai.chat({ ...request, logTitle: `${request.logTitle || '商务表格生成'}-${leaf.id}` }));
+            }, (request) => ai.chat({
+              ...request,
+              signal: taskCancelSignal,
+              logTitle: `${request.logTitle || '商务表格生成'}-${leaf.id}`,
+            }));
             const normalized = applySubjectReplacement(content, subjectReplacements);
             await saveSection(leaf, normalized, 'success');
             logs = [...logs, `商务表格已生成：${leaf.id} ${leaf.title}（${leaf.contentMode}）`];
           } catch (error: any) {
+            throwIfTaskCancelled(error);
             if (isPauseLikeError(error)) throw error;
             const message = error?.message || '商务表格生成失败';
             await saveSection(leaf, String(sections[nodeId]?.content || ''), 'error', message);
@@ -691,6 +710,7 @@ export async function runContentFrameworkV2(
         try {
           const generated = await ai.chat({
             messages,
+            signal: taskCancelSignal,
             temperature: 0.7,
             logTitle: `${needsRestoredOptimization ? '原方案优化扩写' : '正文生成'}-${leaf.id}-${leaf.title}`,
           });
@@ -716,6 +736,7 @@ export async function runContentFrameworkV2(
             ? `原方案优化扩写完成：${leaf.id} ${leaf.title}`
             : `生成完成：${leaf.id} ${leaf.title}`];
         } catch (error: any) {
+          throwIfTaskCancelled(error);
           if (isPauseLikeError(error)) throw error;
           const message = error?.message || '正文生成失败';
           await saveSection(leaf, String(sections[nodeId]?.content || ''), 'error', message);
@@ -914,6 +935,7 @@ workspace 文件说明：
     try {
       return await agentService.runTask(payload);
     } catch (error: any) {
+      throwIfTaskCancelled(error);
       if (pauseRequested() || isPauseLikeError(error) || error?.agentValidationFailed) throw error;
       const recoveredOutput = String(error?.agentPartialOutput || '').trim();
       if (!recoveredOutput) throw error;
@@ -1007,6 +1029,14 @@ workspace 文件说明：
       }
     };
     pauseWatcher = setInterval(abortAgentIfPauseRequested, 1000);
+    const abortAgentIfTaskCancelled = () => {
+      if (!taskCancelSignal?.aborted) return;
+      if (!agentAbortController.signal.aborted) {
+        agentAbortController.abort(taskCancelSignal.reason || new Error('任务已取消'));
+      }
+    };
+    if (taskCancelSignal?.aborted) abortAgentIfTaskCancelled();
+    else taskCancelSignal?.addEventListener('abort', abortAgentIfTaskCancelled, { once: true });
 
     try {
       abortAgentIfPauseRequested();
@@ -1067,6 +1097,7 @@ workspace 文件说明：
         : '原方案覆盖 Agent 修复完成：未发现需要回写的小节。'];
       await finishAgentCoverage();
     } catch (error: any) {
+      throwIfTaskCancelled(error);
       if (pauseRequested() || isPauseLikeError(error)) {
         coverageStats.agent_step_completed = 0;
         coverageStats.agent_step_label = '原方案覆盖 Agent 修复已暂停，继续后将重新执行';
@@ -1080,6 +1111,7 @@ workspace 文件说明：
       await finishAgentCoverage();
     } finally {
       if (pauseWatcher) clearInterval(pauseWatcher);
+      taskCancelSignal?.removeEventListener('abort', abortAgentIfTaskCancelled);
     }
   }
 
@@ -1121,6 +1153,7 @@ workspace 文件说明：
       try {
         const response: any = await ai.collectJsonResponse({
           messages: buildOriginalCoverageAuditMessages({ target }),
+          signal: taskCancelSignal,
           temperature: 0.1,
           logTitle: `原方案覆盖审计-${target.item.id}-${target.item.title || '未命名章节'}`,
           progressLabel: '原方案覆盖审计',
@@ -1145,6 +1178,7 @@ workspace 文件说明：
         coverageStats.conflict_count = conflictCount;
         logs = [...logs, `原方案覆盖审计完成：${target.item.id} ${target.item.title || '未命名章节'}，需补写 ${repairItems.length} 段，冲突 ${conflictItems.length} 段。`];
       } catch (error: any) {
+        throwIfTaskCancelled(error);
         if (isPauseLikeError(error)) throw error;
         logs = [...logs, `原方案覆盖审计失败：${target.item.id} ${target.item.title || '未命名章节'}，${error?.message || '模型返回无效'}，已跳过该小节。`];
       }
@@ -1179,6 +1213,7 @@ workspace 文件说明：
               failures,
               tableRequirement,
             } as any),
+            signal: taskCancelSignal,
             temperature: 0.2,
             logTitle: `原方案覆盖修复-${leaf.id}-${leaf.title}`,
             progressLabel: '原方案覆盖修复',
@@ -1201,6 +1236,7 @@ workspace 文件说明：
             break;
           }
         } catch (error: any) {
+          throwIfTaskCancelled(error);
           if (isPauseLikeError(error)) throw error;
           failures = [error?.message || '模型返回无效'];
         }
@@ -1258,6 +1294,7 @@ workspace 文件说明：
       try {
         const response: any = await ai.collectJsonResponse({
           messages: buildConsistencyAuditMessages({ group: group as any, globalFactsText, bidAnalysisFactsText, bidderName }),
+          signal: taskCancelSignal,
           temperature: 0.1,
           logTitle: `一致性审计-${group.index}-${group.total}`,
           progressLabel: '全文一致性审计',
@@ -1275,6 +1312,7 @@ workspace 文件说明：
         stats.content.audit_conflict_total = conflictsBySection.size;
         logs = [...logs, `一致性审计完成：第 ${group.index}/${group.total} 组，发现 ${(response.conflicts || []).length} 条冲突。`];
       } catch (error: any) {
+        throwIfTaskCancelled(error);
         if (isPauseLikeError(error)) throw error;
         logs = [...logs, `一致性审计失败：第 ${group.index}/${group.total} 组，${error?.message || '模型返回无效'}，已跳过该组。`];
       }
@@ -1295,6 +1333,7 @@ workspace 文件说明：
               context: leaf.entry, conflicts, globalFactsText, bidAnalysisFactsText,
               currentContent, attempt, failures, tableRequirement,
             }),
+            signal: taskCancelSignal,
             temperature: 0.1,
             logTitle: `一致性修复-${sectionId}-${leaf.title}`,
             progressLabel: '正文一致性修复',
@@ -1321,6 +1360,7 @@ workspace 文件说明：
           }
           failures = applied.errors;
         } catch (error: any) {
+          throwIfTaskCancelled(error);
           if (isPauseLikeError(error)) throw error;
           failures = [error?.message || '模型返回无效'];
         }
@@ -1563,6 +1603,7 @@ workspace 文件说明：
         try {
           const response: any = await ai.collectJsonResponse({
             messages: buildTableCleanupMessages({ chapter: leaf.item, tables: batch }),
+            signal: taskCancelSignal,
             temperature: 0.2,
             logTitle: `正文去表格-${leaf.id}-${leaf.title}`,
             progressLabel: '正文去表格',
@@ -1593,6 +1634,7 @@ workspace 文件说明：
             await saveSection(leaf, applySubjectReplacement(currentContent, subjectReplacements), 'success');
           }
         } catch (error: any) {
+          throwIfTaskCancelled(error);
           if (isPauseLikeError(error)) throw error;
           skippedCount += batch.length;
           logs = [...logs, `正文去表格跳过：${leaf.id} ${leaf.title}，${error?.message || '模型返回无效'}。`];
@@ -1608,6 +1650,7 @@ workspace 文件说明：
   }
 
   async function runIllustrationsIfEnabled(): Promise<void> {
+    throwIfTaskCancelled();
     const opts = generationOptions as Record<string, any>;
     const clampFigureMax = (value: unknown) => {
       const num = Number(value);
@@ -1658,11 +1701,13 @@ workspace 文件说明：
         },
         log: (message: string) => { logs = [...logs, message]; },
       });
+      throwIfTaskCancelled();
       logs = [...logs, stageResult.ran
         ? `配图完成：规划 ${stageResult.planned} 张，成功 ${stageResult.generated} 张${stageResult.failed ? `，失败 ${stageResult.failed} 张` : ''}。`
         : '配图跳过：没有可配图小节。'];
       if (stageResult.imageLayoutQuota) stats.content.image_layout_quota = stageResult.imageLayoutQuota;
     } catch (error: any) {
+      throwIfTaskCancelled(error);
       if (isPauseLikeError(error) || pauseRequested()) throw error;
       logs = [...logs, `配图阶段失败（已保留正文）：${error?.message || '未知错误'}`];
     }

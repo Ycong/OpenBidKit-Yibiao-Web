@@ -259,6 +259,90 @@ test('runContentFrameworkV2：假 AI 生成两个正文与一个商务表并成�
   assert.equal(finalUpdate.progress, 100);
 });
 
+test('runContentFrameworkV2：取消信号中止当前生成并保留已完成小节', async () => {
+  const { ctx, getPlan, updates } = buildV2Context();
+  const plan = getPlan();
+  plan.outlineData.outline = plan.outlineData.outline.slice(0, 2);
+  const controller = new AbortController();
+  (ctx.taskControl as Record<string, unknown>).signal = controller.signal;
+  const seenSignals: unknown[] = [];
+  let generationCalls = 0;
+  ctx.aiService.chat = async (request: Record<string, any>) => {
+    generationCalls += 1;
+    seenSignals.push(request.signal);
+    if (generationCalls === 1) return '第一节已完成的正文。';
+    const cancelled = Object.assign(new Error('P1-5 注入任务取消'), { code: 'TASK_CANCELLED' });
+    controller.abort(cancelled);
+    throw cancelled;
+  };
+  await assert.rejects(
+    () => runContentFrameworkV2(ctx, async () => { throw new Error('不应回退 legacy'); }),
+    /P1-5 注入任务取消/,
+  );
+  const finalPlan = getPlan();
+  assert.equal(finalPlan.contentGenerationSections['1'].status, 'success');
+  assert.equal(finalPlan.contentGenerationSections['1'].content, '第一节已完成的正文。');
+  assert.equal(finalPlan.contentGenerationSections['2'], undefined);
+  assert.equal(finalPlan.contentGenerationRuntime?.frameworkVersion, 'v2');
+  assert.equal(seenSignals.length, 2);
+  assert.ok(seenSignals.every((signal) => signal === controller.signal));
+  const finalUpdate = updates.at(-1) as any;
+  assert.equal(finalUpdate.status, 'error');
+  assert.match(finalUpdate.error, /P1-5 注入任务取消/);
+});
+
+test('runContentFrameworkV2：Agent 覆盖修复异常时从已落盘 partial output 恢复', async () => {
+  const originalPlanMarkdown = ['# 项目理解', '我们充分理解本项目的建设目标与实施要求。'].join('\n');
+  const { ctx, getPlan, updates } = buildV2Context({
+    workflowKind: 'existing-plan-expansion',
+    originalPlanMarkdown,
+  });
+  const plan = getPlan();
+  plan.originalPlanFile = { fileName: '原方案.docx', contentHash: 'hash-original' };
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+  ];
+  plan.contentGenerationPlans = { '1': buildStoredRestoredPlan(['P001'], true) };
+  plan.contentGenerationSections = {
+    '1': {
+      id: '1',
+      title: '项目理解',
+      status: 'success',
+      content: '已还原并优化的项目理解正文。',
+      updated_at: '2026-12-31T02:00:00.000Z',
+    },
+  };
+  ctx.payload.generationOptions.enableOriginalPlanCoverageAudit = true;
+  ctx.payload.generationOptions.originalPlanCoverageRepairMode = 'agent';
+  let agentCalls = 0;
+  ctx.agentService = {
+    runTask: async (request: Record<string, any>) => {
+      agentCalls += 1;
+      const planFile = (request.files || []).find((file: any) => file.path === 'technical-plan.md');
+      assert.ok(planFile);
+      const partialOutput = String(planFile.content).replace(
+        '已还原并优化的项目理解正文。\n<!-- yibiao-section-end id="1" -->',
+        '已还原并优化的项目理解正文。\n\n从异常落盘文件恢复的补充内容。\n<!-- yibiao-section-end id="1" -->',
+      );
+      const error = Object.assign(new Error('Agent 执行中断'), {
+        agentTaskId: 'agent-partial-1',
+        agentOutputFile: 'technical-plan.md',
+        agentPartialOutput: partialOutput,
+      });
+      throw error;
+    },
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(agentCalls, 1);
+  const finalPlan = getPlan();
+  assert.match(finalPlan.contentGenerationSections['1'].content, /从异常落盘文件恢复的补充内容/);
+  const finalUpdate = updates.at(-1) as any;
+  assert.equal(finalUpdate.status, 'success');
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖 Agent 输出已从异常恢复的已落盘文件读取')));
+});
+
 test('runContentFrameworkV2：工程附表读取原表规格并按表格生成且不被去表格', async () => {
   const { ctx, getPlan, updates } = buildV2Context();
   const plan = getPlan();
