@@ -5,12 +5,12 @@
 // select-files（桌面 file:select-duplicate-check-files）只挑文件+落盘原始字节，不解析
 // （查重解析/哈希在分析流水线里做，属 P6）——这里持久化到 duplicate-check/sources/<id><ext>。
 import path from 'node:path';
-import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { getProjectId } from '../auth/middleware';
 import { createDuplicateCheckStore } from '../duplicate-check/store';
+import { createDuplicateSourceFileIdentity } from '../duplicate-check/sourceFileIdentity';
 import { createDuplicateExcelExport } from '../check-result-export/service';
 import { createWorkspacePaths } from '../document/paths';
 import { collectRawUploads } from '../document/multipart';
@@ -99,11 +99,11 @@ export async function duplicateCheckRoutes(app: FastifyInstance, _opts: FastifyP
     await fs.mkdir(paths.duplicateCheckSourcesDir, { recursive: true });
     const files: LocalFileSelection[] = [];
     for (const f of accepted) {
-      const id = crypto.createHash('sha1').update(f.buffer).digest('hex');
-      const relPath = path.relative(paths.workspaceDir, path.join(paths.duplicateCheckSourcesDir, `${id}${f.ext}`));
+      const { fileId, contentHash } = createDuplicateSourceFileIdentity(f.buffer, f.fileName);
+      const relPath = path.relative(paths.workspaceDir, path.join(paths.duplicateCheckSourcesDir, `${contentHash}${f.ext}`));
       await fs.writeFile(paths.resolve(relPath), f.buffer);
       files.push({
-        id,
+        id: fileId,
         file_name: f.fileName,
         file_path: relPath,
         extension: f.ext,
