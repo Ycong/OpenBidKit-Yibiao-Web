@@ -27,6 +27,21 @@ export function createAiDiagnosticsService({ prisma, storage, logger }: { prisma
       return safe(() => prisma.aiDiagnosticAttempt.update({ where: { id }, data: { stage: issue.stage, status: 'error', issues: [issue], responseFile: responseFile || null } }));
     },
     finishRun(traceId: string, data: any) { return safe(() => prisma.aiDiagnosticRun.update({ where: { traceId }, data: { ...data, finishedAt: new Date() } })); },
+    // 仅限服务启动时调用：此时不存在合法的运行中请求，残留的 running 都是上次进程中断遗留。
+    async recoverInterruptedRuns(meta: { errorCode?: string; errorMessage?: string } = {}) {
+      const errorCode = meta.errorCode || 'AI_UNKNOWN_ERROR';
+      const errorMessage = meta.errorMessage || '服务进程重启，未完成的 AI 诊断已自动收尾';
+      const finishedAt = new Date();
+      const runs: any = await safe(() => prisma.aiDiagnosticRun.updateMany({
+        where: { status: 'running' },
+        data: { status: 'error', stage: 'complete', errorCode, errorMessage, finishedAt },
+      }));
+      const attempts: any = await safe(() => prisma.aiDiagnosticAttempt.updateMany({
+        where: { status: 'running' },
+        data: { status: 'error', issues: [{ code: errorCode, stage: 'complete', message: errorMessage }] },
+      }));
+      return { runs: Number(runs?.count || 0), attempts: Number(attempts?.count || 0) };
+    },
     markFallback(traceId: string, stage: string, warnings: string[]) { return safe(() => prisma.aiDiagnosticRun.update({ where: { traceId }, data: { status: 'degraded', stage: 'fallback', degraded: true, metadata: { fallbackStage: stage, warnings } } })); },
     listRuns(args: any) { return safe(() => prisma.aiDiagnosticRun.findMany(args)); },
     getRun(traceId: string) { return safe(() => prisma.aiDiagnosticRun.findUnique({ where: { traceId }, include: { attempts: true } })); },

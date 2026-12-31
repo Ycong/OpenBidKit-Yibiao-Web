@@ -123,6 +123,12 @@ app.decorate('agentService', agentService);
 app.decorate('aiDiagnostics', aiDiagnostics);
 app.decorate('responseDeviationStore', responseDeviationStore);
 app.decorate('tenderSourceService', tenderSourceService);
+const recoveredDiagnostics = await aiDiagnostics.recoverInterruptedRuns({
+  errorMessage: '服务进程重启，未完成的 AI 诊断已自动收尾',
+});
+if (recoveredDiagnostics.runs > 0 || recoveredDiagnostics.attempts > 0) {
+  console.log(`[ai-diagnostics] 启动收尾：${recoveredDiagnostics.runs} 条诊断运行、${recoveredDiagnostics.attempts} 条诊断请求`);
+}
 void aiDiagnostics.cleanupExpired();
 
 await app.register(cors, {

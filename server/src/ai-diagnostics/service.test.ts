@@ -8,6 +8,7 @@ function fixtures() {
     aiDiagnosticRun: {
       create: async (args: any) => { calls.push({ method: 'run.create', args }); return args.data; },
       update: async (args: any) => { calls.push({ method: 'run.update', args }); return args.data; },
+      updateMany: async (args: any) => { calls.push({ method: 'run.updateMany', args }); return { count: 2 }; },
       deleteMany: async (args: any) => { calls.push({ method: 'run.deleteMany', args }); return { count: 1 }; },
       findMany: async () => [],
       findUnique: async () => null,
@@ -16,6 +17,7 @@ function fixtures() {
     aiDiagnosticAttempt: {
       create: async (args: any) => { calls.push({ method: 'attempt.create', args }); return { id: 'attempt-1', ...args.data }; },
       update: async (args: any) => { calls.push({ method: 'attempt.update', args }); return args.data; },
+      updateMany: async (args: any) => { calls.push({ method: 'attempt.updateMany', args }); return { count: 1 }; },
     },
   };
   const storageCalls: any[] = [];
@@ -71,4 +73,27 @@ test('throttles expired cleanup to once per hour', async () => {
   await service.cleanupExpired(now, true);
   await service.cleanupExpired(new Date(now.getTime() + 30 * 60 * 1000));
   assert.equal(calls.filter((call) => call.method === 'run.deleteMany').length, 1);
+});
+
+test('recoverInterruptedRuns closes running runs and attempts at startup', async () => {
+  const { service, calls } = fixtures();
+  const result = await service.recoverInterruptedRuns({
+    errorCode: 'AI_UNKNOWN_ERROR',
+    errorMessage: '服务进程重启，任务中断，诊断记录已收尾',
+  });
+  assert.deepEqual(result, { runs: 2, attempts: 1 });
+
+  const runUpdate = calls.find((call) => call.method === 'run.updateMany');
+  assert.deepEqual(runUpdate?.args.where, { status: 'running' });
+  assert.equal(runUpdate?.args.data.status, 'error');
+  assert.equal(runUpdate?.args.data.stage, 'complete');
+  assert.equal(runUpdate?.args.data.errorCode, 'AI_UNKNOWN_ERROR');
+  assert.equal(runUpdate?.args.data.errorMessage, '服务进程重启，任务中断，诊断记录已收尾');
+  assert.ok(runUpdate?.args.data.finishedAt instanceof Date);
+
+  const attemptUpdate = calls.find((call) => call.method === 'attempt.updateMany');
+  assert.deepEqual(attemptUpdate?.args.where, { status: 'running' });
+  assert.equal(attemptUpdate?.args.data.status, 'error');
+  assert.equal(attemptUpdate?.args.data.issues[0].code, 'AI_UNKNOWN_ERROR');
+  assert.equal(attemptUpdate?.args.data.issues[0].message, '服务进程重启，任务中断，诊断记录已收尾');
 });

@@ -588,6 +588,21 @@ export class TaskService {
   }
 
   // ---- 崩溃恢复（进程重启后内存丢失，DB 残留 running/pausing） ----
+  private async finishInterruptedDiagnostic(task: BackgroundTaskState | undefined, message: string): Promise<void> {
+    const traceId = task?.diagnostic_trace_id;
+    if (!traceId) return;
+    try {
+      await this.deps.aiDiagnostics?.finishRun(traceId, {
+        status: 'error',
+        stage: 'complete',
+        errorCode: 'AI_UNKNOWN_ERROR',
+        errorMessage: message,
+      });
+    } catch (error) {
+      console.error('[tasks] 中断任务 AI 诊断收尾失败：', error);
+    }
+  }
+
   private async recoverInterruptedContentGenerationTask(projectId: number): Promise<void> {
     const ps = this.projectState(projectId);
     if (ps.activeTasks.has('content-generation')) return;
@@ -606,6 +621,7 @@ export class TaskService {
       updated_at: now(),
     } as BackgroundTaskState;
     const state = await this.deps.technicalPlanStore.updateTechnicalPlan(projectId, { contentGenerationTask: pausedTask });
+    await this.finishInterruptedDiagnostic(pausedTask, message);
     this.emit(projectId, pausedTask, buildSnapshot(pausedTask, state, undefined));
   }
 
@@ -625,6 +641,7 @@ export class TaskService {
       updated_at: now(),
     } as BackgroundTaskState;
     const state = await this.deps.technicalPlanStore.updateTechnicalPlan(projectId, { [taskField]: recoveredTask, ...(extraPartial || {}) });
+    await this.finishInterruptedDiagnostic(recoveredTask, message);
     this.emit(projectId, recoveredTask, buildSnapshot(recoveredTask, state, undefined));
   }
 
@@ -658,6 +675,7 @@ export class TaskService {
     } as BackgroundTaskState;
     const partial = hasInterruptedItem ? { bidAnalysisTask: recoveredTask, bidAnalysisTasks: nextBidAnalysisTasks } : { bidAnalysisTask: recoveredTask };
     const state = await this.deps.technicalPlanStore.updateTechnicalPlan(projectId, partial);
+    await this.finishInterruptedDiagnostic(recoveredTask, message);
     this.emit(projectId, recoveredTask, buildSnapshot(recoveredTask, state, undefined));
   }
 
@@ -682,6 +700,8 @@ export class TaskService {
     }
     if (Object.keys(partial).length) {
       const nextState = await this.deps.rejectionCheckStore.updateRejectionCheck(projectId, partial);
+      if (partial.extractionTask) await this.finishInterruptedDiagnostic(partial.extractionTask as BackgroundTaskState, staleExtractionMessage);
+      if (partial.checkTask) await this.finishInterruptedDiagnostic(partial.checkTask as BackgroundTaskState, staleCheckMessage);
       if (partial.extractionTask) this.emit(projectId, partial.extractionTask as BackgroundTaskState, { rejectionCheck: nextState });
       if (partial.checkTask) this.emit(projectId, partial.checkTask as BackgroundTaskState, { rejectionCheck: nextState });
     }
@@ -696,6 +716,7 @@ export class TaskService {
     const message = '上次标书查重分析未完成，请重新分析';
     const recoveredTask: BackgroundTaskState = { ...analysisTask, status: 'error', progress: 100, logs: [message], error: message, updated_at: now() } as BackgroundTaskState;
     const nextState = await this.deps.duplicateCheckStore.updateDuplicateCheck(projectId, { analysisTask: recoveredTask });
+    await this.finishInterruptedDiagnostic(recoveredTask, message);
     this.emit(projectId, recoveredTask, { duplicateCheck: nextState });
   }
 
@@ -708,6 +729,7 @@ export class TaskService {
     const message = '上次偏离表生成未完成，请重新生成';
     const recoveredTask: BackgroundTaskState = { ...generationTask, status: 'error', progress: 100, logs: [message], error: message, updated_at: now() } as BackgroundTaskState;
     const nextState = await this.deps.responseDeviationStore.updateResponseDeviation(projectId, { generationTask: recoveredTask });
+    await this.finishInterruptedDiagnostic(recoveredTask, message);
     this.emit(projectId, recoveredTask, { responseDeviation: nextState });
   }
 
