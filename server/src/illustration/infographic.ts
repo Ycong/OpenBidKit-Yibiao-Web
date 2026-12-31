@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { DESIGN_WIDTH, frameHeightOf, waitForFontsAndLayout, withRenderPage, type FrameSize } from './render';
 
 const INFOGRAPHIC_RENDER_WAIT_MS = 12_000;
+const HTML_MAX_DESIGN_HEIGHT = 1800;
 
 interface IconDict {
   INFOGRAPHIC_ICONS: Record<string, string>;
@@ -59,8 +60,6 @@ function buildInfographicShellDocument(width: number, height: number): string {
     }
     #yibiao-infographic-root > svg {
       display: block;
-      max-width: 100%;
-      max-height: 100%;
     }
   </style>
   <style id="yibiao-infographic-size">
@@ -197,9 +196,7 @@ export function buildInfographicInitScript(dict: IconDict): string {
 
         const infographic = new lib.Infographic({
           container,
-          width: cfg.width,
-          height: cfg.height,
-          padding: 28,
+          padding: 0,
           theme: 'light',
           themeConfig: cfg.monochrome ? {
             colorBg: '#ffffff',
@@ -221,19 +218,39 @@ export function buildInfographicInitScript(dict: IconDict): string {
         const verifySvg = () => {
           const svgEl = container && container.querySelector('svg');
           if (!svgEl) return finish({ error: renderError || 'Infographic 未生成有效 <svg>' });
-          svgEl.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-          svgEl.style.width = cfg.width + 'px';
-          svgEl.style.height = cfg.height + 'px';
+          // 移除隐藏编辑器按钮组与旧视口背景块，使 getBBox() 精确测量真实图形与文字边界。
+          svgEl.querySelectorAll('[data-element-type="btns-group"], [data-element-type="background"]').forEach((el) => el.remove());
           const hasVisible = Array.from(svgEl.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line, text, use')).some((el) => {
             if (el.closest('defs, clipPath, mask, pattern, marker, symbol')) return false;
             const style = getComputedStyle(el);
             if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || 1) <= 0) return false;
             const rect = el.getBoundingClientRect();
-            if (rect.width <= 0 && rect.height <= 0) return false;
-            return !(el.tagName.toLowerCase() === 'rect' && rect.width >= cfg.width * 0.9 && rect.height >= cfg.height * 0.9);
+            return rect.width > 0 || rect.height > 0;
           });
           if (!hasVisible) return finish({ error: renderError || 'Infographic 渲染结果为空，请检查 data 字段是否与模板匹配' });
-          finish({ ok: true });
+          const bbox = svgEl.getBBox();
+          if (!(bbox.width > 0 && bbox.height > 0)) {
+            return finish({ error: renderError || 'Infographic 矢量边界尺寸为空' });
+          }
+          const pad = 32;
+          const maxW = Math.max(320, Number(cfg.width) || 1240);
+          const maxH = Math.max(200, Number(cfg.maxHeight) || 1800);
+          const scale = Math.min(1.6, (maxW - pad * 2) / bbox.width, (maxH - pad * 2) / bbox.height);
+          const targetWidth = Math.max(320, Math.round(bbox.width * scale + pad * 2));
+          const targetHeight = Math.max(200, Math.round(bbox.height * scale + pad * 2));
+          const svgPadX = ((targetWidth - bbox.width * scale) / 2) / scale;
+          const svgPadY = ((targetHeight - bbox.height * scale) / 2) / scale;
+          svgEl.setAttribute('viewBox', (bbox.x - svgPadX) + ' ' + (bbox.y - svgPadY) + ' ' + (bbox.width + svgPadX * 2) + ' ' + (bbox.height + svgPadY * 2));
+          svgEl.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+          svgEl.setAttribute('width', String(targetWidth));
+          svgEl.setAttribute('height', String(targetHeight));
+          svgEl.style.width = targetWidth + 'px';
+          svgEl.style.height = targetHeight + 'px';
+          svgEl.style.backgroundColor = '#ffffff';
+          if (sizeStyle) {
+            sizeStyle.textContent = 'html, body { width: ' + targetWidth + 'px !important; height: ' + targetHeight + 'px !important; } #yibiao-infographic-root { width: ' + targetWidth + 'px; height: ' + targetHeight + 'px; }';
+          }
+          finish({ ok: true, width: targetWidth, height: targetHeight });
         };
         infographic.on('loaded', () => setTimeout(verifySvg, 80));
         try {
@@ -252,6 +269,7 @@ export function buildInfographicInvokeScript(dsl: string, width: number, height:
     dsl: String(dsl || ''),
     width: Math.max(1, Math.round(width)),
     height: Math.max(1, Math.round(height)),
+    maxHeight: HTML_MAX_DESIGN_HEIGHT,
     waitMs,
     monochrome: Boolean(monochrome),
   });
@@ -287,10 +305,13 @@ export async function renderInfographicToPng(dslSource: string, options: Infogra
     if (initResult?.error) throw new Error(initResult.error);
     const rendered = (await page.evaluate(
       buildInfographicInvokeScript(dsl, width, height, waitMs, options.monochrome === true),
-    )) as { error?: string } | undefined;
+    )) as { error?: string; width?: number; height?: number } | undefined;
     if (rendered?.error) throw new Error(rendered.error);
+    const targetWidth = Math.max(1, Math.round(Number(rendered?.width) || width));
+    const targetHeight = Math.max(1, Math.round(Number(rendered?.height) || height));
+    await page.setViewportSize({ width: targetWidth, height: targetHeight });
     await page.waitForTimeout(120);
     await waitForFontsAndLayout(page);
-    return page.screenshot({ type: 'png', clip: { x: 0, y: 0, width, height } });
+    return page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: targetWidth, height: targetHeight } });
   });
 }
