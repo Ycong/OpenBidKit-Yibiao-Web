@@ -63,7 +63,10 @@ test('buildFrameworkPlan：原方案还原 / 去表格 / 商务回填按上下�
   });
   const byId = new Map(restore.map((task) => [task.taskId, task]));
   assert.ok(byId.has('flow:restore'));
-  assert.equal(byId.get('flow:restore')?.executorType, 'legacy-only');
+  assert.equal(byId.get('flow:restore')?.executorType, 'web-restore');
+  assert.ok(byId.get('cat:ai-generate')?.dependsOnTaskIds.includes('flow:restore'));
+  assert.ok(restore.findIndex((task) => task.taskId === 'flow:restore')
+    < restore.findIndex((task) => task.taskId === 'cat:ai-generate'));
   assert.ok(byId.has('flow:table-cleanup'));
   assert.equal(byId.get('flow:table-cleanup')?.executorType, 'web-table-cleanup');
   assert.ok(!byId.has('flow:audit'));
@@ -94,7 +97,7 @@ test('isContentFrameworkV2Selected：payload / 项目选项 / v2 暂停恢复', 
 });
 
 // ---- v2 runner 最小端到端（假 AI / 假 store） ----
-function buildV2Context(options: { workflowKind?: string; frameworkFlag?: string } = {}) {
+function buildV2Context(options: { workflowKind?: string; frameworkFlag?: string; originalPlanMarkdown?: string } = {}) {
   let plan: Record<string, any> = {
     workflowKind: options.workflowKind || 'technical-plan',
     step: 'content-edit',
@@ -140,6 +143,7 @@ function buildV2Context(options: { workflowKind?: string; frameworkFlag?: string
     workspaceStore: {
       loadTechnicalPlan: async () => plan,
       updateTechnicalPlan: async (partial: Record<string, any>) => { plan = { ...plan, ...partial }; return plan; },
+      readOriginalPlanMarkdown: async () => options.originalPlanMarkdown || '',
       readTenderMarkdown: async () => '',
     },
     knowledgeBaseService: {},
@@ -150,6 +154,30 @@ function buildV2Context(options: { workflowKind?: string; frameworkFlag?: string
     previousState: plan,
   };
   return { ctx, getPlan: () => plan, updates };
+}
+
+function buildStoredRestoredPlan(sourceIds: string[], optimized = false) {
+  return {
+    plan_version: 4,
+    table_requirement: 'heavy',
+    updated_at: '2026-12-31T00:00:00.000Z',
+    plan: {
+      writing_focus: '聚焦本章节',
+      knowledge: { item_ids: [] },
+      facts: { titles: [] },
+      table: { needed: false, purpose: '' },
+      original_material: {
+        restored: true,
+        optimized,
+        source_ids: sourceIds,
+        source_titles: sourceIds.map((sourceId) => `标题${sourceId}`),
+        source_hashes: [],
+        restored_chars: 20,
+        restored_at: '2026-12-30T00:00:00.000Z',
+        ...(optimized ? { optimized_at: '2026-12-31T01:00:00.000Z' } : {}),
+      },
+    },
+  };
 }
 
 test('runContentFrameworkV2：假 AI 生成两个正文与一个商务表并成功收尾', async () => {
@@ -169,12 +197,244 @@ test('runContentFrameworkV2：假 AI 生成两个正文与一个商务表并成�
   assert.equal(finalUpdate.progress, 100);
 });
 
-test('runContentFrameworkV2：预检发现旧流程独有阶段时回退 legacy 且不写状态', async () => {
+test('runContentFrameworkV2：原方案覆盖审计启用时回退 legacy 且不写状态', async () => {
   const { ctx, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion' });
+  ctx.payload.generationOptions.enableOriginalPlanCoverageAudit = true;
   let legacyCalled = 0;
   await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
   assert.equal(legacyCalled, 1);
-  assert.ok(updates.some((item) => String(item.logs?.[0] || '').includes('回退旧流程')));
+  assert.ok(updates.some((item) => String(item.logs?.[0] || '').includes('原方案覆盖审计')));
+});
+
+test('runContentFrameworkV2：已有方案扩写读取原方案还原并基于底稿优化扩写', async () => {
+  const originalPlanMarkdown = [
+    '# 项目理解',
+    '我们充分理解本项目的建设目标与实施要求。',
+    '',
+    '# 实施计划',
+    '项目将分三个阶段实施，确保进度与质量受控。',
+    '',
+    '# 其他说明',
+    '这一段不会分配给目录小节。',
+  ].join('\n');
+  const { ctx, getPlan, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion', originalPlanMarkdown });
+  const plan = getPlan();
+  plan.originalPlanFile = { fileName: '原方案.docx', contentHash: 'hash-original' };
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+    { id: '2', title: '实施计划', description: '实施计划', contentMode: 'ai-generate' },
+  ];
+  const restoreRequests: any[] = [];
+  const chatRequests: any[] = [];
+  ctx.aiService.collectJsonResponse = async (request: Record<string, any>) => {
+    if (String(request.logTitle || '').includes('原方案')) {
+      restoreRequests.push(request);
+      return {
+        assignments: [
+          { node_id: '1', source_ids: ['P001'] },
+          { node_id: '2', source_ids: ['P002'] },
+        ],
+      };
+    }
+    return {
+      writing_focus: '聚焦本章节',
+      knowledge: { item_ids: [] },
+      facts: { titles: [] },
+      table: { needed: false, purpose: '' },
+    };
+  };
+  ctx.aiService.chat = async (request: Record<string, any>) => {
+    chatRequests.push(request);
+    return '优化后的正文内容。';
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(restoreRequests.length, 1);
+  const restorePrompt = (restoreRequests[0].messages || []).map((message: any) => String(message.content || '')).join('\n');
+  assert.match(restorePrompt, /<original_segment id="P001">/);
+  assert.match(restorePrompt, /node_id: 1/);
+  assert.equal(chatRequests.length, 2);
+  for (const request of chatRequests) {
+    const prompt = (request.messages || []).map((message: any) => String(message.content || '')).join('\n');
+    assert.match(prompt, /已还原正文底稿/);
+    assert.match(String(request.logTitle || ''), /原方案优化扩写/);
+  }
+  const finalPlan = getPlan();
+  assert.equal(finalPlan.contentGenerationSections['1'].status, 'success');
+  assert.equal(finalPlan.contentGenerationSections['1'].content, '优化后的正文内容。');
+  assert.deepEqual(finalPlan.contentGenerationPlans['1'].plan.original_material.source_ids, ['P001']);
+  assert.equal(finalPlan.contentGenerationPlans['1'].plan.original_material.optimized, true);
+  assert.deepEqual(finalPlan.contentGenerationPlans['2'].plan.original_material.source_ids, ['P002']);
+  assert.equal(finalPlan.contentGenerationPlans['2'].plan.original_material.optimized, true);
+  const finalUpdate = updates.at(-1) as any;
+  assert.equal(finalUpdate.status, 'success');
+  assert.equal(finalUpdate.stats.content.original_restoration.total_segments, 3);
+  assert.equal(finalUpdate.stats.content.original_restoration.restored_segments, 2);
+  assert.equal(finalUpdate.stats.content.original_restoration.restored_images, 0);
+  assert.ok(finalUpdate.stats.content.original_restoration.rate > 0 && finalUpdate.stats.content.original_restoration.rate < 100);
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案还原完成：已还原 2 个小节，未分配原文段 1 个')));
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案还原率')));
+});
+
+test('runContentFrameworkV2：已还原但缺正文时直接重建底稿再优化，不重复请求还原映射', async () => {
+  const originalPlanMarkdown = [
+    '# 项目理解',
+    '我们充分理解本项目的建设目标与实施要求。',
+    '',
+    '# 实施计划',
+    '项目将分三个阶段实施，确保进度与质量受控。',
+  ].join('\n');
+  const { ctx, getPlan, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion', originalPlanMarkdown });
+  const plan = getPlan();
+  plan.originalPlanFile = { fileName: '原方案.docx', contentHash: 'hash-original' };
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+    { id: '2', title: '实施计划', description: '实施计划', contentMode: 'ai-generate' },
+  ];
+  plan.contentGenerationPlans = {
+    '1': buildStoredRestoredPlan(['P001']),
+    '2': buildStoredRestoredPlan(['P002']),
+  };
+  plan.contentGenerationSections = {
+    '1': { id: '1', title: '项目理解', status: 'success', content: '', updated_at: '2026-12-30T00:00:00.000Z' },
+    '2': { id: '2', title: '实施计划', status: 'success', content: '', updated_at: '2026-12-30T00:00:00.000Z' },
+  };
+  let jsonCalls = 0;
+  ctx.aiService.collectJsonResponse = async () => {
+    jsonCalls += 1;
+    return {};
+  };
+  const chatRequests: any[] = [];
+  ctx.aiService.chat = async (request: Record<string, any>) => {
+    chatRequests.push(request);
+    return '重建后优化的正文。';
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(jsonCalls, 0);
+  assert.equal(chatRequests.length, 2);
+  for (const request of chatRequests) {
+    const prompt = (request.messages || []).map((message: any) => String(message.content || '')).join('\n');
+    assert.match(prompt, /已还原正文底稿/);
+    assert.match(prompt, /我们充分理解本项目的建设目标与实施要求|项目将分三个阶段实施/);
+  }
+  const finalPlan = getPlan();
+  assert.equal(finalPlan.contentGenerationSections['1'].content, '重建后优化的正文。');
+  assert.equal(finalPlan.contentGenerationPlans['1'].plan.original_material.optimized, true);
+  assert.equal(finalPlan.contentGenerationPlans['1'].plan.original_material.restored_at, '2026-12-30T00:00:00.000Z');
+  assert.ok(updates.some((item) => (item.logs || []).some((line: string) => line.includes('2 个小节可直接重建原文'))));
+});
+
+test('runContentFrameworkV2：全部小节已有有效还原底稿时跳过还原阶段并只做优化扩写', async () => {
+  const originalPlanMarkdown = [
+    '# 项目理解',
+    '我们充分理解本项目的建设目标与实施要求。',
+    '',
+    '# 实施计划',
+    '项目将分三个阶段实施，确保进度与质量受控。',
+  ].join('\n');
+  const { ctx, getPlan, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion', originalPlanMarkdown });
+  const plan = getPlan();
+  plan.originalPlanFile = { fileName: '原方案.docx', contentHash: 'hash-original' };
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+    { id: '2', title: '实施计划', description: '实施计划', contentMode: 'ai-generate' },
+  ];
+  plan.contentGenerationPlans = {
+    '1': buildStoredRestoredPlan(['P001']),
+    '2': buildStoredRestoredPlan(['P002']),
+  };
+  plan.contentGenerationSections = {
+    '1': { id: '1', title: '项目理解', status: 'success', content: '已还原的项目理解底稿。', updated_at: '2026-12-30T00:00:00.000Z' },
+    '2': { id: '2', title: '实施计划', status: 'success', content: '已还原的实施计划底稿。', updated_at: '2026-12-30T00:00:00.000Z' },
+  };
+  let jsonCalls = 0;
+  ctx.aiService.collectJsonResponse = async () => {
+    jsonCalls += 1;
+    return {};
+  };
+  const chatRequests: any[] = [];
+  ctx.aiService.chat = async (request: Record<string, any>) => {
+    chatRequests.push(request);
+    return '基于已有底稿优化的正文。';
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(jsonCalls, 0);
+  assert.equal(chatRequests.length, 2);
+  for (const request of chatRequests) {
+    const prompt = (request.messages || []).map((message: any) => String(message.content || '')).join('\n');
+    assert.match(prompt, /已还原正文底稿/);
+    assert.match(prompt, /已还原的项目理解底稿|已还原的实施计划底稿/);
+  }
+  const allLogs = updates.flatMap((item: any) => Array.isArray(item.logs) ? item.logs : []);
+  assert.ok(!allLogs.some((line: string) => String(line).includes('开始原方案还原')));
+  assert.ok(!allLogs.some((line: string) => String(line).includes('原方案还原完成')));
+  const finalPlan = getPlan();
+  assert.equal(finalPlan.contentGenerationSections['1'].content, '基于已有底稿优化的正文。');
+  assert.equal(finalPlan.contentGenerationPlans['1'].plan.original_material.optimized, true);
+  assert.equal(finalPlan.contentGenerationPlans['2'].plan.original_material.optimized, true);
+});
+
+test('runContentFrameworkV2：表格需求变化重编排时保留已还原底稿信息', async () => {
+  const originalPlanMarkdown = [
+    '# 项目理解',
+    '我们充分理解本项目的建设目标与实施要求。',
+    '',
+    '# 实施计划',
+    '项目将分三个阶段实施，确保进度与质量受控。',
+  ].join('\n');
+  const { ctx, getPlan } = buildV2Context({ workflowKind: 'existing-plan-expansion', originalPlanMarkdown });
+  const plan = getPlan();
+  plan.originalPlanFile = { fileName: '原方案.docx', contentHash: 'hash-original' };
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+    { id: '2', title: '实施计划', description: '实施计划', contentMode: 'ai-generate' },
+  ];
+  plan.contentGenerationPlans = {
+    '1': buildStoredRestoredPlan(['P001']),
+    '2': buildStoredRestoredPlan(['P002']),
+  };
+  plan.contentGenerationSections = {
+    '1': { id: '1', title: '项目理解', status: 'success', content: '已还原的项目理解底稿。', updated_at: '2026-12-30T00:00:00.000Z' },
+    '2': { id: '2', title: '实施计划', status: 'success', content: '已还原的实施计划底稿。', updated_at: '2026-12-30T00:00:00.000Z' },
+  };
+  ctx.payload.generationOptions.tableRequirement = 'light';
+  let planningCalls = 0;
+  ctx.aiService.collectJsonResponse = async () => {
+    planningCalls += 1;
+    return {
+      writing_focus: '按新的表格需求重新编排',
+      knowledge: { item_ids: [] },
+      facts: { titles: [] },
+      table: { needed: false, purpose: '' },
+    };
+  };
+  const chatRequests: any[] = [];
+  ctx.aiService.chat = async (request: Record<string, any>) => {
+    chatRequests.push(request);
+    return '保留底稿并优化后的正文。';
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(planningCalls, 2);
+  assert.equal(chatRequests.length, 2);
+  for (const request of chatRequests) {
+    const prompt = (request.messages || []).map((message: any) => String(message.content || '')).join('\n');
+    assert.match(prompt, /已还原正文底稿/);
+    assert.match(String(request.logTitle || ''), /原方案优化扩写/);
+  }
+  const finalPlan = getPlan();
+  assert.equal(finalPlan.contentGenerationSections['1'].content, '保留底稿并优化后的正文。');
+  assert.equal(finalPlan.contentGenerationPlans['1'].table_requirement, 'light');
+  assert.equal(finalPlan.contentGenerationPlans['1'].plan.original_material.restored, true);
+  assert.equal(finalPlan.contentGenerationPlans['1'].plan.original_material.optimized, true);
+  assert.deepEqual(finalPlan.contentGenerationPlans['1'].plan.original_material.source_ids, ['P001']);
+  assert.equal(finalPlan.contentGenerationPlans['2'].plan.original_material.optimized, true);
 });
 
 test('runContentFrameworkV2：light 表格需求不回退，按全文上限全局择优并清除落选表格计划', async () => {

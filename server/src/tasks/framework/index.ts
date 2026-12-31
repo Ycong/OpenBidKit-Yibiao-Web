@@ -12,8 +12,8 @@
 // 开关/迁移策略：
 //  - 默认仍走旧 runner（完全兼容现有行为）；
 //  - 显式传入 payload.contentFramework = 'v2'（或项目 contentGenerationOptions.contentFramework='v2'）才启用；
-//  - 启用后若项目含旧 runner 独有阶段（已有方案扩写/字数控制/一致性 Agent 修复/非 heavy 表格需求/
-//    单节修改等）预检回退旧 runner，并在日志说明原因；
+//  - 启用后若项目含旧 runner 独有阶段（原方案覆盖审计/字数控制/一致性 Agent 修复/单节修改等）
+//    预检回退旧 runner，并在日志说明原因；
 //  - 旧 runner 也保留：v2 任何预检失败都不会写入数据。
 import { BUSINESS_TABLE_CONTENT_MODES } from '../../technical-plan/businessTables';
 
@@ -138,6 +138,7 @@ export interface FrameworkScheduleResolution {
   enabled: boolean;
   targetNodeIds: string[];
   dependsOnTaskIds: string[];
+  blocksCategoryTaskIds?: string[];
 }
 
 export const FRAMEWORK_FIXED_FLOWS: Array<{
@@ -159,6 +160,7 @@ export const FRAMEWORK_FIXED_FLOWS: Array<{
         enabled,
         targetNodeIds: enabled ? [...new Set(cats.flatMap((task) => task.targetNodeIds))] : [],
         dependsOnTaskIds: [],
+        blocksCategoryTaskIds: enabled ? cats.map((task) => task.taskId) : [],
       };
     },
   },
@@ -271,7 +273,7 @@ export function buildFrameworkPlan(
   for (const flow of FRAMEWORK_FIXED_FLOWS) {
     const resolution = flow.resolveSchedule({ projectContext, categoryTasks, priorFlowTasks: flowTasks });
     if (!resolution.enabled) continue;
-    flowTasks.push({
+    const flowTask: FrameworkPlanTask = {
       taskId: flow.flowId,
       kind: 'flow',
       ruleId: flow.flowId,
@@ -279,12 +281,20 @@ export function buildFrameworkPlan(
       executorType: flow.flowId === 'flow:audit' ? 'web-consistency'
         : flow.flowId === 'flow:layout-check' ? 'web-layout'
           : flow.flowId === 'flow:table-cleanup' ? 'web-table-cleanup'
-          : flow.flowId === 'flow:restore' ? 'legacy-only'
+          : flow.flowId === 'flow:restore' ? 'web-restore'
             : 'web-export',
       outputKind: 'none',
       targetNodeIds: resolution.targetNodeIds,
       dependsOnTaskIds: resolution.dependsOnTaskIds,
-    });
+    };
+    flowTasks.push(flowTask);
+    const blockedCategoryIds = new Set(resolution.blocksCategoryTaskIds || []);
+    for (const categoryTask of categoryTasks) {
+      if (!blockedCategoryIds.has(categoryTask.taskId)) continue;
+      if (!categoryTask.dependsOnTaskIds.includes(flowTask.taskId)) {
+        categoryTask.dependsOnTaskIds.push(flowTask.taskId);
+      }
+    }
   }
   return sortFrameworkTasks([...categoryTasks, ...flowTasks]);
 }
