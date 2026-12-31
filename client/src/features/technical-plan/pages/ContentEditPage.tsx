@@ -1639,7 +1639,7 @@ function ContentEditPage({
                     </Switch.Root>
                   </label>
                   <div className={CONFIG_NOTE_CLASS}>
-                    开启后会在 v2 生成末尾试导出 DOCX 并检测页栏留白，结果写入任务统计与日志；当前只提示，不自动补写过渡段，也不阻断导出。
+                    开启后会在 v2 生成末尾按当前导出格式试导出 DOCX 并检测页栏留白；对图片前留白自动补写一段过渡文字后重新导出复查，结果写入任务统计与日志，补写失败不阻断导出。
                   </div>
                 </>
               )}

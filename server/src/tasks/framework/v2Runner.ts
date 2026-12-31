@@ -134,6 +134,23 @@ export function isContentFrameworkV2Selected(plan: Record<string, any>, payload:
     || (Boolean(payload?.resume) && plan?.contentGenerationRuntime?.frameworkVersion === 'v2');
 }
 
+/** 试导出沿用当前导出配置的版式；配置缺失时兼容旧 plan.exportFormat / export_format。 */
+export function resolveLayoutExportFormat(
+  config: Record<string, any> | null | undefined,
+  plan: Record<string, any> | null | undefined,
+): Record<string, any> | null {
+  for (const candidate of [config?.export_format, plan?.exportFormat, plan?.export_format]) {
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) return candidate as Record<string, any>;
+  }
+  return null;
+}
+
+/** 与桌面一致：仅横向且显式双栏时启用双栏留白分析。 */
+export function isTwoColumnLayoutExportFormat(exportFormat: Record<string, any> | null | undefined): boolean {
+  const page = exportFormat?.page;
+  return Boolean(page && typeof page === 'object' && page.orientation === 'landscape' && page.two_column === true);
+}
+
 export async function runContentFrameworkV2(
   ctx: TaskRunnerContext,
   legacy: TaskRunner,
@@ -234,6 +251,9 @@ export async function runContentFrameworkV2(
     ...((plan.contentGenerationRuntime as Record<string, any>) || {}),
     frameworkVersion: 'v2',
     regenerate_requirement: regenerateRequirement,
+    layout_supplemented_figures: resume && Array.isArray(plan.contentGenerationRuntime?.layout_supplemented_figures)
+      ? plan.contentGenerationRuntime.layout_supplemented_figures
+      : [],
     touched_item_ids: [],
     updated_at: new Date().toISOString(),
   };
@@ -1359,18 +1379,21 @@ workspace 文件说明：
     const eligibleLeafIds = new Set(leavesAfterReset
       .filter((leaf: any) => leaf.contentMode === 'ai-generate')
       .map((leaf: any) => leaf.id));
+    const layoutExportFormat = resolveLayoutExportFormat(ctx.config, plan);
+    const layoutTwoColumn = isTwoColumnLayoutExportFormat(layoutExportFormat);
     const inspectLayoutGaps = async (): Promise<LayoutGap[]> => {
       const docx = await buildDocxResult({
         project_name: String(plan.projectName || plan.project_name || '投标技术文件'),
         outline: outlineData.outline as any,
-        export_format: (plan.exportFormat || plan.export_format || null) as any,
+        export_format: layoutExportFormat as any,
         base_dir: createWorkspacePaths(ctx.projectId).workspaceDir,
       }, { layoutCheck: true });
       const detector = (ctx as any).layoutGapDetector as
-        ((bytes: Buffer, options?: { signal?: AbortSignal; layoutSources?: unknown[] }) => Promise<LayoutGap[]>) | undefined;
+        ((bytes: Buffer, options?: { signal?: AbortSignal; layoutSources?: unknown[]; twoColumn?: boolean }) => Promise<LayoutGap[]>) | undefined;
       return (detector || measureDocxLayoutGaps)(docx.buffer, {
         signal: ctx.taskControl.signal,
         layoutSources: docx.layoutSources,
+        twoColumn: layoutTwoColumn,
       });
     };
     let initialGaps: LayoutGap[];
@@ -1400,6 +1423,11 @@ workspace 文件说明：
     let failed = 0;
     let skipped = 0;
     const processedFigures = new Set<string>();
+    const supplementedFigures = new Set<string>(
+      Array.isArray(runtime.layout_supplemented_figures)
+        ? runtime.layout_supplemented_figures.map((item: unknown) => String(item))
+        : [],
+    );
     for (const gap of supplementableGaps) {
       await pauseIfRequested();
       const leaf = gap.section_id ? leafById.get(gap.section_id) : undefined;
@@ -1409,7 +1437,7 @@ workspace 文件说明：
         continue;
       }
       const figureKey = `${leaf.id}:${gap.image_src || ''}:${gap.image_ordinal ?? ''}`;
-      if (processedFigures.has(figureKey)) {
+      if (processedFigures.has(figureKey) || supplementedFigures.has(figureKey)) {
         skipped += 1;
         continue;
       }
@@ -1454,7 +1482,23 @@ workspace 文件说明：
           continue;
         }
         const nextContent = insertMarkdownSupplement(latestContent, latestLocation, supplement.text);
-        await saveSection(leaf, applySubjectReplacement(nextContent, subjectReplacements), 'success');
+        supplementedFigures.add(figureKey);
+        runtime = {
+          ...runtime,
+          layout_supplemented_figures: [...supplementedFigures],
+          updated_at: new Date().toISOString(),
+        };
+        try {
+          await saveSection(leaf, applySubjectReplacement(nextContent, subjectReplacements), 'success');
+        } catch (saveError) {
+          supplementedFigures.delete(figureKey);
+          runtime = {
+            ...runtime,
+            layout_supplemented_figures: [...supplementedFigures],
+            updated_at: new Date().toISOString(),
+          };
+          throw saveError;
+        }
         inserted += 1;
         logs = [...logs, `留白补写完成：${leaf.id} ${leaf.title}，补写 ${supplement.words} 字（${minimum}～${maximum} 字）。`];
       } catch (error: any) {

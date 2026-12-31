@@ -104,16 +104,17 @@ function lineText(line: LayoutLine): string {
 }
 
 function readableWordCount(text: string): number {
-  const compact = String(text || '').replace(/\s+/g, '');
-  return compact.length;
+  // 与桌面 wordCount.cjs / layoutSupplement 口径一致：汉字逐字计，连续英文/数字按词计，标点与空白不计。
+  const readable = String(text || '').trim();
+  if (!readable) return 0;
+  const cjkCount = (readable.match(/[\u3400-\u9fff]/gu) || []).length;
+  const withoutCjk = readable.replace(/[\u3400-\u9fff]/gu, ' ');
+  const tokenCount = (withoutCjk.match(/[A-Za-z0-9]+(?:[-_./][A-Za-z0-9]+)*/g) || []).length;
+  return cjkCount + tokenCount;
 }
 
 function lineHasContent(line: LayoutLine): boolean {
   return Boolean(line.drawings?.length) || (line.spans || []).some((span) => String(span?.text || '').trim());
-}
-
-function paragraphText(paragraph: LayoutParagraph): string {
-  return (paragraph.lines || []).map(lineText).join('');
 }
 
 function isHeadingParagraph(paragraph: LayoutParagraph): boolean {
@@ -204,46 +205,46 @@ export function analyzeLayoutGaps(layout: WordLayoutJson, options: AnalyzeLayout
 
     if (imageSource) {
       const nextParagraphs = paragraphs(next.blocks);
-      const followingIndex = nextParagraphs.indexOf(following);
-      const followingBox = boxOf(following);
-      if (!followingBox || followingIndex < 0) continue;
-      let blockTop = followingBox.y;
-      let blockBottom = followingBox.y + followingBox.height;
-      for (let index = followingIndex + 1; index < nextParagraphs.length; index += 1) {
-        const paragraph = nextParagraphs[index];
-        const box = boxOf(paragraph);
-        if (!box) break;
-        const hasDrawing = (paragraph.lines || []).some((line) => line.drawings?.length);
-        const isCaption = /^图\s*[:：]/.test(paragraphText(paragraph).trim());
-        if (!hasDrawing && !isCaption) break;
-        blockTop = Math.min(blockTop, box.y);
-        blockBottom = Math.max(blockBottom, box.y + box.height);
-      }
+      // 桌面规则：取本页/栏首图片段落起、到下一张图片书签前的整块高度，能放下时不计入图片挤出留白。
+      const nextSourceIndex = nextParagraphs.findIndex((paragraph, index) => index > 0
+        && paragraph.paragraphId
+        && sourceByParagraph.has(paragraph.paragraphId)
+        && sourceByParagraph.get(paragraph.paragraphId) !== imageSource);
+      const imageBlock = nextParagraphs.slice(0, nextSourceIndex < 0 ? undefined : nextSourceIndex);
+      const imageBoxes = imageBlock.map(boxOf).filter((box): box is LayoutBox => Boolean(box));
+      if (!imageBoxes.length) continue;
+      const blockTop = Math.min(...imageBoxes.map((box) => box.y));
+      const blockBottom = Math.max(...imageBoxes.map((box) => box.y + box.height));
       // 能放下的图片块不归因于图片挤出留白，避免把分栏平衡误判为缺字。
       if (blockBottom - blockTop <= gap) continue;
     }
 
     const currentParagraphs = paragraphs(slot.blocks);
     const previousWithLines = currentParagraphs.filter((paragraph) => (paragraph.lines || []).length > 0);
-    const body = previousWithLines.filter((paragraph) => paragraph.outlineLevel == null
-      && (!paragraph.styleId || /normal|body|正文/i.test(paragraph.styleId))
-      && !(paragraph.lines || []).some((line) => line.drawings?.length));
-    const samplePool = body.length ? body : previousWithLines;
-    const lines = samplePool.slice(-8).flatMap((paragraph) => {
-      const paragraphLines = (paragraph.lines || []).filter(lineHasContent);
-      return paragraphLines.length > 1 ? paragraphLines.slice(0, -1) : paragraphLines;
+    const columnWidth = Math.max(...slotBoxes.map((box) => box.width));
+    const body = previousWithLines.filter((paragraph) => {
+      const box = boxOf(paragraph);
+      return paragraph.outlineLevel == null
+        && paragraph.styleId === 'Normal'
+        && box
+        && Math.abs(box.width - columnWidth) < columnWidth * 0.08
+        && !(paragraph.lines || []).some((line) => line.drawings?.length);
     });
+    // 只用邻近的完整正文行估算；短段尾行、图注和表格窄列不能代表正文密度。
+    const lines = body.slice(-8)
+      .flatMap((paragraph) => (paragraph.lines || []).slice(0, -1))
+      .filter((line) => readableWordCount(lineText(line)) > 0);
     if (!lines.length) continue;
     const lineHeight = lines.reduce((sum, line) => sum + (line.box?.height || 0), 0) / lines.length;
     if (!Number.isFinite(lineHeight) || lineHeight <= 0) continue;
     if (gap <= lineHeight * minLines) continue;
     const wordsPerLine = lines.reduce((sum, line) => sum + readableWordCount(lineText(line)), 0) / lines.length;
     if (wordsPerLine <= 0) continue;
-    const spacing = samplePool.at(-1)?.spacing || {};
+    const spacing = body.at(-1)?.spacing || {};
     const usable = gap - lineHeight - (Number(spacing.before) || 0) - (Number(spacing.after) || 0);
     const suggestedWords = Math.floor(Math.floor(usable / lineHeight) * wordsPerLine);
     if (suggestedWords <= 0) continue;
-    const previousParagraph = previousWithLines.at(-1);
+    const previousParagraph = currentParagraphs.at(-1);
     const previousText = (previousParagraph?.lines || []).map(lineText).join('').slice(-160);
     const nextText = (following.lines || []).map(lineText).join('').trim().slice(0, 160);
     gaps.push({

@@ -48,6 +48,53 @@ test('analyzeLayoutGaps：检出页尾大留白，估算可补字数与上下文
   assert.equal(gaps[0].paragraph_id, 'next');
 });
 
+test('analyzeLayoutGaps：英文按词计字数，不把字母数量当字数', () => {
+  const first = normalParagraph('en-1', 60, 4);
+  const second = normalParagraph('en-2', 160, 2);
+  for (const line of [...(first.lines || []), ...(second.lines || [])]) {
+    line.spans = [{ text: 'API gateway handles requests' }];
+  }
+  const layout: WordLayoutJson = {
+    pages: [
+      { index: 0, contentBox: { x: 0, y: 0, width: 500, height: 700 }, fragments: [first, second] },
+      { index: 1, contentBox: { x: 0, y: 0, width: 500, height: 700 }, fragments: [normalParagraph('next', 40, 2)] },
+    ],
+  } as WordLayoutJson;
+  const gaps = analyzeLayoutGaps(layout);
+  assert.equal(gaps.length, 1);
+  // 每行 4 个英文词，共 24 个完整行位置，按桌面口径应为 96 字（不是按字母数放大）。
+  assert.equal(gaps[0].suggested_words, 96);
+});
+
+test('analyzeLayoutGaps：只采样同宽正文段，排除窄幅段与单行短段', () => {
+  const narrowLayout: WordLayoutJson = {
+    pages: [
+      {
+        index: 0,
+        contentBox: { x: 0, y: 0, width: 500, height: 700 },
+        fragments: [
+          normalParagraph('heading', 60, 2, { styleId: 'Heading1' }),
+          normalParagraph('narrow', 110, 3, { box: { x: 0, y: 110, width: 120, height: 60 } }),
+        ],
+      },
+      { index: 1, contentBox: { x: 0, y: 0, width: 500, height: 700 }, fragments: [normalParagraph('next', 40, 2)] },
+    ],
+  } as WordLayoutJson;
+  assert.deepEqual(analyzeLayoutGaps(narrowLayout), []);
+
+  const singleLineLayout: WordLayoutJson = {
+    pages: [
+      {
+        index: 0,
+        contentBox: { x: 0, y: 0, width: 500, height: 700 },
+        fragments: [normalParagraph('one', 60, 1), normalParagraph('two', 100, 1)],
+      },
+      { index: 1, contentBox: { x: 0, y: 0, width: 500, height: 700 }, fragments: [normalParagraph('next', 40, 2)] },
+    ],
+  } as WordLayoutJson;
+  assert.deepEqual(analyzeLayoutGaps(singleLineLayout), []);
+});
+
 test('analyzeLayoutGaps：跳过章节标题、显式分页、续片与小留白', () => {
   // 下一章标题不补写
   assert.deepEqual(analyzeLayoutGaps(layoutWith(normalParagraph('next', 40, 2, { styleId: 'Heading1' }))), []);

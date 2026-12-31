@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildFrameworkPlan, sortFrameworkTasks, FRAMEWORK_CATEGORY_MAP } from './index';
-import { isContentFrameworkV2Selected, runContentFrameworkV2 } from './v2Runner';
+import {
+  isContentFrameworkV2Selected,
+  isTwoColumnLayoutExportFormat,
+  resolveLayoutExportFormat,
+  runContentFrameworkV2,
+} from './v2Runner';
 
 const leaves = [
   { id: '1', title: '项目理解', contentMode: 'ai-generate' },
@@ -139,6 +144,18 @@ test('isContentFrameworkV2Selected：payload / 项目选项 / v2 暂停恢复', 
   assert.equal(isContentFrameworkV2Selected({ contentGenerationOptions: { contentFramework: 'v2' } }, {}), true);
   assert.equal(isContentFrameworkV2Selected({ contentGenerationRuntime: { frameworkVersion: 'v2' } }, { resume: true }), true);
   assert.equal(isContentFrameworkV2Selected({ contentGenerationRuntime: {} }, { resume: true }), false);
+});
+
+test('resolveLayoutExportFormat / isTwoColumnLayoutExportFormat：试导出优先当前配置并识别双栏', () => {
+  const configured = { page: { orientation: 'landscape', two_column: true } };
+  const legacyPlan = { exportFormat: { page: { orientation: 'portrait', two_column: false } } };
+  assert.deepEqual(resolveLayoutExportFormat({ export_format: configured }, legacyPlan), configured);
+  assert.deepEqual(resolveLayoutExportFormat({}, legacyPlan), legacyPlan.exportFormat);
+  assert.equal(resolveLayoutExportFormat({}, {}), null);
+  assert.equal(isTwoColumnLayoutExportFormat(configured), true);
+  assert.equal(isTwoColumnLayoutExportFormat({ page: { orientation: 'portrait', two_column: true } }), false);
+  assert.equal(isTwoColumnLayoutExportFormat({ page: { orientation: 'landscape', two_column: false } }), false);
+  assert.equal(isTwoColumnLayoutExportFormat(null), false);
 });
 
 // ---- v2 runner 最小端到端（假 AI / 假 store） ----
@@ -883,6 +900,19 @@ test('runContentFrameworkV2：layoutCheck 开启时试导出并执行留白检�
   assert.ok((withGap?.logs || []).some((line: string) => line.includes('留白检测完成') && line.includes('第 2 页')));
 });
 
+test('runContentFrameworkV2：试导出按配置版式把双栏设置传给留白检测', async () => {
+  const { ctx } = buildV2Context();
+  ctx.payload.generationOptions.layoutCheck = true;
+  ctx.config = { export_format: { page: { orientation: 'landscape', two_column: true } } };
+  let seen: { twoColumn?: boolean } | undefined;
+  ctx.layoutGapDetector = async (_bytes: Buffer, options?: { twoColumn?: boolean }) => {
+    seen = options;
+    return [];
+  };
+  await runContentFrameworkV2(ctx, async () => { throw new Error('不应回退 legacy'); });
+  assert.equal(seen?.twoColumn, true);
+});
+
 test('runContentFrameworkV2：留白检测失败不阻断正文生成', async () => {
   const { ctx, updates } = buildV2Context();
   ctx.payload.generationOptions.layoutCheck = true;
@@ -964,6 +994,63 @@ test('runContentFrameworkV2：开启留白检测时自动补写图片前过渡�
     else process.env.YIBIAO_DATA_DIR = previousDataDir;
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
+});
+
+test('runContentFrameworkV2：恢复时跳过已补写的图片留白，避免重复插入', async () => {
+  const { ctx, getPlan, updates } = buildV2Context();
+  const plan = getPlan();
+  const imageContent = '前文段落。\n\n![系统架构图](yibiao-asset://generated-images/demo.png)\n\n图：系统架构图';
+  plan.contentGenerationRuntime = {
+    frameworkVersion: 'v2',
+    layout_supplemented_figures: ['1:yibiao-asset://generated-images/demo.png:1'],
+  };
+  plan.contentGenerationSections = {
+    '1': { id: '1', title: '项目理解', status: 'success', content: imageContent, updated_at: '' },
+    '2': { id: '2', title: '实施计划', status: 'success', content: '已有正文。', updated_at: '' },
+    '3': { id: '3', title: '规则和页码', status: 'success', content: '已有表格。', updated_at: '' },
+  };
+  ctx.payload.resume = true;
+  ctx.payload.generationOptions.layoutCheck = true;
+  let detectorCalls = 0;
+  let supplementCalls = 0;
+  const originalChat = ctx.aiService.chat;
+  ctx.aiService.chat = async (request: Record<string, unknown>) => {
+    if (String(request.logTitle || '').startsWith('格式补写-')) supplementCalls += 1;
+    return originalChat(request);
+  };
+  ctx.layoutGapDetector = async () => {
+    detectorCalls += 1;
+    return [{
+      page: 2,
+      column: 1,
+      gap_cm: 5.2,
+      suggested_words: 10,
+      preceding_text: '前文段落。',
+      next_text: '',
+      paragraph_id: 'img-p',
+      section_id: '1',
+      image_src: 'yibiao-asset://generated-images/demo.png',
+      image_alt: '系统架构图',
+      image_ordinal: 1,
+    }];
+  };
+
+  await runContentFrameworkV2(ctx, async () => { throw new Error('不应回退 legacy'); });
+
+  assert.equal(detectorCalls, 1);
+  assert.equal(supplementCalls, 0);
+  const finalPlan = getPlan();
+  assert.equal(finalPlan.contentGenerationRuntime, undefined);
+  assert.equal(finalPlan.contentGenerationSections['1'].content, imageContent);
+  const last = updates.at(-1) as any;
+  assert.equal(last.status, 'success');
+  assert.deepEqual(last.stats?.content?.layout_supplement, {
+    attempted: 0,
+    inserted: 0,
+    failed: 0,
+    skipped: 1,
+    rechecked: false,
+  });
 });
 
 test('runContentFrameworkV2：tableRequirement=none 时执行去表格执行器', async () => {
