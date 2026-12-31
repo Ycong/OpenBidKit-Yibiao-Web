@@ -46,7 +46,12 @@ test('appendixSpecTable: 按逻辑网格映射原表行/列合并，行起点跳
   if (!full.ok) return;
   assert.equal(full.mapping.rows[0][0].generatedCell, 0);
   assert.deepEqual([full.mapping.rows[0][1].colSpan, full.mapping.rows[0][1].rowSpan], [2, 1]);
+  assert.deepEqual(full.mapping.rows[0][1].sources, [
+    { generatedRow: 0, generatedCell: 1 },
+    { generatedRow: 0, generatedCell: 2 },
+  ]);
   assert.deepEqual([full.mapping.rows[1][0].rowSpan, full.mapping.rows[1][0].generatedCell], [2, 0]);
+  assert.equal(full.mapping.rows[1][0].sources, undefined);
   assert.equal(full.mapping.rows[2][0].generatedCell, 1);
   assert.equal(full.mapping.rows[2][1].generatedCell, 2);
   assert.equal(full.mapping.rows[3][0].generatedCell, 0);
@@ -93,7 +98,7 @@ test('appendixSpecTable: OpenXML 组装按原表恢复 rowspan/colspan 且保留
     content: TABLE_MARKDOWN,
   }], { appendixSpecs: { 'app-1': buildSpec() } });
   assert.equal(assembled.warnings.length, 0);
-  assert.match(assembled.html, /<th colspan="2">设备名称<\/th>/);
+  assert.match(assembled.html, /<th colspan="2">设备名称(?:<br\s*\/?>|\n)规格型号<\/th>/);
   assert.match(assembled.html, /<td rowspan="2">1<\/td>/);
   assert.match(assembled.html, /<td>装载机<\/td><td>1<\/td>/);
   assert.match(assembled.html, /<td colspan="2">—<\/td>/);

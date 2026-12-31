@@ -1559,15 +1559,45 @@ async function htmlTableToDocx($: CheerioAPI, tableNode: HtmlNode, context: Expo
         const appendixCells: TableCell[] = [];
         for (let cellIndex = 0; cellIndex < refs.length; cellIndex += 1) {
           const ref = refs[cellIndex];
-          const sourceCell = rowDescriptors[ref.generatedRow]?.cells[ref.generatedCell];
-          if (!sourceCell) continue;
-          const cellNode = sourceCell.node;
+          const sourceRefs = ref.sources?.length
+            ? ref.sources
+            : [{ generatedRow: ref.generatedRow, generatedCell: ref.generatedCell }];
+          const sourceCells: Array<{ node: HtmlNode; columnSpan: number }> = [];
+          for (const sourceRef of sourceRefs) {
+            const sourceCell = rowDescriptors[sourceRef.generatedRow]?.cells[sourceRef.generatedCell];
+            if (sourceCell) sourceCells.push(sourceCell);
+          }
+          if (!sourceCells.length) continue;
+          const cellNode = sourceCells[0].node;
           const isHeader = rowIndex < headerRowCount || htmlTagName(cellNode) === 'th';
           const isFirstColumn = !isHeader && cellIndex === 0;
           const cellStyle = getTableCellStyle(context, { isHeader, isFirstColumn }) as Record<string, unknown>;
+          const runMarks = tableCellRunMarks(cellStyle);
+          const cellRuns: ParagraphChild[] = [];
+          const seenSourceText = new Set<string>();
+          for (const sourceCell of sourceCells) {
+            const sourceText = $(sourceCell.node as never).text().replace(/\s+/g, ' ').trim();
+            if (seenSourceText.has(sourceText)) continue;
+            seenSourceText.add(sourceText);
+            if (cellRuns.length) cellRuns.push(lineBreakRun());
+            cellRuns.push(...await htmlInlineRuns(
+              $,
+              ($(sourceCell.node as never).contents().toArray() as HtmlNode[]),
+              context,
+              runMarks,
+            ));
+          }
+          if (!cellRuns.length) {
+            cellRuns.push(...await htmlInlineRuns(
+              $,
+              ($(cellNode as never).contents().toArray() as HtmlNode[]),
+              context,
+              runMarks,
+            ));
+          }
           appendixCells.push(createTableCell({
             children: [paragraph(
-              await htmlInlineRuns($, ($(cellNode as never).contents().toArray() as HtmlNode[]), context, tableCellRunMarks(cellStyle)),
+              cellRuns,
               tableCellParagraphOptions(cellStyle),
             )],
             context,

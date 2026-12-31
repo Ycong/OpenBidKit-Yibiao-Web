@@ -12,6 +12,8 @@ export interface AppendixSpecCellRef {
   generatedCell: number;
   rowSpan: number;
   colSpan: number;
+  /** 原表合并区域首行覆盖到的当前正文单元格（按生成单元格索引去重）。 */
+  sources?: Array<{ generatedRow: number; generatedCell: number }>;
 }
 
 export interface AppendixSpecTableMapping {
@@ -109,11 +111,20 @@ export function mapAppendixSpecToGeneratedTable(
         if (generatedCell === undefined) {
           return { ok: false, reason: `第 ${placed.specRow + 1} 行第 ${placed.column + 1} 列在正文中不存在` };
         }
+        const sources: Array<{ generatedRow: number; generatedCell: number }> = [];
+        const seenSources = new Set<number>();
+        for (let offset = 0; offset < placed.colSpan; offset += 1) {
+          const coveredCell = expandedRows[placed.specRow]?.[placed.column + offset];
+          if (coveredCell === undefined || seenSources.has(coveredCell)) continue;
+          seenSources.add(coveredCell);
+          sources.push({ generatedRow: placed.specRow, generatedCell: coveredCell });
+        }
         refs.push({
           generatedRow: placed.specRow,
           generatedCell,
           rowSpan: placed.rowSpan,
           colSpan: placed.colSpan,
+          ...(sources.length > 1 ? { sources } : {}),
         });
       }
       rows.push(refs);
@@ -182,15 +193,26 @@ export function applyAppendixSpecsToHtml(
     );
     const rowHtml = mappingResult.mapping.rows.map((refs, rowIndex) => {
       const cells = refs.map((ref) => {
-        const sourceCell = rows[ref.generatedRow]?.cells?.[ref.generatedCell];
-        const sourceNode = sourceCell?.node;
-        if (!sourceNode) return '';
+        const sourceRefs = ref.sources?.length
+          ? ref.sources
+          : [{ generatedRow: ref.generatedRow, generatedCell: ref.generatedCell }];
+        const sourceHtmls: string[] = [];
+        const seenSourceText = new Set<string>();
+        for (const sourceRef of sourceRefs) {
+          const sourceNode = rows[sourceRef.generatedRow]?.cells?.[sourceRef.generatedCell]?.node;
+          if (!sourceNode) continue;
+          const sourceText = $(sourceNode).text().replace(/\s+/g, ' ').trim();
+          if (seenSourceText.has(sourceText)) continue;
+          seenSourceText.add(sourceText);
+          const sourceHtml = $(sourceNode).html() || '';
+          if (sourceHtml.trim()) sourceHtmls.push(sourceHtml);
+        }
         const tag = rowIndex < headerRowCount ? 'th' : 'td';
         const attrs = [
           ref.rowSpan > 1 ? ` rowspan="${ref.rowSpan}"` : '',
           ref.colSpan > 1 ? ` colspan="${ref.colSpan}"` : '',
         ].join('');
-        return `<${tag}${attrs}>${$(sourceNode).html() || ''}</${tag}>`;
+        return `<${tag}${attrs}>${sourceHtmls.join('<br>')}</${tag}>`;
       }).filter(Boolean);
       return cells.length ? `<tr>${cells.join('')}</tr>` : '';
     }).filter(Boolean);

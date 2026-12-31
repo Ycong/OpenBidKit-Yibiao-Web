@@ -113,10 +113,11 @@ test('工程附表导出按 appendix-specs 恢复行/列合并并保留当前正
   const documentXml = readZipEntry(result.buffer, 'word/document.xml');
   assert.match(documentXml, /<w:gridSpan w:val="2"\/>/);
   assert.match(documentXml, /<w:vMerge w:val="restart"\/>/);
-  assert.match(documentXml, /设备名称/);
+  const headerRow = documentXml.match(/<w:tr[\s\S]*?<\/w:tr>/)?.[0] || '';
+  assert.match(headerRow, /设备名称/);
+  assert.match(headerRow, /规格型号/);
   assert.match(documentXml, /装载机/);
   assert.match(documentXml, /合计/);
-  assert.doesNotMatch(documentXml, /规格型号/);
   assert.equal(result.warnings.length, 0, result.warnings.join('；'));
 });
 
