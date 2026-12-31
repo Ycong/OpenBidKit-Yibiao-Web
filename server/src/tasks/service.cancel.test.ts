@@ -4,6 +4,8 @@ import { TaskService } from './service';
 
 test('任务引擎：cancelTask 中止 runner signal 并落盘取消错误，活动任务被清理', async () => {
   let responseState: Record<string, any> = {};
+  let runnerMode: 'wait-for-cancel' | 'return-error' = 'wait-for-cancel';
+  const diagnosticFinishes: Array<Record<string, unknown>> = [];
   const stores = {
     technicalPlan: {
       loadTechnicalPlan: async () => ({}),
@@ -46,10 +48,20 @@ test('任务引擎：cancelTask 中止 runner signal 并落盘取消错误，活
     responseDeviationStore: stores.responseDeviation as never,
     tenderSourceService: { getSnapshot: async () => ({}) } as never,
     knowledgeBaseService: {} as never,
+    aiDiagnostics: {
+      startRun: async () => undefined,
+      finishRun: async (_traceId: string, result: Record<string, unknown>) => {
+        diagnosticFinishes.push(result);
+      },
+    } as never,
   });
   let releaseStarted: (() => void) | undefined;
   const started = new Promise<void>((resolve) => { releaseStarted = resolve; });
   taskService.registerRunner('response-deviation-generation', async (ctx) => {
+    if (runnerMode === 'return-error') {
+      await ctx.updateTask({ status: 'error', error: '部分章节生成失败' }, true);
+      return;
+    }
     releaseStarted?.();
     await new Promise<void>((_resolve, reject) => {
       const signal = ctx.taskControl.signal;
@@ -74,7 +86,27 @@ test('任务引擎：cancelTask 中止 runner signal 并落盘取消错误，活
   }
   assert.equal(persisted?.status, 'error');
   assert.match(persisted?.error || '', /测试取消当前任务/);
+  assert.equal(diagnosticFinishes.length, 1);
+  assert.equal(diagnosticFinishes[0].status, 'error');
 
   const active = await taskService.getActiveTasks(7);
   assert.deepEqual(active, []);
+
+  runnerMode = 'return-error';
+  const partialFailure = await taskService.startResponseDeviationGeneration(7, {});
+  for (let index = 0; index < 100; index += 1) {
+    persisted = responseState.generationTask;
+    if (persisted?.task_id === partialFailure.task_id && persisted.status === 'error') break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+
+  assert.equal(persisted?.task_id, partialFailure.task_id);
+  assert.equal(persisted?.status, 'error');
+  for (let index = 0; index < 100 && diagnosticFinishes.length < 2; index += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(diagnosticFinishes.length, 2);
+  assert.equal(diagnosticFinishes[1].status, 'error');
+  assert.equal(diagnosticFinishes[1].errorMessage, '部分章节生成失败');
+  assert.deepEqual(await taskService.getActiveTasks(7), []);
 });

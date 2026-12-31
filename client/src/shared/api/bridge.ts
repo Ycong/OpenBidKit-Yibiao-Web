@@ -499,11 +499,11 @@ export function installWebBridge(): void {
     },
 
     // knowledgeBase 命名空间：公司共享知识库 CRUD + 读路径（PG-backed，不按用户隔离）。
-    // upload/retry/startMatching 已接入真实 HTTP；migrateLegacy 为桌面旧版数据迁移，Web 无对应数据源故恒报错；
+    // upload/retry/startMatching 已接入真实 HTTP。migrateLegacy 仅保留 IPC 契约，Web 项目没有桌面本地旧数据源；
     // onEvent 推送待后续 SSE（此处返回 no-op 退订函数）。
     knowledgeBase: {
       getMigrationStatus: () => knowledgeBaseApi.getMigrationStatus(),
-      migrateLegacy: () => Promise.reject(new Error('web 版暂未实现，待 P4/P6')),
+      migrateLegacy: () => Promise.reject(new Error('Web 项目没有可迁移的桌面本地知识库数据')),
       list: () => knowledgeBaseApi.list(),
       createFolder: (name: string) => knowledgeBaseApi.createFolder(name),
       renameFolder: (folderId: string, name: string) => knowledgeBaseApi.renameFolder(folderId, name),

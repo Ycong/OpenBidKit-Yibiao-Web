@@ -1,8 +1,8 @@
 // 知识库命名空间的 Web 实现：window.yibiao.knowledgeBase.* 的底层。
 // 公司共享（无 userId 过滤，服务端按 JWT 鉴权但不隔离）。DTO 全 snake_case，
 // 与桌面 knowledge-base/types.ts 一致（不像 technical_plan 的混合大小写）。
-// upload/retry/startMatching/migrateLegacy 暂不实现（P4 文件上传 + P6 任务引擎）；
-// onEvent 推送待 P6 SSE。getOutlineReferences 供 technical_plan 跨域参考文档选择。
+// 上传、重试与匹配已接入 Web API。旧桌面本地数据迁移不适用于 Web 项目数据；
+// onEvent 推送尚待 SSE 接入。getOutlineReferences 供 technical_plan 跨域参考文档选择。
 import { http } from './http';
 
 export interface KnowledgeFolderDto {

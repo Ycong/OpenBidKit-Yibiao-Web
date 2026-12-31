@@ -455,6 +455,7 @@ export class TaskService {
     const taskField = definition.field;
     const store = this.storeFor(definition);
     let currentTask = task;
+    let runnerFailure: { code: string; stage: string } | undefined;
 
     const engine = this;
 
@@ -540,22 +541,36 @@ export class TaskService {
       .catch(async (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         const diagnosticError = error as { diagnosticCode?: string; diagnosticStage?: string };
-        await this.deps.aiDiagnostics?.finishRun(task.diagnostic_trace_id!, {
-          status: 'error', stage: diagnosticError.diagnosticStage || 'complete',
-          errorCode: diagnosticError.diagnosticCode || 'AI_UNKNOWN_ERROR', errorMessage: message,
-        });
+        runnerFailure = {
+          code: diagnosticError.diagnosticCode || 'AI_UNKNOWN_ERROR',
+          stage: diagnosticError.diagnosticStage || 'complete',
+        };
         const failedTask = await updateTask({ status: 'error', error: message || '任务执行失败' }, true);
         ps.activeTasks.delete(type);
         ps.activeTaskControls.delete(type);
         return failedTask;
       })
       .then(async (finalTask) => {
-        // 成功路径：runner 已自行 updateTask({status:'success'})。确保内存清理。
-        if (currentTask.status !== 'error') {
-          void this.deps.aiDiagnostics?.finishRun(task.diagnostic_trace_id!, {
-            status: currentTask.degraded ? 'degraded' : 'success', stage: 'complete', degraded: Boolean(currentTask.degraded),
+        const diagnosticStatus = currentTask.status === 'error'
+          ? 'error'
+          : currentTask.degraded ? 'degraded' : 'success';
+        try {
+          await this.deps.aiDiagnostics?.finishRun(task.diagnostic_trace_id!, {
+            status: diagnosticStatus,
+            stage: runnerFailure?.stage || 'complete',
+            ...(diagnosticStatus === 'error'
+              ? {
+                  errorCode: runnerFailure?.code || 'AI_UNKNOWN_ERROR',
+                  errorMessage: currentTask.error || '任务执行失败',
+                }
+              : { degraded: Boolean(currentTask.degraded) }),
           });
+        } catch (error) {
+          console.error('[tasks] AI 诊断收尾失败：', error);
         }
+
+        // runner 可以正常返回，但自行把任务标记为 error（例如部分小节失败）。
+        // 上面的诊断收尾覆盖这种情况，任务队列清理仍须继续执行。
         const aiWithQueue = this.deps.aiService as unknown as { resumeQueueScope?: (scope: string) => void };
         if (aiWithQueue?.resumeQueueScope) aiWithQueue.resumeQueueScope(queueScopeId);
         ps.activeTasks.delete(type);
