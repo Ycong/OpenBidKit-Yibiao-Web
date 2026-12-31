@@ -1,6 +1,7 @@
 // Word 页栏留白检测（移植自桌面 contentGenerationLayout.cjs 的 flowSlots/analyzeLayout 思路）：
 // 通过 @docx-editor.dev/core 的完整版式 JSON 找出页尾/分栏尾的大片空白，估算可补写字数并给出上下文。
-// Web 版不依赖桌面 exporter 的 source 映射，只做只读检测与提示（不自动改写正文）。
+// 试导出可为图片段落写入不可见书签；检测器据此把图片前的留白映射回小节与图片，
+// 供 v2 正文在图片前自动补写过渡段并复查。
 import { createWordLayoutMeasurer, type WordLayoutMeasurer } from '../openxml/wordLayout';
 
 export interface LayoutBox {
@@ -37,6 +38,18 @@ export interface LayoutPage {
 
 export interface WordLayoutJson {
   pages?: LayoutPage[];
+  destinations?: Array<{
+    anchor?: { name?: string; paragraphId?: string };
+  }>;
+}
+
+export interface LayoutSource {
+  name: string;
+  section_id: string;
+  image: boolean;
+  image_src?: string;
+  image_alt?: string;
+  image_ordinal?: number;
 }
 
 export interface LayoutGap {
@@ -47,12 +60,17 @@ export interface LayoutGap {
   preceding_text: string;
   next_text: string;
   paragraph_id?: string;
+  section_id?: string;
+  image_src?: string;
+  image_alt?: string;
+  image_ordinal?: number;
 }
 
 export interface AnalyzeLayoutGapsOptions {
   thresholdCm?: number;
   minLines?: number;
   twoColumn?: boolean;
+  layoutSources?: LayoutSource[];
 }
 
 export interface MeasureLayoutGapsOptions extends AnalyzeLayoutGapsOptions {
@@ -92,6 +110,10 @@ function readableWordCount(text: string): number {
 
 function lineHasContent(line: LayoutLine): boolean {
   return Boolean(line.drawings?.length) || (line.spans || []).some((span) => String(span?.text || '').trim());
+}
+
+function paragraphText(paragraph: LayoutParagraph): string {
+  return (paragraph.lines || []).map(lineText).join('');
 }
 
 function isHeadingParagraph(paragraph: LayoutParagraph): boolean {
@@ -152,6 +174,14 @@ export function analyzeLayoutGaps(layout: WordLayoutJson, options: AnalyzeLayout
   const thresholdCm = Number.isFinite(Number(options.thresholdCm)) ? Number(options.thresholdCm) : 3;
   const minLines = Number.isFinite(Number(options.minLines)) ? Number(options.minLines) : 4;
   const slots = flowSlots(layout, options.twoColumn === true);
+  const sourceByName = new Map((options.layoutSources || []).map((source) => [source.name, source]));
+  const sourceByParagraph = new Map<string, LayoutSource>();
+  for (const destination of layout.destinations || []) {
+    const name = String(destination?.anchor?.name || '');
+    const paragraphId = String(destination?.anchor?.paragraphId || '');
+    const source = sourceByName.get(name);
+    if (source && paragraphId) sourceByParagraph.set(paragraphId, source);
+  }
   const gaps: LayoutGap[] = [];
   for (let index = 0; index < slots.length - 1; index += 1) {
     const slot = slots[index];
@@ -166,14 +196,38 @@ export function analyzeLayoutGaps(layout: WordLayoutJson, options: AnalyzeLayout
     if ((following.props || []).some((prop) => prop?.localName === 'pageBreakBefore')) continue;
     if (slot.page === next.page && next.column === 0) continue;
 
+    const followingSource = following.paragraphId ? sourceByParagraph.get(following.paragraphId) : undefined;
+    const imageSource = followingSource?.image ? followingSource : undefined;
     const bottom = Math.max(0, ...slotBoxes.map((box) => box.y + box.height));
     const gap = slot.limit - bottom;
     if (gap < 72 / 2.54 * thresholdCm) continue;
 
+    if (imageSource) {
+      const nextParagraphs = paragraphs(next.blocks);
+      const followingIndex = nextParagraphs.indexOf(following);
+      const followingBox = boxOf(following);
+      if (!followingBox || followingIndex < 0) continue;
+      let blockTop = followingBox.y;
+      let blockBottom = followingBox.y + followingBox.height;
+      for (let index = followingIndex + 1; index < nextParagraphs.length; index += 1) {
+        const paragraph = nextParagraphs[index];
+        const box = boxOf(paragraph);
+        if (!box) break;
+        const hasDrawing = (paragraph.lines || []).some((line) => line.drawings?.length);
+        const isCaption = /^图\s*[:：]/.test(paragraphText(paragraph).trim());
+        if (!hasDrawing && !isCaption) break;
+        blockTop = Math.min(blockTop, box.y);
+        blockBottom = Math.max(blockBottom, box.y + box.height);
+      }
+      // 能放下的图片块不归因于图片挤出留白，避免把分栏平衡误判为缺字。
+      if (blockBottom - blockTop <= gap) continue;
+    }
+
     const currentParagraphs = paragraphs(slot.blocks);
     const previousWithLines = currentParagraphs.filter((paragraph) => (paragraph.lines || []).length > 0);
     const body = previousWithLines.filter((paragraph) => paragraph.outlineLevel == null
-      && (!paragraph.styleId || /normal|body|正文/i.test(paragraph.styleId)));
+      && (!paragraph.styleId || /normal|body|正文/i.test(paragraph.styleId))
+      && !(paragraph.lines || []).some((line) => line.drawings?.length));
     const samplePool = body.length ? body : previousWithLines;
     const lines = samplePool.slice(-8).flatMap((paragraph) => {
       const paragraphLines = (paragraph.lines || []).filter(lineHasContent);
@@ -200,6 +254,12 @@ export function analyzeLayoutGaps(layout: WordLayoutJson, options: AnalyzeLayout
       preceding_text: previousText,
       next_text: nextText,
       ...(following.paragraphId ? { paragraph_id: following.paragraphId } : {}),
+      ...(imageSource ? {
+        section_id: imageSource.section_id,
+        ...(imageSource.image_src ? { image_src: imageSource.image_src } : {}),
+        ...(imageSource.image_alt ? { image_alt: imageSource.image_alt } : {}),
+        ...(imageSource.image_ordinal != null ? { image_ordinal: imageSource.image_ordinal } : {}),
+      } : {}),
     });
   }
   return gaps;

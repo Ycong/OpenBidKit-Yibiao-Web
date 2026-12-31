@@ -6,7 +6,8 @@
 //    复用 Web 商务表格生成器（generateBusinessTableContent）；
 //  - flow:audit：普通（非 Agent）一致性审计 + 局部替换修复（复用 contentGenerationHelpers）；
 //  - flow:layout-check：Markdown 结构确定性自检（表格列数/代码围栏/空正文）；
-//    生成选项 layoutCheck=true 时额外试导出 docx 并做 Word 页栏留白检测（只提示，不自动补写）；
+//    生成选项 layoutCheck=true 时额外试导出 docx 并做 Word 页栏留白检测，
+//    在 ai-generate 节图片前自动补写过渡段并重新导出复查；
 //  - flow:table-cleanup：tableRequirement=none 时把 Markdown/HTML 表格改写为普通文字；
 //  - 配图：复用 illustration/stage（与旧 runner 同一引擎）；
 //  - flow:restore / word-convert / business-render：Web 导出阶段或旧 runner 负责，预检回退或跳过。
@@ -71,6 +72,12 @@ import { parseHtmlImageTypes } from '../../illustration/plan';
 import { resolveImageLayoutOptions } from '../../illustration/imageLayout';
 import { buildDocxResult } from '../../export/docxBuilder';
 import { measureDocxLayoutGaps, type LayoutGap } from '../../export/layoutGaps';
+import {
+  buildLayoutFactsRequirement,
+  generateLayoutSupplement,
+  insertMarkdownSupplement,
+  locateMarkdownFigure,
+} from '../utils/layoutSupplement';
 
 interface V2Store {
   loadTechnicalPlan(): Promise<Record<string, any>>;
@@ -401,8 +408,14 @@ export async function runContentFrameworkV2(
     }
 
     // ---- 固定流程（按计划顺序；restore/table-cleanup 已预检回退） ----
+    // 配图通常在所有固定流程之后执行；仅当启用格式自检时提前到自检前，确保留白检测能映射到图片块。
+    let illustrationsDone = false;
     for (const task of planTasks.filter((item) => item.kind === 'flow')) {
       await pauseIfRequested();
+      if (task.executorType === 'web-layout' && !illustrationsDone) {
+        await runIllustrationsIfEnabled();
+        illustrationsDone = true;
+      }
       if (task.executorType === 'web-consistency') {
         await runConsistencyAudit();
       } else if (task.executorType === 'web-layout') {
@@ -416,7 +429,7 @@ export async function runContentFrameworkV2(
     }
 
     // ---- 配图（与旧 runner 同一 stage；默认沿用生成选项） ----
-    await runIllustrationsIfEnabled();
+    if (!illustrationsDone) await runIllustrationsIfEnabled();
 
     const failedCount = leavesAfterReset.filter((leaf: any) => sections[leaf.id]?.status === 'error').length;
     stats.content.phase = 'done';
@@ -600,25 +613,139 @@ export async function runContentFrameworkV2(
       : '格式自检完成：未发现 Markdown 表格列数/代码围栏/空正文问题。'];
     const layoutGapCheckEnabled = Boolean((generationOptions as Record<string, any>).layoutCheck
       ?? (generationOptions as Record<string, any>).layout_check);
-    if (layoutGapCheckEnabled) {
+    if (!layoutGapCheckEnabled) {
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+      return;
+    }
+    const eligibleLeafIds = new Set(leavesAfterReset
+      .filter((leaf: any) => leaf.contentMode === 'ai-generate')
+      .map((leaf: any) => leaf.id));
+    const inspectLayoutGaps = async (): Promise<LayoutGap[]> => {
+      const docx = await buildDocxResult({
+        project_name: String(plan.projectName || plan.project_name || '投标技术文件'),
+        outline: outlineData.outline as any,
+        export_format: (plan.exportFormat || plan.export_format || null) as any,
+        base_dir: createWorkspacePaths(ctx.projectId).workspaceDir,
+      }, { layoutCheck: true });
+      const detector = (ctx as any).layoutGapDetector as
+        ((bytes: Buffer, options?: { signal?: AbortSignal; layoutSources?: unknown[] }) => Promise<LayoutGap[]>) | undefined;
+      return (detector || measureDocxLayoutGaps)(docx.buffer, {
+        signal: ctx.taskControl.signal,
+        layoutSources: docx.layoutSources,
+      });
+    };
+    let initialGaps: LayoutGap[];
+    try {
+      initialGaps = await inspectLayoutGaps();
+    } catch (error: any) {
+      if (isPauseLikeError(error) || pauseRequested() || ctx.taskControl.signal?.aborted) throw error;
+      const message = String(error?.message || error || '未知错误');
+      stats.content.layout_gap_check = { checked: false, error: message };
+      logs = [...logs, `留白检测跳过（不阻断正文生成）：${message}`];
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+      return;
+    }
+    stats.content.layout_gap_check = { checked: true, gap_count: initialGaps.length, gaps: initialGaps.slice(0, 30) };
+    const supplementableGaps = initialGaps.filter((gap) => gap.section_id
+      && eligibleLeafIds.has(gap.section_id)
+      && Number.isFinite(Number(gap.suggested_words))
+      && Number(gap.suggested_words) > 0);
+    logs = [...logs, initialGaps.length
+      ? `留白检测完成：发现 ${initialGaps.length} 处页尾/栏尾大留白${supplementableGaps.length ? `（其中 ${supplementableGaps.length} 处位于图片前，将自动补写）` : '（仅提示）'}：${initialGaps.slice(0, 3).map((gap) => `第 ${gap.page} 页${gap.column ? `第 ${gap.column} 栏` : ''} ${gap.gap_cm}cm，可补约 ${gap.suggested_words} 字`).join('；')}${initialGaps.length > 3 ? '…' : ''}`
+      : '留白检测完成：未发现页尾/栏尾大留白。'];
+    await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+    if (!supplementableGaps.length) return;
+
+    let attempted = 0;
+    let inserted = 0;
+    let failed = 0;
+    let skipped = 0;
+    const processedFigures = new Set<string>();
+    for (const gap of supplementableGaps) {
+      await pauseIfRequested();
+      const leaf = gap.section_id ? leafById.get(gap.section_id) : undefined;
+      const section = leaf ? sections[leaf.id] : undefined;
+      if (!leaf || !section || section.status !== 'success') {
+        skipped += 1;
+        continue;
+      }
+      const figureKey = `${leaf.id}:${gap.image_src || ''}:${gap.image_ordinal ?? ''}`;
+      if (processedFigures.has(figureKey)) {
+        skipped += 1;
+        continue;
+      }
+      processedFigures.add(figureKey);
+      const location = locateMarkdownFigure(String(section.content || ''), {
+        image_src: gap.image_src,
+        image_ordinal: gap.image_ordinal,
+      });
+      if (!location) {
+        skipped += 1;
+        logs = [...logs, `留白补写跳过：${leaf.id} ${leaf.title}，未在正文中定位到对应图片块。`];
+        continue;
+      }
+      attempted += 1;
+      const maximum = Math.max(1, Math.floor(Number(gap.suggested_words)));
+      const minimum = Math.max(1, Math.ceil(maximum * 0.7));
       try {
-        const docx = await buildDocxResult({
-          project_name: String(plan.projectName || plan.project_name || '投标技术文件'),
-          outline: outlineData.outline as any,
-          export_format: (plan.exportFormat || plan.export_format || null) as any,
-          base_dir: createWorkspacePaths(ctx.projectId).workspaceDir,
+        const parentTitles = (leaf.entry?.parentChapters || []).map((chapter: any) => String(chapter?.title || '')).filter(Boolean);
+        const chapterPath = [...parentTitles, leaf.title].filter(Boolean).join(' > ');
+        const contentPlan = contentPlans.get(leaf.id) || {};
+        const supplement = await generateLayoutSupplement(ai, {
+          sectionTitle: leaf.title,
+          chapterPath,
+          writingFocus: String(contentPlan.writing_focus || ''),
+          precedingText: location.precedingText || gap.preceding_text || '',
+          caption: location.caption || gap.image_alt || '',
+          minWords: minimum,
+          maxWords: maximum,
+          globalFactsText,
+          globalFactsRequirement: buildLayoutFactsRequirement(plan.globalFactsMode),
+          logTitle: `格式补写-${leaf.id}-${leaf.title}`,
         });
-        const detector = (ctx as any).layoutGapDetector as
-          ((bytes: Buffer, options?: { signal?: AbortSignal }) => Promise<LayoutGap[]>) | undefined;
-        const gaps = await (detector || measureDocxLayoutGaps)(docx.buffer, { signal: ctx.taskControl.signal });
-        stats.content.layout_gap_check = { checked: true, gap_count: gaps.length, gaps: gaps.slice(0, 30) };
-        logs = [...logs, gaps.length
-          ? `留白检测完成：发现 ${gaps.length} 处页尾/栏尾大留白（仅提示，不自动补写）：${gaps.slice(0, 3).map((gap) => `第 ${gap.page} 页${gap.column ? `第 ${gap.column} 栏` : ''} ${gap.gap_cm}cm，可补约 ${gap.suggested_words} 字`).join('；')}${gaps.length > 3 ? '…' : ''}`
-          : '留白检测完成：未发现页尾/栏尾大留白。'];
+        await pauseIfRequested();
+        const latestContent = String(sections[leaf.id]?.content || '');
+        const latestLocation = locateMarkdownFigure(latestContent, {
+          image_src: gap.image_src,
+          image_ordinal: gap.image_ordinal,
+        });
+        if (!latestLocation) {
+          skipped += 1;
+          logs = [...logs, `留白补写跳过：${leaf.id} ${leaf.title}，补写期间图片块已变化。`];
+          continue;
+        }
+        const nextContent = insertMarkdownSupplement(latestContent, latestLocation, supplement.text);
+        await saveSection(leaf, applySubjectReplacement(nextContent, subjectReplacements), 'success');
+        inserted += 1;
+        logs = [...logs, `留白补写完成：${leaf.id} ${leaf.title}，补写 ${supplement.words} 字（${minimum}～${maximum} 字）。`];
       } catch (error: any) {
+        if (isAiQueueScopePausedError(error) || isPauseLikeError(error) || pauseRequested() || ctx.taskControl.signal?.aborted) throw error;
+        failed += 1;
+        logs = [...logs, `留白补写失败：${leaf.id} ${leaf.title}，${error?.message || '模型返回无效'}。`];
+      }
+      stats.content.layout_supplement = { attempted, inserted, failed, skipped, rechecked: false };
+      await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
+    }
+    stats.content.layout_supplement = { attempted, inserted, failed, skipped, rechecked: false };
+    if (inserted > 0) {
+      await pauseIfRequested();
+      try {
+        const remainingGaps = await inspectLayoutGaps();
+        stats.content.layout_gap_check = { checked: true, gap_count: remainingGaps.length, gaps: remainingGaps.slice(0, 30) };
+        stats.content.layout_supplement = {
+          ...stats.content.layout_supplement,
+          rechecked: true,
+          remaining_gap_count: remainingGaps.length,
+        };
+        logs = [...logs, `留白复查完成：补写后剩余 ${remainingGaps.length} 处页尾/栏尾大留白。`];
+      } catch (error: any) {
+        if (isPauseLikeError(error) || pauseRequested() || ctx.taskControl.signal?.aborted) throw error;
         const message = String(error?.message || error || '未知错误');
-        stats.content.layout_gap_check = { checked: false, error: message };
-        logs = [...logs, `留白检测跳过（不阻断正文生成）：${message}`];
+        stats.content.layout_supplement = {
+          ...stats.content.layout_supplement,
+          recheck_error: message,
+        };
+        logs = [...logs, `留白复查跳过（不阻断正文生成）：${message}`];
       }
     }
     await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);

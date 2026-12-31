@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { buildFrameworkPlan, sortFrameworkTasks, FRAMEWORK_CATEGORY_MAP } from './index';
 import { isContentFrameworkV2Selected, runContentFrameworkV2 } from './v2Runner';
 
@@ -210,6 +213,78 @@ test('runContentFrameworkV2：留白检测失败不阻断正文生成', async ()
   assert.deepEqual(withFailure?.stats?.content?.layout_gap_check, { checked: false, error: 'Chromium 不可用' });
   assert.ok((withFailure?.logs || []).some((line: string) => line.includes('留白检测跳过')));
   assert.equal(updates.at(-1)?.status, 'success');
+});
+
+test('runContentFrameworkV2：开启留白检测时自动补写图片前过渡段并重新导出复查', async () => {
+  const previousDataDir = process.env.YIBIAO_DATA_DIR;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-layout-supplement-'));
+  process.env.YIBIAO_DATA_DIR = dataDir;
+  try {
+    const { ctx, getPlan, updates } = buildV2Context();
+    const plan = getPlan();
+    const imageContent = '前文段落。\n\n![系统架构图](yibiao-asset://generated-images/demo.png)\n\n图：系统架构图';
+    plan.outlineData.outline[0].content = imageContent;
+    plan.contentGenerationSections = {
+      '1': { id: '1', title: '项目理解', status: 'success', content: imageContent, updated_at: '' },
+      '2': { id: '2', title: '实施计划', status: 'success', content: '已有正文。', updated_at: '' },
+      '3': { id: '3', title: '规则和页码', status: 'success', content: '已有表格。', updated_at: '' },
+    };
+    const imageDir = path.join(dataDir, '7', 'workspace', 'generated-images');
+    fs.mkdirSync(imageDir, { recursive: true });
+    fs.writeFileSync(path.join(imageDir, 'demo.png'), Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAoCAIAAADBrGu+AAAAWUlEQVR4nO3PUQkAIBTAwFfESuY3jiH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBTgaetaxwK1gAAAAASUVORK5CYII=',
+      'base64',
+    ));
+    ctx.payload.generationOptions.layoutCheck = true;
+    let detectorCalls = 0;
+    ctx.layoutGapDetector = async (_bytes: Buffer, options?: { layoutSources?: any[] }) => {
+      detectorCalls += 1;
+      if (detectorCalls === 1) {
+        assert.equal(options?.layoutSources?.length, 1);
+        assert.equal(options?.layoutSources?.[0]?.section_id, '1');
+        assert.equal(options?.layoutSources?.[0]?.image_src, 'yibiao-asset://generated-images/demo.png');
+        return [{
+          page: 2,
+          column: 1,
+          gap_cm: 5.2,
+          suggested_words: 10,
+          preceding_text: '前文段落。',
+          next_text: '',
+          paragraph_id: 'img-p',
+          section_id: '1',
+          image_src: 'yibiao-asset://generated-images/demo.png',
+          image_alt: '系统架构图',
+          image_ordinal: 1,
+        }];
+      }
+      return [];
+    };
+
+    await runContentFrameworkV2(ctx, async () => { throw new Error('不应回退 legacy'); });
+
+    assert.equal(detectorCalls, 2);
+    const finalPlan = getPlan();
+    const finalContent = String(finalPlan.contentGenerationSections['1'].content);
+    assert.match(finalContent, /前文段落。\n\n本章正文内容。\n\n!\[系统架构图\]/);
+    assert.equal(finalPlan.contentGenerationRuntime, undefined);
+    const last = updates.at(-1) as any;
+    assert.equal(last.status, 'success');
+    assert.deepEqual(last.stats?.content?.layout_supplement, {
+      attempted: 1,
+      inserted: 1,
+      failed: 0,
+      skipped: 0,
+      rechecked: true,
+      remaining_gap_count: 0,
+    });
+    assert.equal(last.stats?.content?.layout_gap_check?.gap_count, 0);
+    assert.ok((last.logs || []).some((line: string) => line.includes('留白补写完成')));
+    assert.ok((last.logs || []).some((line: string) => line.includes('留白复查完成')));
+  } finally {
+    if (previousDataDir === undefined) delete process.env.YIBIAO_DATA_DIR;
+    else process.env.YIBIAO_DATA_DIR = previousDataDir;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });
 
 test('runContentFrameworkV2：tableRequirement=none 时执行去表格执行器', async () => {

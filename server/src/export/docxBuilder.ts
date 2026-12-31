@@ -7,6 +7,7 @@
 //  - yibiao-asset:// 配图按 baseDir（项目 workspace 根）解析到 generated-images / imported-images。
 import {
   AlignmentType,
+  Bookmark,
   BorderStyle,
   CommentRangeEnd,
   CommentRangeStart,
@@ -61,6 +62,7 @@ import {
 } from './images';
 import { getMermaidCacheEntry, saveMermaidCacheImage } from './mermaid';
 import { renderMermaidToPng } from '../illustration/render';
+import type { LayoutSource } from './layoutGaps';
 import {
   buildFeasibilityAppendixParagraphs,
   buildFeasibilityCoverParagraphs,
@@ -137,6 +139,10 @@ interface ExportContext {
   subjectReplacementCommentTerms: string[];
   comments: ExportCommentRegistry;
   feasibility: FeasibilityExportContext | null;
+  layoutCheck?: boolean;
+  layoutSources?: LayoutSource[];
+  layoutImageOrdinals?: Map<string, number>;
+  currentLayoutSectionId?: string;
   // 正文样式注入（buildDocxResult 计算）
   bodyRunFont?: string;
   bodyRunSize?: number;
@@ -157,10 +163,11 @@ export interface BuildProgress {
   warnings: string[];
 }
 
-interface BuildResult {
+export interface BuildResult {
   buffer: Buffer;
   warnings: string[];
   stats: { leafCount: number; mermaidCount: number };
+  layoutSources?: LayoutSource[];
 }
 
 const SUBJECT_REPLACEMENT_REVIEW_COMMENT = '请核对代称替换是否正确';
@@ -1403,7 +1410,26 @@ async function imageRunFromNode(node: ImageNode, context: ExportContext, options
 }
 
 async function imageParagraphFromSource(source: string, alt: string, context: ExportContext): Promise<Paragraph> {
-  return paragraph([await imageRunFromNode({ url: source, alt }, context)], getImageParagraphOptions(context));
+  const run = await imageRunFromNode({ url: source, alt }, context);
+  const children: ParagraphChild[] = [run];
+  const sectionId = context.currentLayoutSectionId;
+  if (context.layoutCheck && sectionId && run instanceof ImageRun) {
+    const sources = context.layoutSources || (context.layoutSources = []);
+    const ordinals = context.layoutImageOrdinals || (context.layoutImageOrdinals = new Map());
+    const ordinal = (ordinals.get(sectionId) || 0) + 1;
+    ordinals.set(sectionId, ordinal);
+    const name = `yb_layout_${sources.length}`;
+    sources.push({
+      name,
+      section_id: sectionId,
+      image: true,
+      image_src: source,
+      image_alt: alt,
+      image_ordinal: ordinal,
+    });
+    children[0] = new Bookmark({ id: name, children: [run] });
+  }
+  return paragraph(children, getImageParagraphOptions(context));
 }
 
 async function imageParagraphFromLoadedImage(source: string, alt: string, loadedImage: LoadedImage | null, context: ExportContext): Promise<Paragraph> {
@@ -1753,14 +1779,20 @@ async function htmlToDocxBlocks(html: string, context: ExportContext): Promise<(
   return blocks;
 }
 
-async function markdownToDocxBlocks(content: string, context: ExportContext): Promise<(Paragraph | Table)[]> {
+async function markdownToDocxBlocks(content: string, context: ExportContext, sectionId?: string): Promise<(Paragraph | Table)[]> {
   const markdown = normalizeMarkdownTablesForDocx(normalizeMarkdownListMarkersForDocx(content));
   const html = await renderMarkdownHtml(markdown, { allowRawHtml: true, enableGfm: true });
-  return htmlToDocxBlocks(html, context);
+  const previousSectionId = context.currentLayoutSectionId;
+  if (sectionId) context.currentLayoutSectionId = sectionId;
+  try {
+    return await htmlToDocxBlocks(html, context);
+  } finally {
+    context.currentLayoutSectionId = previousSectionId;
+  }
 }
 
-async function addMarkdownContent(children: (Paragraph | Table)[], content: string, context: ExportContext): Promise<void> {
-  children.push(...await markdownToDocxBlocks(content, context));
+async function addMarkdownContent(children: (Paragraph | Table)[], content: string, context: ExportContext, sectionId?: string): Promise<void> {
+  children.push(...await markdownToDocxBlocks(content, context, sectionId));
 }
 
 // ── 大纲遍历 ────────────────────────────────────────────────────────────────
@@ -1801,7 +1833,7 @@ async function addChapterFrameRows(rows: TableRow[], items: OutlineItemLike[], c
     const useLeafColumns = isLeaf && (context.exportFormat?.heading_border as Record<string, unknown> | undefined)?.min_heading_left_enabled === true;
     if (useLeafColumns) {
       const bodyChildren: Paragraph[] = [];
-      if (String(item.content || '').trim()) await addMarkdownContent(bodyChildren, String(item.content), context);
+      if (String(item.content || '').trim()) await addMarkdownContent(bodyChildren, String(item.content), context, String(item.id ?? ''));
       rows.push(buildChapterLeafRow(
         context.exportFormat,
         buildOutlineHeadingParagraph(item, context, level, { compact: true, manualNumbering: true, disablePageBreakBefore: true, omitNumbering: true }),
@@ -1820,7 +1852,7 @@ async function addChapterFrameRows(rows: TableRow[], items: OutlineItemLike[], c
     if (isLeaf) {
       if (String(item.content || '').trim()) {
         const bodyChildren: Paragraph[] = [];
-        await addMarkdownContent(bodyChildren, String(item.content), context);
+        await addMarkdownContent(bodyChildren, String(item.content), context, String(item.id ?? ''));
         rows.push(buildChapterContentRow(context.exportFormat, bodyChildren) as TableRow);
       }
       context.convertedLeafCount = (context.convertedLeafCount || 0) + 1;
@@ -1843,7 +1875,7 @@ async function addOutlineItems(children: (Paragraph | Table)[], items: OutlineIt
     }
     children.push(buildOutlineHeadingParagraph(item, context, level));
     if (!item.children?.length) {
-      if (String(item.content || '').trim()) await addMarkdownContent(children, String(item.content), context);
+      if (String(item.content || '').trim()) await addMarkdownContent(children, String(item.content), context, String(item.id ?? ''));
       context.convertedLeafCount = (context.convertedLeafCount || 0) + 1;
       reportConversionProgress(context, `已处理 ${context.convertedLeafCount}/${context.stats?.leafCount || context.convertedLeafCount} 个正文小节。`);
       continue;
@@ -1983,7 +2015,7 @@ function buildHeadingDefaultOverrides(exportFormat: ExportFormatLike | null): Re
 // ── 顶层装配 ────────────────────────────────────────────────────────────────
 export async function buildDocxResult(
   payload: { project_name?: string; outline?: OutlineItemLike[]; export_format?: Record<string, unknown> | null; base_dir?: string; baseDir?: string; subject_replacement_comment_terms?: string[]; feasibility_options?: Record<string, unknown> },
-  options: { onProgress?: (p: BuildProgress) => void; warnings?: string[] } = {},
+  options: { onProgress?: (p: BuildProgress) => void; warnings?: string[]; layoutCheck?: boolean } = {},
 ): Promise<BuildResult> {
   const exportFormat = (payload && payload.export_format) || null;
   const stats = countOutlineStats(payload.outline || []);
@@ -2005,6 +2037,11 @@ export async function buildDocxResult(
     subjectReplacementCommentTerms: normalizeCommentTerms(payload.subject_replacement_comment_terms),
     comments: new ExportCommentRegistry(),
     feasibility: readFeasibilityExportContext(payload),
+    ...(options.layoutCheck ? {
+      layoutCheck: true,
+      layoutSources: [] as LayoutSource[],
+      layoutImageOrdinals: new Map<string, number>(),
+    } : {}),
   };
   writeExportLog(context, 'export.docx.build.started', { stats, content_metrics: countOutlineContentMetrics(payload.outline || []) });
 
@@ -2109,5 +2146,10 @@ export async function buildDocxResult(
   });
 
   const buffer = await Packer.toBuffer(doc);
-  return { buffer, warnings: context.warnings, stats };
+  return {
+    buffer,
+    warnings: context.warnings,
+    stats,
+    ...(context.layoutCheck ? { layoutSources: context.layoutSources || [] } : {}),
+  };
 }

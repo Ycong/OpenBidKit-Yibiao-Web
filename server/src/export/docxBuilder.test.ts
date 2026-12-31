@@ -109,6 +109,40 @@ test('yibiao-asset:// 配图按 base_dir 解析并嵌入 Word', async () => {
   }
 });
 
+test('layoutCheck 试导出为图片段落写入不可见书签并返回 layoutSources', async () => {
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-export-layout-'));
+  try {
+    const dir = path.join(workspaceDir, 'generated-images');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'demo.png'), Buffer.from(PNG_BASE64, 'base64'));
+
+    const result = await buildDocxResult({
+      project_name: '留白书签测试',
+      base_dir: workspaceDir,
+      outline: [{
+        id: '1',
+        title: '系统架构',
+        content: '前文段落。\n\n![系统架构图](yibiao-asset://generated-images/demo.png)\n\n图：系统架构图',
+      }],
+    }, { layoutCheck: true });
+
+    assert.deepEqual(result.layoutSources, [{
+      name: 'yb_layout_0',
+      section_id: '1',
+      image: true,
+      image_src: 'yibiao-asset://generated-images/demo.png',
+      image_alt: '系统架构图',
+      image_ordinal: 1,
+    }]);
+    const documentXml = readZipEntry(result.buffer, 'word/document.xml');
+    assert.match(documentXml, /w:name="yb_layout_0"/);
+    assert.match(documentXml, /<w:drawing/);
+    assert.equal(result.warnings.length, 0, `不应出现导出告警：${result.warnings.join('；')}`);
+  } finally {
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
+  }
+});
+
 test('Mermaid 代码块本地渲染并嵌入 Word', async (t) => {
   if (!isImageRendererAvailable()) {
     t.skip('未找到可用的 Chromium/Chrome');

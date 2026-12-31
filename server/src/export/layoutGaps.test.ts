@@ -104,3 +104,60 @@ test('measureDocxLayoutGaps：通过测量器读取完整布局并关闭资源�
     (error: Error) => error.name === 'AbortError',
   );
 });
+
+test('analyzeLayoutGaps：按书签映射图片前留白到小节与图片，跳过放得下的图片块', () => {
+  const source = {
+    name: 'yb_layout_0',
+    section_id: 's1',
+    image: true,
+    image_src: 'yibiao-asset://generated-images/a.png',
+    image_alt: '图A',
+    image_ordinal: 1,
+  };
+  const buildLayout = (imageHeight: number): WordLayoutJson => ({
+    pages: [
+      {
+        index: 0,
+        contentBox: { x: 0, y: 0, width: 500, height: 700 },
+        fragments: [normalParagraph('p1', 500, 2)],
+      },
+      {
+        index: 1,
+        contentBox: { x: 0, y: 0, width: 500, height: 700 },
+        fragments: [
+          {
+            kind: 'paragraph',
+            paragraphId: 'img',
+            box: { x: 0, y: 40, width: 460, height: imageHeight },
+            lines: [{
+              box: { x: 0, y: 40, width: 460, height: imageHeight },
+              drawings: [{}],
+            }],
+            styleId: 'Normal',
+          },
+          {
+            kind: 'paragraph',
+            paragraphId: 'caption',
+            box: { x: 0, y: 40 + imageHeight, width: 460, height: 20 },
+            lines: [{
+              box: { x: 0, y: 40 + imageHeight, width: 460, height: 20 },
+              spans: [{ text: '图：图A' }],
+            }],
+          },
+        ],
+      },
+    ],
+    destinations: [{ anchor: { name: 'yb_layout_0', paragraphId: 'img' } }],
+  } as WordLayoutJson);
+
+  const gaps = analyzeLayoutGaps(buildLayout(200), { layoutSources: [source] });
+  assert.equal(gaps.length, 1);
+  assert.equal(gaps[0].paragraph_id, 'img');
+  assert.equal(gaps[0].section_id, 's1');
+  assert.equal(gaps[0].image_src, 'yibiao-asset://generated-images/a.png');
+  assert.equal(gaps[0].image_alt, '图A');
+  assert.equal(gaps[0].image_ordinal, 1);
+
+  // 图片与图注总高度小于留白，图片本可放下，不归因于图片挤出留白。
+  assert.deepEqual(analyzeLayoutGaps(buildLayout(40), { layoutSources: [source] }), []);
+});
