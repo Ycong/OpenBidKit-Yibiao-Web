@@ -92,6 +92,7 @@ import {
   singleLine,
   type ChatMessage,
   type OriginalSegment,
+  type OriginalCoverageConflictEvidence,
 } from '../utils/contentGenerationHelpers';
 import { applyMirrorToneRewrite, normalizeMirrorTextForCarry } from '../utils/mirrorProcurement';
 import { applySubjectReplacement, normalizeSubjectReplacements } from '../utils/subjectReplacement';
@@ -227,6 +228,7 @@ export async function runContentFrameworkV2(
     if (!originalPlanSegments.length) throw new Error('原方案正文为空，无法执行已有方案扩写');
   }
   const originalPlanSegmentById = new Map(originalPlanSegments.map((segment) => [segment.id, segment]));
+  let originalCoverageConflicts: OriginalCoverageConflictEvidence[] = [];
 
   const projectRow = await ctx.prisma.project.findUnique({
     where: { id: ctx.projectId },
@@ -1126,6 +1128,7 @@ workspace 文件说明：
   }
 
   async function runOriginalCoverageAudit(): Promise<void> {
+    originalCoverageConflicts = [];
     if (!enableOriginalPlanCoverageAudit) return;
     const auditTargets = collectOriginalCoverageTargets();
     if (originalPlanCoverageRepairMode === 'agent') {
@@ -1179,6 +1182,19 @@ workspace 文件说明：
         const coverageItems = Array.isArray(response?.items) ? response.items : [];
         const repairItems = coverageItems.filter((item: any) => ['partial', 'missing'].includes(item.status));
         const conflictItems = coverageItems.filter((item: any) => item.status === 'conflict');
+        for (const conflictItem of conflictItems) {
+          const source = target.sources.find((segment: OriginalSegment) => segment.id === conflictItem.source_id);
+          if (!source) continue;
+          originalCoverageConflicts.push({
+            section_id: String(target.item.id || ''),
+            section_title: String(target.item.title || ''),
+            source_id: String(conflictItem.source_id || ''),
+            source_title_path: Array.isArray(source.title_path) ? source.title_path.map((title: unknown) => String(title)) : [],
+            source_content: String(source.content || ''),
+            missing_points: Array.isArray(conflictItem.missing_points) ? conflictItem.missing_points.map((point: unknown) => String(point)) : [],
+            repair_suggestion: String(conflictItem.repair_suggestion || ''),
+          });
+        }
         if (repairItems.length) {
           issuesBySectionId.set(target.item.id, { target, coverageItems: repairItems });
         }
@@ -1200,9 +1216,10 @@ workspace 文件说明：
     coverageStats.repair_total = repairTargets.length;
     coverageStats.issue_count = issueCount;
     coverageStats.conflict_count = conflictCount;
+    const conflictHandoff = consistencyEnabled ? '已记录并传给全文一致性审计' : '保留给人工核对';
     logs = [...logs, repairTargets.length
-      ? `原方案覆盖审计发现 ${repairTargets.length} 个小节需要补写，开始局部修复。${conflictCount ? `另有 ${conflictCount} 个来源段存在冲突，保留给一致性审计或人工核对。` : ''}`
-      : `原方案覆盖审计未发现需要自动补写的来源段。${conflictCount ? `发现 ${conflictCount} 个冲突来源段，保留给一致性审计或人工核对。` : ''}`];
+      ? `原方案覆盖审计发现 ${repairTargets.length} 个小节需要补写，开始局部修复。${conflictCount ? `另有 ${conflictCount} 个来源段存在冲突，${conflictHandoff}。` : ''}`
+      : `原方案覆盖审计未发现需要自动补写的来源段。${conflictCount ? `发现 ${conflictCount} 个冲突来源段，${conflictHandoff}。` : ''}`];
     await updateTask({ status: 'running', logs, stats }, plan as unknown as boolean);
 
     for (const { target, coverageItems } of repairTargets) {
@@ -1274,6 +1291,10 @@ workspace 文件说明：
       logs = [...logs, 'v2 一致性审计跳过：没有成功生成的正文小节。'];
       return;
     }
+    if (originalCoverageConflicts.length) {
+      stats.content.audit_source_conflict_total = originalCoverageConflicts.length;
+      logs = [...logs, `一致性审计将参考原方案覆盖审计来源段冲突 ${originalCoverageConflicts.length} 条。`];
+    }
     stats.content.phase = 'auditing';
     const groupLimit = 300000;
     const groups: Array<{ index: number; total: number; items: any[] }> = [];
@@ -1303,7 +1324,13 @@ workspace 文件说明：
       const allowedIds = group.items.map((entry: any) => String(entry.item.id));
       try {
         const response: any = await ai.collectJsonResponse({
-          messages: buildConsistencyAuditMessages({ group: group as any, globalFactsText, bidAnalysisFactsText, bidderName }),
+          messages: buildConsistencyAuditMessages({
+            group: group as any,
+            globalFactsText,
+            bidAnalysisFactsText,
+            bidderName,
+            originalCoverageConflicts,
+          }),
           signal: taskCancelSignal,
           temperature: 0.1,
           logTitle: `一致性审计-${group.index}-${group.total}`,
@@ -1342,6 +1369,7 @@ workspace 文件说明：
             messages: buildConsistencyRepairMessages({
               context: leaf.entry, conflicts, globalFactsText, bidAnalysisFactsText,
               currentContent, attempt, failures, tableRequirement,
+              originalCoverageConflicts: originalCoverageConflicts.filter((conflict) => conflict.section_id === sectionId),
             }),
             signal: taskCancelSignal,
             temperature: 0.1,

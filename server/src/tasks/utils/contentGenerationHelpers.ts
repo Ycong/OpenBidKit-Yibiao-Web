@@ -197,6 +197,16 @@ export interface OriginalCoverageItem {
   repair_suggestion: string;
 }
 
+export interface OriginalCoverageConflictEvidence {
+  section_id: string;
+  section_title: string;
+  source_id: string;
+  source_title_path: string[];
+  source_content: string;
+  missing_points: string[];
+  repair_suggestion: string;
+}
+
 export interface OriginalRestoreAssignment {
   node_id: string;
   source_ids: string[];
@@ -2500,15 +2510,27 @@ ${entry.content || ''}
 </section>`).join('\n\n');
 }
 
-export function buildConsistencyAuditMessages(ctx: { group: ConsistencyAuditGroup; globalFactsText?: string; bidAnalysisFactsText?: string; bidderName?: string }): ChatMessage[] {
-  const { group, globalFactsText, bidAnalysisFactsText, bidderName } = ctx;
+export function buildConsistencyAuditMessages(ctx: {
+  group: ConsistencyAuditGroup;
+  globalFactsText?: string;
+  bidAnalysisFactsText?: string;
+  bidderName?: string;
+  originalCoverageConflicts?: OriginalCoverageConflictEvidence[];
+}): ChatMessage[] {
+  const { group, globalFactsText, bidAnalysisFactsText, bidderName, originalCoverageConflicts } = ctx;
   const allowedIds = (group.items || []).map(({ item }) => item.id).filter(Boolean) as string[];
+  const allowedIdSet = new Set(allowedIds.map((id) => String(id)));
+  const sourceConflicts = (originalCoverageConflicts || []).filter((conflict) => allowedIdSet.has(String(conflict.section_id || '')));
+  const sourceConflictBlock = formatOriginalCoverageConflictEvidence(sourceConflicts);
   const voiceEnabled = Boolean(String(bidderName || '').trim());
   const styleRule = voiceEnabled
     ? '4. 不报告文风、质量、重复、篇幅、表达优化等问题；但投标方（我方）义务处出现规定性措辞（须、应、应当、必须、不得，且非描述采购人职责）属语气冲突，需报告。'
     : '4. 不报告文风、质量、重复、篇幅、表达优化等问题。';
   const voiceRule = voiceEnabled
     ? '\n7. 若发现上述语气冲突，fact_title 填“投标响应语气”，evidence 摘录原句，reason 说明应改为承诺口吻（将/承诺），severity 用 medium。'
+    : '';
+  const sourceConflictRule = sourceConflictBlock
+    ? '\n8. 下方提供“原方案覆盖审计发现的来源段冲突”。原方案来源段与 Step04 全局事实、Step02 招标分析事实同等作为判断依据：请逐条核对所涉小节当前正文是否仍有与来源段核心事实相反或矛盾的内容；若有则报告，fact_title 使用来源段标题路径最后一级或“原方案来源段”，reason 注明来源段编号；若当前正文已与来源段一致则不要报告，不要报告正文未涉及的来源段。'
     : '';
   return [
     {
@@ -2521,7 +2543,7 @@ export function buildConsistencyAuditMessages(ctx: { group: ConsistencyAuditGrou
 3. 正文没有涉及某条事实时，不要报告缺失，不要建议补充。
 ${styleRule}
 5. section_id 必须来自允许的目录编号清单，禁止编造编号。
-6. 只筛选冲突目录编号和冲突证据，不要重写正文。${voiceRule}
+6. 只筛选冲突目录编号和冲突证据，不要重写正文。${voiceRule}${sourceConflictRule}
 
 返回格式：
 {
@@ -2539,6 +2561,9 @@ ${styleRule}
     { role: 'user', content: `Step04 全局事实变量：\n${globalFactsText || '未提供'}` },
     { role: 'user', content: `Step02 关键解析结果（项目信息、甲方信息、交货和服务要求）：\n${bidAnalysisFactsText || '未提供'}` },
     { role: 'user', content: `允许返回的目录编号清单：\n${JSON.stringify(allowedIds, null, 2)}` },
+    ...(sourceConflictBlock
+      ? [{ role: 'user' as const, content: `原方案覆盖审计发现的来源段冲突（必须逐条核对当前正文）：\n${sourceConflictBlock}` }]
+      : []),
     { role: 'user', content: `待审计正文分组：\n${formatConsistencyAuditGroupContent(group)}` },
   ];
 }
@@ -2623,11 +2648,14 @@ export interface ConsistencyRepairContext {
   attempt: number;
   failures?: string[];
   tableRequirement?: unknown;
+  originalCoverageConflicts?: OriginalCoverageConflictEvidence[];
 }
 
 export function buildConsistencyRepairMessages(ctx: ConsistencyRepairContext): ChatMessage[] {
-  const { context, conflicts, globalFactsText, bidAnalysisFactsText, currentContent, attempt, failures, tableRequirement } = ctx;
+  const { context, conflicts, globalFactsText, bidAnalysisFactsText, currentContent, attempt, failures, tableRequirement, originalCoverageConflicts } = ctx;
   const { item } = context;
+  const sourceConflicts = (originalCoverageConflicts || []).filter((conflict) => String(conflict.section_id || '') === String(item.id || ''));
+  const sourceConflictBlock = formatOriginalCoverageConflictEvidence(sourceConflicts);
   const tableAllowed = normalizeTableRequirement(tableRequirement) !== 'none';
   const failureBlock = (failures || []).length
     ? `\n上次修复应用失败原因：\n${(failures || []).map((failure, index) => `${index + 1}. ${failure}`).join('\n')}\n请重新返回能够在当前正文中唯一定位的 old_text。`
@@ -2642,13 +2670,14 @@ export function buildConsistencyRepairMessages(ctx: ConsistencyRepairContext): C
 1. 只返回 JSON，不要输出解释、总结或 Markdown 代码围栏。
 2. 不要返回完整正文，只返回需要局部替换的 patches。
 3. 事实输入比当前小节实际需要的更多；正文没有涉及的事实必须忽略。
-4. 目标只修正正文中与事实冲突的内容，不要参照事实重写或扩充正文。
+4. 目标只修正正文中与事实冲突的内容（包括下方“审计发现的冲突”与“原方案覆盖审计发现的来源段冲突”），不要参照事实重写或扩充正文。
 5. 不要优化文风，不要新增无关事实，不要新增新的承诺；但 fact_title 为“投标响应语气”的冲突，需把该句规定性词（须/应/应当/必须/不得）改写为承诺口吻（将/承诺），仅改该语气点，不得改动其他内容。
 6. old_text 必须是当前小节正文中逐字存在的原文块，建议包含足够前后上下文，确保只出现一次。
 7. ${tableAllowed ? '如果修改表格，old_text 必须包含完整表格行或完整表格块，不要只返回单元格碎片。' : '本次配置为不要表格；如果冲突位于表格中，new_text 必须把相关内容改为普通文字或普通列表，不得继续返回 Markdown 表格或 HTML 表格。'}
 8. new_text 是替换后的正文块，不要包含章节标题，不要包含行号。
 9. ${tableAllowed ? '保留 Markdown 表格、列表、代码块、图片和 Mermaid 块结构。' : '保留普通列表、代码块、图片和 Mermaid 块结构；不得新增或保留 Markdown 表格、HTML 表格。'}
 10. start_line/end_line 使用下方带行号正文中的 1-based 行号；如果不确定也必须提供可唯一匹配的 old_text。
+${sourceConflictBlock ? '11. 下方提供了“原方案覆盖审计发现的来源段冲突”：必须结合审计冲突一并消除正文中与来源段相反或矛盾的部分；只删除或改写矛盾内容，保留其余有效内容，不要新增来源段未体现的新承诺，也不要改写无关段落。' : ''}
 
 返回格式：
 {
@@ -2667,6 +2696,9 @@ export function buildConsistencyRepairMessages(ctx: ConsistencyRepairContext): C
     { role: 'user', content: `Step04 全局事实变量：\n${globalFactsText || '未提供'}` },
     { role: 'user', content: `Step02 关键解析结果（项目信息、甲方信息、交货和服务要求）：\n${bidAnalysisFactsText || '未提供'}` },
     { role: 'user', content: `当前小节：${item.id || 'unknown'} ${item.title || '未命名章节'}\n路径：${formatChapterPath(context)}\n描述：${item.description || ''}` },
+    ...(sourceConflictBlock
+      ? [{ role: 'user' as const, content: `原方案覆盖审计发现的来源段冲突（修复时必须消除其中的矛盾，但不要改写无关正文）：\n${sourceConflictBlock}` }]
+      : []),
     { role: 'user', content: `审计发现的冲突：\n${JSON.stringify(conflicts || [], null, 2)}` },
     { role: 'user', content: `当前小节正文（带行号；patch 的 old_text/new_text 不要包含这些行号）：\n${formatContentWithLineNumbers(currentContent)}` },
     { role: 'user', content: `patches[*].section_id 必须是 ${item.id || 'unknown'}。修复尝试次数：${attempt}/${CONSISTENCY_REPAIR_MAX_ATTEMPTS}${failureBlock}\n请只返回 JSON。` },
@@ -2768,6 +2800,26 @@ export function formatOriginalCoverageSources(sources: OriginalSegment[] | null 
 原文：
 ${segment.content || ''}
 </source>`).join('\n\n');
+}
+
+export function formatOriginalCoverageConflictEvidence(
+  conflicts: OriginalCoverageConflictEvidence[] | null | undefined,
+): string {
+  return (conflicts || []).map((conflict) => {
+    const notes: string[] = [];
+    if (Array.isArray(conflict.missing_points) && conflict.missing_points.length) {
+      notes.push(`覆盖审计说明：${conflict.missing_points.join('；')}`);
+    }
+    if (String(conflict.repair_suggestion || '').trim()) {
+      notes.push(`覆盖审计建议：${String(conflict.repair_suggestion).trim()}`);
+    }
+    return `<source_conflict section_id="${conflict.section_id}" source_id="${conflict.source_id}">
+章节：${conflict.section_id} ${conflict.section_title || '未命名章节'}
+来源段标题路径：${conflict.source_title_path?.length ? conflict.source_title_path.join(' > ') : '未识别标题'}
+${notes.length ? `${notes.join('\n')}\n` : ''}来源段原文：
+${conflict.source_content || ''}
+</source_conflict>`;
+  }).join('\n\n');
 }
 
 export interface OriginalCoverageTarget {

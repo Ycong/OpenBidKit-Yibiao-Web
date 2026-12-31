@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildChapterContentMessages,
+  buildConsistencyAuditMessages,
+  buildConsistencyRepairMessages,
   computeGenerationWordTarget,
   formatAppendixSpecForPrompt,
   normalizeOutlineWordControlSnapshot,
@@ -153,4 +155,65 @@ test('injects appendix spec and allows Markdown tables even when plan forbids ta
   assert.match(appendix, /表底说明：设备进场前须提供检定证书。/);
   assert.match(appendix, /必须使用 Markdown 表格输出/);
   assert.match(appendix, /不得减少行列、合并错位或编造原表没有的数据/);
+});
+
+test('一致性审计与修复消息注入原方案覆盖冲突来源段原文', () => {
+  const group = {
+    items: [{
+      item: { id: '1.3', title: '售后服务与运维保障' },
+      parentChapters: [],
+      siblingChapters: [],
+      content: '本工程提供三年免费质保；重大故障不予处理。',
+    }],
+  } as any;
+  const conflict = {
+    section_id: '1.3',
+    section_title: '售后服务与运维保障',
+    source_id: 'P002',
+    source_title_path: ['售后服务'],
+    source_content: '质保期内重大故障24小时内提出解决方案并组织实施。',
+    missing_points: ['重大故障处理承诺相反'],
+    repair_suggestion: '应将重大故障表述改为与来源段一致。',
+  };
+  const auditText = buildConsistencyAuditMessages({
+    group,
+    globalFactsText: '工期 240 日历天',
+    bidAnalysisFactsText: '无',
+    originalCoverageConflicts: [conflict, {
+      ...conflict,
+      section_id: '9.9',
+      source_id: 'P999',
+      source_content: '其他小节来源段不应出现在本组提示中。',
+    }],
+  }).map((message) => String(message.content || '')).join('\n');
+  assert.match(auditText, /原方案覆盖审计发现的来源段冲突/);
+  assert.match(auditText, /重大故障24小时内提出解决方案并组织实施。/);
+  assert.match(auditText, /覆盖审计说明：重大故障处理承诺相反/);
+  assert.match(auditText, /8\. 下方提供“原方案覆盖审计发现的来源段冲突”/);
+  assert.doesNotMatch(auditText, /P999/);
+
+  const repairText = buildConsistencyRepairMessages({
+    context: { item: group.items[0].item, parentChapters: [], siblingChapters: [] } as any,
+    conflicts: [{
+      section_id: '1.3',
+      fact_title: '原方案来源段 售后服务',
+      evidence: '重大故障不予处理。',
+      reason: '与原方案来源段 P002 的 24 小时解决承诺矛盾',
+      severity: 'high',
+    }],
+    globalFactsText: '工期 240 日历天',
+    bidAnalysisFactsText: '无',
+    currentContent: '本工程提供三年免费质保；重大故障不予处理。',
+    attempt: 1,
+    tableRequirement: 'none',
+    originalCoverageConflicts: [conflict],
+  }).map((message) => String(message.content || '')).join('\n');
+  assert.match(repairText, /原方案覆盖审计发现的来源段冲突/);
+  assert.match(repairText, /质保期内重大故障24小时内提出解决方案并组织实施。/);
+  assert.match(repairText, /11\. 下方提供了“原方案覆盖审计发现的来源段冲突”/);
+  assert.match(repairText, /审计发现的冲突/);
+
+  const noSourceText = buildConsistencyAuditMessages({ group }).map((message) => String(message.content || '')).join('\n');
+  assert.doesNotMatch(noSourceText, /原方案覆盖审计发现的来源段冲突/);
+  assert.doesNotMatch(noSourceText, /8\. 下方提供/);
 });

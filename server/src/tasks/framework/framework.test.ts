@@ -472,6 +472,100 @@ test('runContentFrameworkV2：覆盖审计普通模式对 partial/missing 执行
   assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('原方案覆盖修复完成：1 项目理解，应用 1 个局部补写')));
 });
 
+test('runContentFrameworkV2：覆盖审计来源段冲突传入一致性审计与修复', async () => {
+  const originalPlanMarkdown = [
+    '# 项目理解',
+    '我们充分理解本项目的建设目标与实施要求。',
+    '',
+    '# 售后服务',
+    '质保期内提供三年免费质保与7×24小时响应，重大故障24小时内提出解决方案并组织实施。',
+  ].join('\n');
+  const { ctx, getPlan, updates } = buildV2Context({ workflowKind: 'existing-plan-expansion', originalPlanMarkdown });
+  const plan = getPlan();
+  plan.originalPlanFile = { fileName: '原方案.docx', contentHash: 'hash-original' };
+  plan.outlineData.outline = [
+    { id: '1', title: '项目理解', description: '理解项目', contentMode: 'ai-generate' },
+    { id: '2', title: '售后服务', description: '售后服务承诺', contentMode: 'ai-generate' },
+  ];
+  plan.contentGenerationPlans = {
+    '1': buildStoredRestoredPlan(['P001'], true),
+    '2': buildStoredRestoredPlan(['P002'], true),
+  };
+  plan.contentGenerationSections = {
+    '1': { id: '1', title: '项目理解', status: 'success', content: '已还原并优化的项目理解正文。', updated_at: '2026-12-31T02:00:00.000Z' },
+    '2': { id: '2', title: '售后服务', status: 'success', content: '本工程提供三年免费质保与7×24小时响应；重大故障不予处理。', updated_at: '2026-12-31T02:00:00.000Z' },
+  };
+  ctx.payload.generationOptions.enableConsistencyAudit = true;
+  ctx.payload.generationOptions.enableOriginalPlanCoverageAudit = true;
+  ctx.payload.generationOptions.originalPlanCoverageRepairMode = 'normal';
+  const calls: any[] = [];
+  let consistencyAuditRequest: any = null;
+  let consistencyRepairRequest: any = null;
+  ctx.aiService.collectJsonResponse = async (request: Record<string, any>) => {
+    calls.push(request);
+    const title = String(request.logTitle || '');
+    if (title.startsWith('原方案覆盖审计-1-')) {
+      return { items: [{ source_id: 'P001', node_id: '1', status: 'covered', missing_points: [], repair_suggestion: '' }] };
+    }
+    if (title.startsWith('原方案覆盖审计-2-')) {
+      return {
+        items: [{
+          source_id: 'P002', node_id: '2', status: 'conflict',
+          missing_points: ['重大故障处理承诺与来源段相反'],
+          repair_suggestion: '应删除“重大故障不予处理”并保留来源段的24小时承诺',
+        }],
+      };
+    }
+    if (title.startsWith('一致性审计-')) {
+      consistencyAuditRequest = request;
+      return {
+        conflicts: [{
+          section_id: '2', fact_title: '原方案来源段 售后服务', evidence: '重大故障不予处理。',
+          reason: '与原方案来源段 P002 的24小时提出解决方案并组织实施承诺矛盾', severity: 'high',
+        }],
+      };
+    }
+    if (title.startsWith('一致性修复-')) {
+      consistencyRepairRequest = request;
+      return {
+        patches: [{
+          section_id: '2', start_line: 1, end_line: 1,
+          old_text: '重大故障不予处理', new_text: '重大故障24小时内提出解决方案并组织实施',
+          reason: '消除与原方案来源段P002的冲突',
+        }],
+      };
+    }
+    throw new Error(`覆盖冲突测试未预期调用：${title}`);
+  };
+  ctx.aiService.chat = async () => {
+    throw new Error('覆盖冲突进入一致性修复时不应重新生成正文');
+  };
+  let legacyCalled = 0;
+  await runContentFrameworkV2(ctx, async () => { legacyCalled += 1; });
+  assert.equal(legacyCalled, 0);
+  assert.equal(calls.filter((request) => String(request.logTitle || '').startsWith('原方案覆盖审计-')).length, 2);
+  assert.equal(calls.filter((request) => String(request.logTitle || '').startsWith('一致性审计-')).length, 1);
+  assert.equal(calls.filter((request) => String(request.logTitle || '').startsWith('一致性修复-')).length, 1);
+  const auditMessages = (consistencyAuditRequest.messages || []).map((message: any) => String(message.content || '')).join('\n');
+  assert.match(auditMessages, /原方案覆盖审计发现的来源段冲突/);
+  assert.match(auditMessages, /P002/);
+  assert.match(auditMessages, /质保期内提供三年免费质保与7×24小时响应，重大故障24小时内提出解决方案并组织实施。/);
+  assert.match(auditMessages, /覆盖审计说明：重大故障处理承诺与来源段相反/);
+  const repairMessages = (consistencyRepairRequest.messages || []).map((message: any) => String(message.content || '')).join('\n');
+  assert.match(repairMessages, /原方案覆盖审计发现的来源段冲突/);
+  assert.match(repairMessages, /P002/);
+  assert.match(repairMessages, /11\. 下方提供了“原方案覆盖审计发现的来源段冲突”/);
+  const finalPlan = getPlan();
+  assert.match(finalPlan.contentGenerationSections['2'].content, /重大故障24小时内提出解决方案并组织实施/);
+  assert.doesNotMatch(finalPlan.contentGenerationSections['2'].content, /重大故障不予处理/);
+  const finalUpdate = updates.at(-1) as any;
+  assert.equal(finalUpdate.status, 'success');
+  assert.equal(finalUpdate.stats.content.original_coverage.conflict_count, 1);
+  assert.equal(finalUpdate.stats.content.audit_source_conflict_total, 1);
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('已记录并传给全文一致性审计')));
+  assert.ok((finalUpdate.logs || []).some((line: string) => line.includes('一致性审计将参考原方案覆盖审计来源段冲突 1 条。')));
+});
+
 test('runContentFrameworkV2：覆盖审计 Agent 模式调用文件任务并回写修改小节', async () => {
   const originalPlanMarkdown = [
     '# 项目理解',
