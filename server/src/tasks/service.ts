@@ -65,6 +65,7 @@ interface TaskServiceDeps {
     readTenderMarkdown(projectId: number): Promise<string>;
     readOriginalTenderMarkdown(projectId: number): Promise<string>;
     readOriginalPlanMarkdown(projectId: number): Promise<string>;
+    readAppendixSpecs?(projectId: number): Promise<Record<string, unknown>>;
     prepareBidSectionExtraction(projectId: number): Promise<Record<string, unknown>>;
     saveBidSectionMode?(projectId: number, mode: unknown): Promise<Record<string, unknown>>;
     resetContentGeneration?(projectId: number): Promise<Record<string, unknown>>;
@@ -348,6 +349,7 @@ export class TaskService {
         readTenderMarkdown: () => ts.readTenderMarkdown(projectId),
         readOriginalTenderMarkdown: () => ts.readOriginalTenderMarkdown(projectId),
         readOriginalPlanMarkdown: () => ts.readOriginalPlanMarkdown(projectId),
+        readAppendixSpecs: () => ts.readAppendixSpecs ? ts.readAppendixSpecs(projectId) : Promise.resolve({}),
         prepareBidSectionExtraction: () => ts.prepareBidSectionExtraction(projectId),
         saveBidSectionMode: (mode: unknown) => ts.saveBidSectionMode
           ? ts.saveBidSectionMode(projectId, mode)
