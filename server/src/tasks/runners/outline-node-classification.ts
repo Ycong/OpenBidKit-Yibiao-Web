@@ -17,7 +17,9 @@ import {
   type TenderStructure,
   type TenderStructureStore,
 } from '../../technical-plan/outlineNodeClassification';
-import { OUTLINE_CONTENT_MODE_LABELS } from '../../technical-plan/outlineModes';
+import { APPENDIX_SPEC_CONTENT_MODES, OUTLINE_CONTENT_MODE_LABELS } from '../../technical-plan/outlineModes';
+import { extractAppendixSpecs } from '../../technical-plan/appendixSpecs';
+import { createWorkspacePaths } from '../../document/paths';
 import { isAgentBusyResult } from '../../agent/types';
 import { getOpenXmlHelperService, type OpenXmlHelperService } from '../../openxml/service';
 import type { TaskRunner, TaskRunnerContext } from '../types';
@@ -118,7 +120,25 @@ export function createOutlineNodeClassificationRunner(deps: OutlineNodeClassific
         );
       progress.publish('正在写入节点分类结果', 92);
       if (isCancelled()) throw createTaskCancelledError();
-      const applied = await store.applyClassifiedOutlineNodes(ctx.projectId, classified.items as unknown as Array<Record<string, unknown>>);
+      const sourcedAppendixItems = classified.items
+        .filter((entry) => APPENDIX_SPEC_CONTENT_MODES.has(String(entry.content_mode || '')) && entry.source)
+        .map((entry) => ({
+          id: entry.node_id,
+          title: targets.targetNodeMap.get(entry.node_id)?.title || '',
+          content_mode: entry.content_mode,
+          source: entry.source,
+        }));
+      const appendixSpecsPatch = sourcedAppendixItems.length
+        ? extractAppendixSpecs(
+            sourcedAppendixItems,
+            structure,
+            createWorkspacePaths(ctx.projectId).workspaceDir,
+          )
+        : {};
+      const classifiedItems = classified.items as unknown as Array<Record<string, unknown>>;
+      const applied = Object.keys(appendixSpecsPatch).length
+        ? await store.applyClassifiedOutlineNodes(ctx.projectId, classifiedItems, { appendixSpecsPatch })
+        : await store.applyClassifiedOutlineNodes(ctx.projectId, classifiedItems);
       const summaryLines = classified.items.map((entry) => {
         const target = targets.targetNodeMap.get(entry.node_id);
         const label = OUTLINE_CONTENT_MODE_LABELS[entry.content_mode as keyof typeof OUTLINE_CONTENT_MODE_LABELS] || entry.content_mode;

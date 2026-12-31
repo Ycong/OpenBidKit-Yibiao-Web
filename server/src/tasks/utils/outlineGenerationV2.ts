@@ -1,7 +1,7 @@
 // 完整多阶段目录生成 V2 的纯逻辑层（移植自桌面 outlineGenerationTaskV2.cjs）。
 // 文件内部保持桌面 snake_case 协议；最终落库前由 runner 转回 Web 的 camelCase。
 // 与桌面差异：
-//  - 不移植 extractAppendixSpecs（Web 没有 appendix-specs/materialCatalog 下游）；
+//  - extractAppendixSpecs 独立移植在 technical-plan/appendixSpecs.ts 并由 runner 接入（Web 暂无 materialCatalog 消费方）；
 //  - 阶段推进由 Web runner 以一次 runTask 一个阶段 + persistent_task resume 等价实现；
 //  - 模板抽取走 Web 现有 extractBidTemplate，不做桌面并行/定位 Agent。
 import { randomUUID } from 'node:crypto';

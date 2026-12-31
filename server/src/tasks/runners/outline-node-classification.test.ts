@@ -176,3 +176,67 @@ test('节点分类 runner：取消信号中止后不调用 Agent/回写', async 
   await assert.rejects(() => runner(makeContext(agentService, updateTask, controller.signal)), /已取消/);
   assert.equal(applied, false);
 });
+
+test('节点分类 runner：新标记为工程附表时抽取原表规格并随分类结果写入', async () => {
+  const plan: any = {
+    outlineMode: 'response-file',
+    outlineData: {
+      outline: [
+        { id: 'app', title: '劳动力计划表', contentMode: 'unclassified' },
+      ],
+    },
+    outlineGenerationTask: { task_id: 'outline-1', type: 'outline-generation', status: 'success', stats: {} },
+  };
+  let appliedOptions: Record<string, any> | undefined;
+  const store = {
+    loadTechnicalPlan: async () => plan,
+    applyClassifiedOutlineNodes: async (
+      _projectId: number,
+      _items: Array<Record<string, unknown>>,
+      options?: Record<string, any>,
+    ) => {
+      appliedOptions = options;
+      return { outlineData: plan.outlineData, outlineGenerationTask: plan.outlineGenerationTask };
+    },
+    listTenderSourceDocxRelativePaths: async () => [],
+    listTenderSourceFiles: async () => [],
+    readTenderSourceMarkdown: async () => '',
+    readTenderMarkdown: async () => [
+      '附表二 劳动力计划表',
+      '| 工种 | 人数 |',
+      '| --- | --- |',
+      '| 电工 | 2 |',
+      '| 合计 | 2 |',
+      '表底说明：按施工阶段配置',
+    ].join('\n'),
+  };
+  const validResult = {
+    items: [{ node_id: 'app', content_mode: 'engineering-appendix', source: { start: 1, end: 7 } }],
+  };
+  const agentService = {
+    runTask: async () => ({
+      success: true,
+      task_id: 'agent-task',
+      title: '目录待分类节点自动分类',
+      workspace_dir: '/tmp/workspace',
+      output_file: CLASSIFICATION_OUTPUT_FILE,
+      output_content: JSON.stringify(validResult),
+      assistant_text: '',
+      diff: [],
+      session_id: 'session',
+      retry_count: 0,
+      retry_attempts: [],
+      validation_result: validResult,
+    }),
+  };
+  const { updateTask } = makeUpdateTask();
+  const runner = createOutlineNodeClassificationRunner({ store: store as any, agentService: agentService as any });
+  await runner(makeContext(agentService, updateTask));
+
+  const patch = appliedOptions?.appendixSpecsPatch;
+  assert.ok(patch?.app);
+  assert.equal(patch.app.original_title, '附表二 劳动力计划表');
+  assert.equal(patch.app.raw_text, '附表二 劳动力计划表\n表底说明：按施工阶段配置');
+  assert.equal(patch.app.tables_2d.length, 1);
+  assert.equal(patch.app.tables_2d[0].has_total_row, true);
+});

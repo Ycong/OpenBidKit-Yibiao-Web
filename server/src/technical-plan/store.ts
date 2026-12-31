@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { createWorkspacePaths } from '../document/paths';
 import type { ParsedImport } from '../document/parser';
 import { detectBidSections, type BidSectionDetection } from './bidSectionDetector';
+import { APPENDIX_SPECS_FILE, type AppendixSpecs } from './appendixSpecs';
 import {
   isValidOutlineMode,
   normalizeOutlineContentModeValue,
@@ -633,6 +634,37 @@ async function writeMarkdownFile(targetPath: string, markdown: string, prefix: s
   }
 }
 
+function appendixSpecsPath(projectId: number): string {
+  return path.join(createWorkspacePaths(projectId).technicalPlanDir, APPENDIX_SPECS_FILE);
+}
+
+async function readAppendixSpecsFile(projectId: number): Promise<AppendixSpecs> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(appendixSpecsPath(projectId), 'utf8')) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as AppendixSpecs) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeAppendixSpecsFile(projectId: number, specs: AppendixSpecs): Promise<void> {
+  const targetPath = appendixSpecsPath(projectId);
+  const targetDir = path.dirname(targetPath);
+  const tempPath = path.join(targetDir, `appendix-specs-${Date.now()}-${process.pid}.tmp.json`);
+  await fs.mkdir(targetDir, { recursive: true });
+  await fs.writeFile(tempPath, `${JSON.stringify(specs || {}, null, 2)}\n`, 'utf-8');
+  try {
+    await fs.rename(tempPath, targetPath);
+  } catch (error) {
+    await fs.rm(tempPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function clearAppendixSpecsFile(projectId: number): Promise<void> {
+  await fs.rm(appendixSpecsPath(projectId), { force: true }).catch(() => undefined);
+}
+
 // ---- store 工厂 ----
 
 export function createTechnicalPlanStore(prisma: PrismaClient) {
@@ -663,6 +695,19 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     const data: Record<string, unknown> = Object.fromEntries(entries);
     data.updatedAt = now();
     await client.technicalPlanMeta.update({ where: { projectId }, data });
+  }
+
+  async function readAppendixSpecs(projectId: number): Promise<AppendixSpecs> {
+    return readAppendixSpecsFile(projectId);
+  }
+
+  async function writeAppendixSpecs(projectId: number, specs: AppendixSpecs): Promise<AppendixSpecs> {
+    await writeAppendixSpecsFile(projectId, specs);
+    return readAppendixSpecsFile(projectId);
+  }
+
+  async function clearAppendixSpecs(projectId: number): Promise<void> {
+    await clearAppendixSpecsFile(projectId);
   }
 
   // ---- 装配助手 ----
@@ -1128,6 +1173,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
 
   async function saveOutlineData(projectId: number, outlineData: OutlineData | null | undefined, client: Db): Promise<void> {
     if (!outlineData?.outline?.length) {
+      await clearAppendixSpecsFile(projectId);
       await client.technicalPlanOutlineNode.deleteMany({ where: { projectId } });
       await client.technicalPlanContentSection.deleteMany({ where: { projectId } });
       await client.technicalPlanContentPlan.deleteMany({ where: { projectId } });
@@ -1314,6 +1360,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
   }
 
   async function clearDownstreamFromTender(projectId: number, client: Db): Promise<void> {
+    await clearAppendixSpecsFile(projectId);
     await client.technicalPlanTask.deleteMany({ where: { projectId } });
     await client.technicalPlanBidItem.deleteMany({ where: { projectId } });
     await client.technicalPlanReferenceDoc.deleteMany({ where: { projectId } });
@@ -1354,6 +1401,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
   }
 
   async function clearDownstreamFromBidSectionChange(projectId: number, client: Db): Promise<void> {
+    await clearAppendixSpecsFile(projectId);
     await client.technicalPlanTask.deleteMany({ where: { projectId } });
     await client.technicalPlanBidItem.deleteMany({ where: { projectId } });
     await client.technicalPlanReferenceDoc.deleteMany({ where: { projectId } });
@@ -1399,6 +1447,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
   }
 
   async function clearWorkflowSpecificState(projectId: number, workflowKind: string, client: Db): Promise<void> {
+    await clearAppendixSpecsFile(projectId);
     await client.technicalPlanTask.deleteMany({
       where: { projectId, type: { in: ['outline-generation', 'global-facts-generation', 'content-generation'] } },
     });
@@ -1718,6 +1767,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
   }
 
   async function clear(projectId: number): Promise<{ success: boolean; message: string; state: TechnicalPlanState }> {
+    await clearAppendixSpecsFile(projectId);
     const meta = await ensureMetaRow(projectId);
     const workflowKind = normalizeWorkflowKind(meta.workflowKind);
     await prisma.$transaction(async (tx) => {
@@ -2266,6 +2316,7 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
   async function applyClassifiedOutlineNodes(
     projectId: number,
     classifiedItems: Array<Record<string, unknown>>,
+    options?: { appendixSpecsPatch?: AppendixSpecs },
   ): Promise<Pick<TechnicalPlanState, 'outlineData' | 'outlineGenerationTask'>> {
     const items = Array.isArray(classifiedItems) ? classifiedItems : [];
     const allowedRuleBases = new Set(['technical', 'business', 'both']);
@@ -2319,6 +2370,10 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
         },
       }, tx);
     });
+    if (options?.appendixSpecsPatch && Object.keys(options.appendixSpecsPatch).length) {
+      const current = await readAppendixSpecsFile(projectId);
+      await writeAppendixSpecsFile(projectId, { ...current, ...options.appendixSpecsPatch });
+    }
     const plan = await loadTechnicalPlan(projectId);
     return { outlineData: plan.outlineData, outlineGenerationTask: plan.outlineGenerationTask };
   }
@@ -2349,6 +2404,9 @@ export function createTechnicalPlanStore(prisma: PrismaClient) {
     resetContentGeneration,
     selectBidSection,
     clear,
+    readAppendixSpecs,
+    writeAppendixSpecs,
+    clearAppendixSpecs,
     readTenderMarkdown,
     readOriginalTenderMarkdown,
     readTenderSourceMarkdown,

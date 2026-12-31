@@ -23,6 +23,7 @@ import {
 } from '../../agent/pi/piPersistentTaskStore';
 import { createTechnicalPlanStore } from '../../technical-plan/store';
 import { createWorkspacePaths } from '../../document/paths';
+import { extractAppendixSpecs } from '../../technical-plan/appendixSpecs';
 import { getOpenXmlHelperService } from '../../openxml/service';
 import { prepareTenderStructure } from '../../technical-plan/outlineNodeClassification';
 import { collectOutlineLeaves, normalizeOutlineMode } from '../../technical-plan/outlineModes';
@@ -593,6 +594,18 @@ export async function runOutlineGenerationV2(ctx: TaskRunnerContext, deps: Outli
     const formatSources = collectFormatSources(selectedOutline);
     templateItems = formatExtraction ? collectTemplateItems(selectedOutline) : [];
     confirmedOutline = V2.stripOutlineFields(selectedOutline, SELECTION_ONLY_FIELDS);
+    try {
+      const appendixSpecs = extractAppendixSpecs(
+        selectedOutline,
+        tenderStructure,
+        createWorkspacePaths(ctx.projectId).workspaceDir,
+      );
+      if (typeof store.writeAppendixSpecs === 'function') {
+        await store.writeAppendixSpecs(ctx.projectId, appendixSpecs);
+      }
+    } catch {
+      // 附表原表规格抽取失败不影响目录主流程；后续正文阶段可重新补提。
+    }
     inPlaceBodyAnchorIds = V2.collectInPlaceBodyAnchorIds(confirmedOutline);
     knownNodeIds = V2.collectOutlineIds(confirmedOutline);
     task = (await ctx.updateTask({
