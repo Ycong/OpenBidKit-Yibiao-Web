@@ -2,6 +2,7 @@
 // 每次服务启动/种子执行时幂等同步进 export_templates；template_id 一经发布不再修改。
 // 与桌面差异：Web 导出格式使用 spacing_before_pt/spacing_after_pt/line_spacing_multiple
 // 这组字段名，因此 body_text 在这里换算为 Web 形态；其余样式字段与桌面保持一致。
+// Web 约定：三套系统预设均不使用彩色主题，统一为黑白灰阶；版式结构保持不变。
 import { normalizeExportFormat } from '../config/normalize';
 
 function heading(
@@ -56,6 +57,8 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
         header_enabled: false,
         header_footer_style: 'plain',
         header_color: '#000000',
+        chrome_bar_color: '#ffffff',
+        chrome_accent_color: '#000000',
         footer_enabled: false,
         footer_color: '#000000',
         page_number_enabled: true,
@@ -109,7 +112,7 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
     }),
   },
   {
-    // 蓝色主题 + 通栏色带页眉页脚 + 彩色标题块，用于要求观感的技术方案。
+    // 黑白主题 + 通栏色带页眉页脚 + 标题边框块，用于要求观感的技术方案。
     template_id: 'tpl-system-a4-visual',
     config: buildConfig({
       template_name: 'A4 图文版',
@@ -127,9 +130,9 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
         header_font: '黑体',
         header_size: '小五',
         header_alignment: '左对齐',
-        header_color: '#315b9f',
-        chrome_bar_color: '#dbeafe',
-        chrome_accent_color: '#173f82',
+        header_color: '#000000',
+        chrome_bar_color: '#ffffff',
+        chrome_accent_color: '#000000',
         footer_enabled: true,
         footer_font: '宋体',
         footer_size: '小五',
@@ -143,19 +146,19 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
       heading_border: {
         enabled: true,
         structure: '上下结构',
-        border_color: '#2174fd',
+        border_color: '#000000',
         heading_top_border_space_pt: 5,
         heading_bottom_border_space_pt: 4,
         heading_bottom_border_enabled: true,
-        level_cell_colors: ['#dbeafe', '#e8f1ff', '#f1f7ff', '#f6faff', '#ffffff', '#ffffff'],
+        level_cell_colors: ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff'],
       },
       headings: [
-        heading('黑体', '小二', '居中对齐', true, '#173f82', 0, 0, BID_NUMBERING[0], 1.2),
-        heading('黑体', '四号', '左对齐', true, '#173f82', 0, 0, BID_NUMBERING[1], 1.2),
-        heading('黑体', '小四', '左对齐', true, '#173f82', 0, 0, BID_NUMBERING[2], 1.2),
-        heading('楷体', '小四', '左对齐', false, '#173f82', 0, 0, BID_NUMBERING[3], 1.2),
-        heading('黑体', '小四', '左对齐', false, '#243048', 0, 0, BID_NUMBERING[4], 1.2),
-        heading('宋体', '小四', '左对齐', false, '#243048', 0, 0, BID_NUMBERING[5], 1.2),
+        heading('黑体', '小二', '居中对齐', true, '#000000', 0, 0, BID_NUMBERING[0], 1.2),
+        heading('黑体', '四号', '左对齐', true, '#000000', 0, 0, BID_NUMBERING[1], 1.2),
+        heading('黑体', '小四', '左对齐', true, '#000000', 0, 0, BID_NUMBERING[2], 1.2),
+        heading('楷体', '小四', '左对齐', false, '#000000', 0, 0, BID_NUMBERING[3], 1.2),
+        heading('黑体', '小四', '左对齐', false, '#000000', 0, 0, BID_NUMBERING[4], 1.2),
+        heading('宋体', '小四', '左对齐', false, '#000000', 0, 0, BID_NUMBERING[5], 1.2),
       ],
       body_text: {
         font: '宋体',
@@ -171,7 +174,7 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
       },
       table: {
         border_width: 0.75,
-        border_color: '#8db8ff',
+        border_color: '#000000',
         cell_padding_pt: 6,
         full_width: true,
         caption_font: '黑体',
@@ -179,9 +182,9 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
         caption_alignment: '居中对齐',
         caption_bold: true,
         caption_italic: false,
-        header_row: { font: '黑体', size: '小四', alignment: '居中对齐', text_color: '#123a78', background_color: '#dbeafe' },
-        first_column: { font: '宋体', size: '小四', alignment: '左对齐', text_color: '#173f82', background_color: '#eef5ff' },
-        body_cell: { font: '宋体', size: '小四', alignment: '左对齐', text_color: '#243048', background_color: '#ffffff' },
+        header_row: { font: '黑体', size: '小四', alignment: '居中对齐', text_color: '#000000', background_color: '#ffffff' },
+        first_column: { font: '宋体', size: '小四', alignment: '左对齐', text_color: '#000000', background_color: '#ffffff' },
+        body_cell: { font: '宋体', size: '小四', alignment: '左对齐', text_color: '#000000', background_color: '#ffffff' },
       },
       image: {
         max_width_percent: 92,
@@ -192,7 +195,7 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
     }),
   },
   {
-    // A3 横向双列 + 页框页眉页脚；章节页框使用段落边框，业务表格保持顶层。
+    // A3 横向双列 + 黑白页框页眉页脚；章节页框使用段落边框，业务表格保持顶层。
     template_id: 'tpl-system-a3-landscape-visual',
     config: buildConfig({
       template_name: 'A3 横版图文',
@@ -210,14 +213,14 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
         header_font: '黑体',
         header_size: '小五',
         header_alignment: '居中对齐',
-        header_color: '#7054aa',
-        chrome_bar_color: '#f2edff',
-        chrome_accent_color: '#5b3ca6',
+        header_color: '#000000',
+        chrome_bar_color: '#ffffff',
+        chrome_accent_color: '#000000',
         footer_enabled: true,
         footer_font: '宋体',
         footer_size: '小五',
         footer_alignment: '居中对齐',
-        footer_color: '#5b3ca6',
+        footer_color: '#000000',
         page_number_enabled: true,
         page_number_format: '第{page}页',
       },
@@ -225,19 +228,19 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
       heading_border: {
         enabled: true,
         structure: '上下结构',
-        border_color: '#a78bfa',
+        border_color: '#000000',
         heading_top_border_space_pt: 5,
         heading_bottom_border_space_pt: 4,
         heading_bottom_border_enabled: true,
-        level_cell_colors: ['#f2edff', '#f6f2ff', '#faf7ff', '#fdfbff', '#ffffff', '#ffffff'],
+        level_cell_colors: ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff'],
       },
       headings: [
-        heading('黑体', '三号', '居中对齐', true, '#5b3ca6', 0, 0, BID_NUMBERING[0], 1.2),
-        heading('黑体', '小三', '左对齐', true, '#5b3ca6', 0, 0, BID_NUMBERING[1], 1.2),
-        heading('黑体', '四号', '左对齐', true, '#5b3ca6', 0, 0, BID_NUMBERING[2], 1.2),
-        heading('楷体', '小四', '左对齐', false, '#5b3ca6', 0, 0, BID_NUMBERING[3], 1.2),
-        heading('黑体', '小四', '居中对齐', false, '#243048', 0, 0, BID_NUMBERING[4], 1.2),
-        heading('宋体', '小四', '居中对齐', false, '#243048', 0, 0, BID_NUMBERING[5], 1.2),
+        heading('黑体', '三号', '居中对齐', true, '#000000', 0, 0, BID_NUMBERING[0], 1.2),
+        heading('黑体', '小三', '左对齐', true, '#000000', 0, 0, BID_NUMBERING[1], 1.2),
+        heading('黑体', '四号', '左对齐', true, '#000000', 0, 0, BID_NUMBERING[2], 1.2),
+        heading('楷体', '小四', '左对齐', false, '#000000', 0, 0, BID_NUMBERING[3], 1.2),
+        heading('黑体', '小四', '居中对齐', false, '#000000', 0, 0, BID_NUMBERING[4], 1.2),
+        heading('宋体', '小四', '居中对齐', false, '#000000', 0, 0, BID_NUMBERING[5], 1.2),
       ],
       body_text: {
         font: '宋体',
@@ -253,7 +256,7 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
       },
       table: {
         border_width: 0.75,
-        border_color: '#c9b8ff',
+        border_color: '#000000',
         cell_padding_pt: 5,
         full_width: true,
         caption_font: '黑体',
@@ -261,9 +264,9 @@ export const SYSTEM_EXPORT_TEMPLATES: Array<{ template_id: string; config: Recor
         caption_alignment: '居中对齐',
         caption_bold: true,
         caption_italic: false,
-        header_row: { font: '黑体', size: '小四', alignment: '居中对齐', text_color: '#553798', background_color: '#f2edff' },
-        first_column: { font: '黑体', size: '小四', alignment: '居中对齐', text_color: '#5b3ca6', background_color: '#f8f5ff' },
-        body_cell: { font: '宋体', size: '五号', alignment: '左对齐', text_color: '#243048', background_color: '#ffffff' },
+        header_row: { font: '黑体', size: '小四', alignment: '居中对齐', text_color: '#000000', background_color: '#ffffff' },
+        first_column: { font: '黑体', size: '小四', alignment: '居中对齐', text_color: '#000000', background_color: '#ffffff' },
+        body_cell: { font: '宋体', size: '五号', alignment: '左对齐', text_color: '#000000', background_color: '#ffffff' },
       },
       image: {
         max_width_percent: 88,

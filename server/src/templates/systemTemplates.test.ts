@@ -4,6 +4,37 @@ import type { PrismaClient } from '@prisma/client';
 import { DEFAULT_EXPORT_TEMPLATE_ID, SYSTEM_EXPORT_TEMPLATES } from './systemTemplates';
 import { createTemplateStore, syncSystemTemplates } from './store';
 
+function collectHexColors(value: unknown, path = ''): Array<{ path: string; value: string }> {
+  if (typeof value === 'string') {
+    return (value.match(/#[0-9a-f]{6}\b/gi) || []).map((color) => ({ path, value: color.toLowerCase() }));
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) => collectHexColors(item, `${path}[${index}]`));
+  }
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, item]) => collectHexColors(item, path ? `${path}.${key}` : key));
+  }
+  return [];
+}
+
+function isGrayscaleHex(color: string): boolean {
+  const raw = color.slice(1).toLowerCase();
+  return raw.slice(0, 2) === raw.slice(2, 4) && raw.slice(2, 4) === raw.slice(4, 6);
+}
+
+test('系统导出模板: 三套预设均不使用彩色主题', () => {
+  for (const template of SYSTEM_EXPORT_TEMPLATES) {
+    const colors = collectHexColors(template.config);
+    assert.ok(colors.length > 0, `${template.template_id} 应包含模板配色`);
+    const colored = colors.filter(({ value }) => !isGrayscaleHex(value));
+    assert.deepEqual(
+      colored,
+      [],
+      `${template.template_id} 仍包含彩色主题：${colored.map(({ path, value }) => `${path}=${value}`).join(', ')}`,
+    );
+  }
+});
+
 test('系统导出模板: 三套预设与桌面 id 一致，A3 横版保留双栏与高级样式字段', () => {
   assert.equal(DEFAULT_EXPORT_TEMPLATE_ID, 'tpl-system-standard-bid');
   assert.deepEqual(SYSTEM_EXPORT_TEMPLATES.map((item) => item.template_id), [
@@ -32,7 +63,7 @@ test('系统导出模板: 三套预设与桌面 id 一致，A3 横版保留双�
   assert.equal(a3Page.header_footer_style, 'frame');
   const a3Table = a3.config.table as Record<string, unknown>;
   assert.equal(a3Table.caption_font, '黑体');
-  assert.equal(a3Table.first_column && (a3Table.first_column as Record<string, unknown>).background_color, '#f8f5ff');
+  assert.equal(a3Table.first_column && (a3Table.first_column as Record<string, unknown>).background_color, '#ffffff');
 });
 
 type Row = Record<string, any>;
