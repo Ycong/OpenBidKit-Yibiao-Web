@@ -4,7 +4,7 @@
 > 桌面版基线：`OpenBidKit_Yibiao` `90f842c7`（2026-12-31 14:21；本次核对起点 `4ddb5895`）
 > 上游增量核对（2026-12-31）：`4ddb5895..90f842c7` 共 13 个提交，逐项结论见 [`UPSTREAM-BASELINE.md`](UPSTREAM-BASELINE.md)。广告、看板、统计及 Web 无对应架构的 Agent 并发/商务清单协议不移植。
 > 上游增量移植状态（2027-01-01 校正）：`13f981c6` 的 JSON 结构提示/校验、`da68838e` 的 SVG 配图路由与暗标灰阶、`11d5f9c4` 的 SVG 白边裁剪、以及 `90f842c7` 重编 `openxmlhelper`（含 `b65e893a` 标题样式、`d428d55d` 正文软回车、`18b5ff2a` 表格兼容 WPS）均已完成验证，并已在 `fa03de6` 合入 main；当前 `main`/`origin/main` 为 `2051cb5`，原 `port/upstream-90f842c7` 分支与 worktree 已清理。部署状态未在本次修复中重新核对；逐项明细见 `UPSTREAM-BASELINE.md` §2。
-> Web 版基线：`OpenBidKit-Yibiao-Web` `2051cb5`（2027-01-01，`origin/main` 同步）。本次修复在本地分支 `fix/porting-gaps`（基于 `2051cb5`）完成，**尚未合并、推送或部署**；修复明细与验证见 `docs/HANDOFF-2026-12-29.md` §6。
+> Web 版基线：`OpenBidKit-Yibiao-Web` `2051cb5`（2027-01-01，`origin/main` 同步）。本次修复在本地分支 `fix/porting-gaps`（基于 `2051cb5`）完成，并在本地整合分支 `integrate/ui-porting` 与 `fix/ui-audit-p1` 合并验证（合并提交 `02f7e28`）；均**未推送或部署**，`main` 仍为 `2051cb5`。修复明细与验证见 `docs/HANDOFF-2026-12-29.md` §6、§7。
 > 说明：本清单只列“桌面已有、Web 尚未移植或仅部分移植”的工作；已完成项见文末。桌面仓库持续更新，移植前先 `git fetch` 对照最新提交。
 > 接手开发请看 `docs/HANDOFF-2026-12-29.md`（当前状态、未完成事项做法、环境与踩坑）。
 
