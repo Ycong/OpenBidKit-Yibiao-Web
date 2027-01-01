@@ -1,4 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
+import * as RadixDialog from '@radix-ui/react-dialog';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,7 +8,7 @@ import {
   ClipboardCheck, Copy, EyeOff, FilePlus2, FileText, Files, FlaskConical,
   FolderKanban, Image, LayoutDashboard, Library,
   PanelLeftClose, PanelLeftOpen, Plus, ScanText, Search, Settings2, ShieldAlert,
-  ShieldCheck, Table2, Terminal, Users, Wrench,
+  ShieldCheck, Table2, Terminal, Users, Wrench, X,
 } from 'lucide-react';
 import { useAuth } from '../shared/api/auth';
 import { useSystemSettings } from '../shared/api/system-settings';
@@ -23,8 +24,28 @@ import logoUrl from '../../assets/icon_256.png';
 import type { AppMenuItem, AppSubMenuItem, SectionId } from '../shared/types/navigation';
 
 const COLLAPSE_KEY = 'yibiao_sidebar_collapsed';
+const MOBILE_NAV_QUERY = '(max-width: 767px)';
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
+
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() => (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(query).matches
+      : false
+  ));
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [query]);
+
+  return matches;
+}
 
 const navigationIcons: Record<SectionId, IconComponent> = {
   dashboard: LayoutDashboard,
@@ -69,6 +90,8 @@ interface SidebarProps {
   activeSection: SectionId;
   developerMode: boolean;
   onSectionChange: (section: SectionId) => void;
+  mobileOpen?: boolean;
+  onMobileClose?: () => void;
 }
 
 function readCollapsed(): boolean {
@@ -88,8 +111,10 @@ async function openExternalUrl(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps) {
+function Sidebar({ activeSection, developerMode, onSectionChange, mobileOpen = false, onMobileClose }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const isMobileViewport = useMediaQuery(MOBILE_NAV_QUERY);
+  const compact = collapsed && !isMobileViewport;
   const { showToast } = useToast();
   const { user } = useAuth();
   const { data: systemSettings } = useSystemSettings();
@@ -109,12 +134,20 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
     setExpandedGroups((prev) => prev.has(activeParent.id!) ? prev : new Set([...prev, activeParent.id!]));
   }, [activeParent?.id]);
 
+  useEffect(() => {
+    if (!isMobileViewport && mobileOpen) onMobileClose?.();
+  }, [isMobileViewport, mobileOpen, onMobileClose]);
+
   const toggleCollapsed = () => {
     setCollapsed((value) => {
       const next = !value;
       try { window.localStorage.setItem(COLLAPSE_KEY, String(next)); } catch { /* ignore */ }
       return next;
     });
+  };
+
+  const closeMobileNav = () => {
+    if (isMobileViewport && mobileOpen) onMobileClose?.();
   };
 
   const toggleGroup = (id: SectionId) => {
@@ -142,8 +175,10 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
   const handleNavigate = (section: SectionId, notice?: AppMenuItem['notice']) => {
     if (notice) {
       showNotice(notice);
+      closeMobileNav();
       return;
     }
+    closeMobileNav();
     void navigateToSection(section);
   };
 
@@ -170,21 +205,33 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
     );
   };
 
-  return (
-    <aside
-      className={cn(
-        'flex h-full shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-150',
-        collapsed ? 'w-[60px]' : 'w-[240px]',
-      )}
-      aria-label="主导航"
-    >
-      <div className={cn('flex h-[52px] shrink-0 items-center border-b border-line', collapsed ? 'justify-center px-2' : 'gap-2.5 px-4')}>
+  const content = (
+    <>
+      <div className={cn('flex h-[52px] shrink-0 items-center border-b border-line', compact ? 'justify-center px-2' : 'gap-2.5 px-4')}>
         <img src={logoSrc} alt="" className="h-7 w-7 shrink-0 rounded-md object-contain" />
-        {!collapsed ? <strong className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{systemName}</strong> : null}
+        {!compact ? <strong className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{systemName}</strong> : null}
+        {isMobileViewport ? (
+          <RadixDialog.Close asChild>
+            <button
+              type="button"
+              aria-label="关闭主导航"
+              className="-mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </RadixDialog.Close>
+        ) : null}
       </div>
 
-      <div className={cn('shrink-0 border-b border-line', collapsed ? 'p-2' : 'px-3 py-3')}>
-        <ProjectSwitcher collapsed={collapsed} onSectionChange={onSectionChange} />
+      <div className={cn('shrink-0 border-b border-line', compact ? 'p-2' : 'px-3 py-3')}>
+        <ProjectSwitcher
+          collapsed={compact}
+          mobile={isMobileViewport}
+          onSectionChange={(section) => {
+            closeMobileNav();
+            onSectionChange(section);
+          }}
+        />
       </div>
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3" aria-label="主菜单">
@@ -195,7 +242,7 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
             const isGroupActive = item.id === activeSection || activeParent?.id === item.id;
             const expanded = expandedGroups.has(item.id);
 
-            if (collapsed) {
+            if (compact) {
               if (children.length === 0) {
                 return (
                   <Tooltip.Root key={item.id} delayDuration={120}>
@@ -290,46 +337,88 @@ function Sidebar({ activeSection, developerMode, onSectionChange }: SidebarProps
         </div>
       </nav>
 
-      <div className={cn('shrink-0 border-t border-line py-2', collapsed ? 'flex flex-col items-center gap-1 px-2' : 'px-2')}>
+      <div className={cn('shrink-0 border-t border-line py-2', compact ? 'flex flex-col items-center gap-1 px-2' : 'px-2')}>
         <button
           type="button"
-          onClick={() => void navigateToSection('settings')}
+          onClick={() => {
+            closeMobileNav();
+            void navigateToSection('settings');
+          }}
           aria-label="设置"
-          title={collapsed ? '设置' : undefined}
+          title={compact ? '设置' : undefined}
           aria-current={activeSection === 'settings' ? 'page' : undefined}
           className={cn(
             'flex h-9 items-center gap-2.5 rounded-md text-left text-[13px] font-medium transition-colors',
-            collapsed ? 'w-9 justify-center' : 'w-full px-2.5',
+            compact ? 'w-9 justify-center' : 'w-full px-2.5',
             activeSection === 'settings' ? 'bg-brand-subtle text-brand' : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
           )}
         >
           <Settings2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {!collapsed ? <span className="truncate">系统设置</span> : null}
+          {!compact ? <span className="truncate">系统设置</span> : null}
         </button>
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          aria-label={collapsed ? '展开菜单' : '收起菜单'}
-          title={collapsed ? '展开菜单' : '收起菜单'}
-          className={cn(
-            'flex h-9 items-center gap-2.5 rounded-md text-left text-[13px] text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink',
-            collapsed ? 'w-9 justify-center' : 'w-full px-2.5',
-          )}
-        >
-          {collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : (
-            <>
-              <PanelLeftClose className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>收起侧栏</span>
-            </>
-          )}
-        </button>
+        {!isMobileViewport ? (
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={compact ? '展开菜单' : '收起菜单'}
+            title={compact ? '展开菜单' : '收起菜单'}
+            className={cn(
+              'flex h-9 items-center gap-2.5 rounded-md text-left text-[13px] text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink',
+              compact ? 'w-9 justify-center' : 'w-full px-2.5',
+            )}
+          >
+            {compact ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : (
+              <>
+                <PanelLeftClose className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>收起侧栏</span>
+              </>
+            )}
+          </button>
+        ) : null}
       </div>
       {guardDialogs}
+    </>
+  );
+
+  if (isMobileViewport) {
+    return (
+      <RadixDialog.Root open={mobileOpen} onOpenChange={(open) => { if (!open) onMobileClose?.(); }}>
+        <RadixDialog.Portal>
+          <RadixDialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
+          <RadixDialog.Content
+            id="app-sidebar"
+            aria-modal="true"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (!isMobileViewport) return;
+              document.getElementById('mobile-nav-trigger')?.focus();
+            }}
+            className="fixed inset-y-0 left-0 z-50 flex w-[264px] max-w-[85vw] flex-col border-r border-line bg-surface shadow-lg focus:outline-none"
+          >
+            <RadixDialog.Title className="sr-only">主导航</RadixDialog.Title>
+            <RadixDialog.Description className="sr-only">系统主导航与项目切换</RadixDialog.Description>
+            {content}
+          </RadixDialog.Content>
+        </RadixDialog.Portal>
+      </RadixDialog.Root>
+    );
+  }
+
+  return (
+    <aside
+      id="app-sidebar"
+      className={cn(
+        'flex h-full shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-150',
+        compact ? 'w-[60px]' : 'w-[240px]',
+      )}
+      aria-label="主导航"
+    >
+      {content}
     </aside>
   );
 }
 
-function ProjectSwitcher({ collapsed, onSectionChange }: { collapsed: boolean; onSectionChange: (section: SectionId) => void }) {
+function ProjectSwitcher({ collapsed, mobile = false, onSectionChange }: { collapsed: boolean; mobile?: boolean; onSectionChange: (section: SectionId) => void }) {
   const { projects, activeProject, activeProjectId, switchTo, createAndSwitch, resolved } = useProject();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -469,9 +558,10 @@ function ProjectSwitcher({ collapsed, onSectionChange }: { collapsed: boolean; o
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
-            side="right"
+            side={mobile ? 'bottom' : 'right'}
             align="start"
             sideOffset={8}
+            collisionPadding={12}
             className={cn('z-50 flex max-h-[420px] flex-col rounded-lg border border-line bg-surface-elevated p-2 shadow-lg', collapsed ? 'w-[260px]' : 'w-[232px]')}
           >
             <div className="relative mb-2">

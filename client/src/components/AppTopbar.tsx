@@ -1,7 +1,7 @@
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
 import { useLocation, useMatches, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, LogOut, Moon, Sun } from 'lucide-react';
+import { ArrowLeft, ChevronRight, LogOut, Menu, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../shared/api/auth';
 import { useSystemSettings } from '../shared/api/system-settings';
 import { useTheme } from '../shared/theme/ThemeProvider';
@@ -42,9 +42,11 @@ const WORKFLOW_SECTIONS = new Set<SectionId>(['technical-plan', 'existing-plan-e
 interface AppTopbarProps {
   showThemeToggle?: boolean;
   developerMode?: boolean;
+  mobileNavOpen?: boolean;
+  onOpenMobileNav?: () => void;
 }
 
-function AppTopbar({ showThemeToggle = false, developerMode = false }: AppTopbarProps) {
+function AppTopbar({ showThemeToggle = false, developerMode = false, mobileNavOpen = false, onOpenMobileNav }: AppTopbarProps) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { data: systemSettings } = useSystemSettings();
@@ -79,6 +81,20 @@ function AppTopbar({ showThemeToggle = false, developerMode = false }: AppTopbar
   return (
     <header className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-4">
       <div className="flex min-w-0 items-center gap-2">
+        {onOpenMobileNav ? (
+          <button
+            id="mobile-nav-trigger"
+            type="button"
+            onClick={onOpenMobileNav}
+            aria-label="打开主导航"
+            aria-controls="app-sidebar"
+            aria-expanded={mobileNavOpen}
+            title="打开主导航"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] md:hidden"
+          >
+            <Menu className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={safeBack}
