@@ -38,9 +38,14 @@ interface WorkflowActionBarProps {
 /** 替代悬浮拖拽的 FloatingToolbar：固定在工作区底部，避免遮挡正文。 */
 export function WorkflowActionBar({ groups, status, label }: WorkflowActionBarProps) {
   const actions = groups.flatMap((group) => group.actions);
+  const fallbackStatus = actions.find((a) => a.tooltip)?.tooltip
+    ? <span aria-label={label}>{actions.find((a) => a.tooltip)?.tooltip}</span>
+    : null;
+  const resolvedStatus = status ?? fallbackStatus;
+  if (actions.length === 0 && !resolvedStatus) return null;
   return (
     <StickyActionBar
-      status={status ?? (actions.find((a) => a.tooltip)?.tooltip ? <span aria-label={label}>{actions.find((a) => a.tooltip)?.tooltip}</span> : null)}
+      status={resolvedStatus}
       actions={actions.map((action) => (
         <Button
           key={action.id}

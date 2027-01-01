@@ -21,11 +21,11 @@ type AgentSelfCheckUiStatus = 'untested' | 'checking' | 'normal' | 'busy' | 'err
 const SETTINGS_ROW = 'grid gap-3.5 px-5 py-[22px] min-[861px]:grid-cols-[minmax(220px,1fr)_minmax(280px,380px)] min-[861px]:gap-6 min-[861px]:px-9 min-[1101px]:grid-cols-[minmax(220px,1fr)_minmax(320px,420px)]';
 const SETTINGS_ROW_COPY = 'grid gap-2 [&_strong]:text-[17px] [&_strong]:font-semibold [&_strong]:text-ink [&_span]:text-sm [&_span]:leading-[1.65] [&_span]:text-ink-secondary';
 const SETTINGS_SECTION_TITLE = 'flex items-center gap-3 px-5 py-5 min-[861px]:px-9';
-const SETTINGS_CONTROL = 'h-11 min-h-11 border-brand bg-brand-subtle disabled:opacity-70';
-const SETTINGS_STATUS = 'flex flex-col items-start justify-between gap-[18px] rounded-lg border border-line bg-surface p-5 shadow-sm max-[860px]:mx-5 min-[861px]:mx-9 min-[861px]:flex-row min-[861px]:items-center';
+const SETTINGS_CONTROL = 'h-11 min-h-11 rounded-md border-brand bg-brand-subtle disabled:opacity-70';
+const SETTINGS_STATUS = 'my-5 flex flex-col items-start justify-between gap-[18px] rounded-lg border border-line bg-surface p-5 shadow-sm max-[860px]:mx-5 min-[861px]:mx-9 min-[861px]:flex-row min-[861px]:items-center';
 const SETTINGS_STATUS_COPY = 'grid min-w-0 gap-1.5 [&_strong]:text-base [&_strong]:text-ink [&_small]:text-sm [&_small]:leading-[1.55] [&_small]:text-ink-secondary [&_span]:text-sm [&_span]:leading-[1.55] [&_span]:text-ink-secondary';
 const SETTINGS_STATUS_PILL = 'shrink-0 rounded-full px-3 py-2 text-sm font-black not-italic';
-const SETTINGS_RESULT = 'grid gap-4 rounded-lg border bg-surface p-5 shadow-sm max-[860px]:mx-5 min-[861px]:mx-9';
+const SETTINGS_RESULT = 'my-5 grid gap-4 rounded-lg border bg-surface p-5 shadow-sm max-[860px]:mx-5 min-[861px]:mx-9';
 const SETTINGS_RESULT_HEAD = 'flex flex-col items-stretch justify-between gap-4 min-[861px]:flex-row min-[861px]:items-start';
 const SETTINGS_RESULT_COPY = 'grid min-w-0 gap-1.5 [&_strong]:text-lg [&_strong]:font-semibold [&_strong]:text-ink [&_small]:leading-[1.55] [&_small]:text-ink-secondary [&_span]:text-sm [&_span]:leading-[1.55] [&_span]:text-ink-secondary';
 const SETTINGS_SWITCH = 'relative inline-flex h-[34px] w-[58px] shrink-0 items-center justify-self-end';
@@ -1429,8 +1429,15 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
 
   return (
     <div className="relative block min-h-full w-full overflow-visible">
-      <div className="grid w-full content-start gap-[18px] pb-32">
-        <Tabs items={visibleSettingsTabs} value={activeTab} onChange={setActiveTab} variant="segmented" className="justify-self-center max-[860px]:w-full" ariaLabel="设置分类" />
+      <div className={`grid w-full content-start gap-[18px] ${canSaveActiveTab ? 'pb-32' : 'pb-6'}`}>
+        <Tabs
+          items={visibleSettingsTabs}
+          value={activeTab}
+          onChange={setActiveTab}
+          variant="underline"
+          className="w-full max-[860px]:overflow-x-auto max-[860px]:whitespace-nowrap"
+          ariaLabel="设置分类"
+        />
 
       {activeTab === 'basic' && (
         <Card className="overflow-hidden">
@@ -1676,6 +1683,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <span>仅保存在本机配置文件中，不暴露给 Renderer 以外的原始能力</span>
               </div>
               <InputWithAction
+                className={SETTINGS_CONTROL}
                 type="password"
                 value={state.textModel.api_key}
                 placeholder="请输入文本模型 API Key"
@@ -1920,6 +1928,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <span>留空则跳过 Jev，直接使用普通文本模型与本地规则</span>
               </div>
               <InputWithAction
+                className={SETTINGS_CONTROL}
                 type="password"
                 value={state.jev.api_key}
                 placeholder="请输入 Jev API Key"
@@ -2004,6 +2013,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <span>{getImageApiKeyDescription(state.imageModel.provider)}</span>
               </div>
               <InputWithAction
+                className={SETTINGS_CONTROL}
                 type="password"
                 value={state.imageModel.api_key}
                 placeholder="请输入生图服务 API Key"
@@ -2170,7 +2180,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
               </article>
             ))}
           </div>
-          <div className="mb-0 ml-5 mr-5 mt-[18px] rounded-lg border border-brand-subtle bg-brand-subtle px-4 py-3.5 leading-[1.7] text-ink-secondary min-[861px]:ml-9 min-[861px]:mr-9">
+          <div className="mb-5 ml-5 mr-5 mt-[18px] rounded-lg border border-brand-subtle bg-brand-subtle px-4 py-3.5 leading-[1.7] text-ink-secondary min-[861px]:mb-9 min-[861px]:ml-9 min-[861px]:mr-9">
             招标文件大多数是 Word 或 Word 导出的带文字层 PDF，本地解析可以适应 95% 以上的情况；如果解析失败，再尝试 MinerU 精准解析 API。
           </div>
         </Card>

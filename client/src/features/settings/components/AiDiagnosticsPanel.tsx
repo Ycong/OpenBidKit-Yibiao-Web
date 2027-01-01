@@ -238,13 +238,13 @@ export function AiDiagnosticsPanel() {
   const diagnosis = useMemo(() => buildDiagnosis(selected), [selected]);
 
   return (
-    <Card className="flex flex-col gap-4 overflow-hidden">
+    <Card className="flex flex-col gap-4 overflow-hidden pb-5 min-[861px]:pb-9">
       <div className="flex items-center gap-3 px-5 py-5 min-[861px]:px-9">
         <span className="h-6 w-1 shrink-0 rounded-full bg-brand" />
         <h3 className="text-lg font-semibold text-ink">AI 任务诊断</h3>
       </div>
 
-      <div className="flex flex-col items-start justify-between gap-[18px] rounded-lg border border-brand-subtle bg-surface p-5 shadow-sm min-[901px]:flex-row min-[901px]:items-center">
+      <div className="mx-5 flex flex-col items-start justify-between gap-[18px] rounded-lg border border-brand-subtle bg-surface p-5 shadow-sm min-[861px]:mx-9 min-[901px]:flex-row min-[901px]:items-center">
         <div>
           <h3 className="mb-1.5 text-xl font-semibold text-ink">管理员诊断台</h3>
           <p className="m-0 text-sm leading-[1.65] text-ink-secondary">把后台 AI 任务的失败、降级和修复过程翻译成可处理的结论；失败响应已脱敏，最多保留 7 天。</p>
@@ -252,17 +252,17 @@ export function AiDiagnosticsPanel() {
         <Button variant="secondary" size="lg" onClick={() => void load()}>{loading ? '刷新中…' : '刷新记录'}</Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 min-[901px]:grid-cols-2 min-[1101px]:grid-cols-4">
+      <div className="mx-5 grid grid-cols-1 gap-3 min-[861px]:mx-9 min-[901px]:grid-cols-2 min-[1101px]:grid-cols-4">
         <span className="rounded-lg border border-line bg-surface px-3.5 py-3 text-ink-secondary"><strong className="mr-1.5 text-[22px] font-semibold text-brand">{stats.total}</strong> 最近记录</span>
         <span className="rounded-lg border border-line bg-surface px-3.5 py-3 text-ink-secondary"><strong className="mr-1.5 text-[22px] font-semibold text-[var(--status-success)]">{stats.success}</strong> 正常</span>
         <span className="rounded-lg border border-line bg-surface px-3.5 py-3 text-ink-secondary"><strong className="mr-1.5 text-[22px] font-semibold text-[var(--status-warning)]">{stats.degraded}</strong> 降级</span>
         <span className="rounded-lg border border-line bg-surface px-3.5 py-3 text-ink-secondary"><strong className="mr-1.5 text-[22px] font-semibold text-[var(--status-danger)]">{stats.errors}</strong> 失败</span>
       </div>
 
-      {error && <div className="rounded-lg border border-[var(--status-danger-bg)] bg-[var(--status-danger-bg)] px-3.5 py-3 text-[var(--status-danger)]">{error}</div>}
+      {error && <div className="mx-5 rounded-lg border border-[var(--status-danger-bg)] bg-[var(--status-danger-bg)] px-3.5 py-3 text-[var(--status-danger)] min-[861px]:mx-9">{error}</div>}
 
-      <div className="grid min-h-[560px] overflow-hidden rounded-lg border border-line bg-surface shadow-sm min-[901px]:grid-cols-[minmax(320px,360px)_minmax(0,1fr)]">
-        <div className="overflow-auto bg-surface max-[900px]:max-h-[300px] max-[900px]:border-b max-[900px]:border-line min-[901px]:border-r min-[901px]:border-line">
+      <div className="mx-5 grid min-h-[560px] overflow-hidden rounded-lg border border-line bg-surface shadow-sm min-[861px]:mx-9 min-[1200px]:h-[640px] min-[1200px]:grid-cols-[minmax(320px,360px)_minmax(0,1fr)]">
+        <div className="min-h-0 overflow-auto bg-surface max-[1199px]:max-h-[300px] max-[1199px]:border-b max-[1199px]:border-line min-[1200px]:border-r min-[1200px]:border-line">
           <div className="sticky top-0 z-[1] flex items-center justify-between gap-3 border-b border-line bg-surface p-4 backdrop-blur-sm">
             <strong className="text-ink">最近 AI 任务</strong>
             <small className="text-xs text-ink-muted">点击查看结论</small>
@@ -271,21 +271,21 @@ export function AiDiagnosticsPanel() {
             <button
               key={run.traceId}
               type="button"
-              className={`m-2.5 grid w-[calc(100%-20px)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2.5 rounded-lg border p-3.5 text-left text-inherit transition-colors ${selected?.traceId === run.traceId ? 'border-brand-subtle bg-surface shadow-sm' : 'border-transparent bg-surface-subtle hover:border-brand-subtle hover:bg-surface hover:shadow-sm'}`}
+              className={`m-2.5 flex w-[calc(100%-20px)] cursor-pointer flex-col gap-2 rounded-lg border p-3.5 text-left text-inherit transition-colors ${selected?.traceId === run.traceId ? 'border-brand-subtle bg-surface shadow-sm' : 'border-transparent bg-surface-subtle hover:border-brand-subtle hover:bg-surface hover:shadow-sm'}`}
               onClick={() => void open(run)}
             >
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <strong className="truncate text-ink">{labelTask(run)}</strong>
-                <span className={`${STATUS_PILL} ${STATUS_PILL_TONE[statusTone(run)]}`}>{labelStatus(run.status, run.degraded)}</span>
+              <div className="flex min-w-0 items-start justify-between gap-3">
+                <strong className="min-w-0 truncate text-ink" title={labelTask(run)}>{labelTask(run)}</strong>
+                <span className={`${STATUS_PILL} shrink-0 ${STATUS_PILL_TONE[statusTone(run)]}`}>{labelStatus(run.status, run.degraded)}</span>
               </div>
-              <span className="text-xs text-ink-muted">{run.model || '未记录模型'} · {run.requestMode || '默认请求'}</span>
-              <small className="text-xs text-ink-muted">{formatDate(run.startedAt)} · {run.traceId.slice(0, 8)}</small>
+              <span className="truncate text-xs text-ink-muted" title={`${run.model || '未记录模型'} · ${run.requestMode || '默认请求'}`}>{run.model || '未记录模型'} · {run.requestMode || '默认请求'}</span>
+              <small className="truncate text-xs text-ink-muted">{formatDate(run.startedAt)} · {run.traceId.slice(0, 8)}</small>
             </button>
           ))}
           {!runs.length && !loading && <div className="p-5 text-center text-sm text-ink-muted">暂无 AI 诊断记录</div>}
         </div>
 
-        <div className="min-w-0 overflow-auto p-[22px]">
+        <div className="min-h-0 min-w-0 overflow-auto p-[22px]">
           {!selected && <div className="p-5 text-center text-sm text-ink-muted">选择一条记录查看诊断结论</div>}
           {selected && diagnosis && (
             <>
