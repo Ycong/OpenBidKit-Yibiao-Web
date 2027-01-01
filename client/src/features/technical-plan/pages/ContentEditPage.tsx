@@ -384,14 +384,14 @@ const ADJUSTMENT_STATE_TONE_CLASS: Record<string, string> = {
   paused: 'bg-[var(--status-warning-bg)] text-[var(--status-danger)]',
 };
 const CONFIG_ROW_CLASS = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] rounded-lg border border-line bg-surface-subtle p-4 [&_span]:grid [&_span]:gap-1.5 [&_strong]:text-[15px] [&_strong]:text-ink';
-const CONFIG_NOTE_CLASS = 'col-span-full m-0 min-h-0 overflow-auto rounded-lg border border-[var(--status-warning)]/20 bg-[var(--status-warning-bg)] px-3.5 py-3 text-[13px] leading-[1.65] text-ink-secondary';
+const CONFIG_NOTE_CLASS = 'col-span-full m-0 rounded-lg border border-[var(--status-warning)]/20 bg-[var(--status-warning-bg)] px-3.5 py-3 text-[13px] leading-[1.65] text-ink-secondary';
 const CONFIG_CONTROL_CLASS = 'w-[110px] rounded-lg border border-line bg-surface px-3 py-2.5 text-ink';
 const CONFIG_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[min(760px,calc(100vh-40px))] w-[min(920px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg';
 const REGENERATE_CARD_CLASS = 'fixed left-1/2 top-1/2 z-[101] flex max-h-[min(720px,calc(100vh_-_40px))] w-[min(560px,100%)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg focus:outline-none';
 const REGENERATE_HEAD_CLASS = 'grid shrink-0 gap-2 [&_h2]:m-0 [&_h2]:text-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.02em] [&_h2]:text-ink [&_p]:m-0 [&_p]:leading-[1.7] [&_p]:text-ink-secondary';
 const REGENERATE_ACTIONS_CLASS = 'flex shrink-0 flex-wrap justify-end gap-2.5';
 const REGENERATE_TEXTAREA_CLASS = 'w-full resize-y rounded-lg border border-line bg-brand-subtle px-4 py-3.5 leading-[1.7] text-ink outline-none focus:border-brand/40 focus:bg-surface focus:ring-4 focus:ring-brand-subtle';
-const CONFIG_LIST_CLASS = 'grid min-h-0 grid-cols-2 gap-3 overflow-auto pr-1 [scrollbar-gutter:stable] max-[860px]:grid-cols-1';
+const CONFIG_LIST_CLASS = 'grid min-h-0 auto-rows-max grid-cols-2 content-start gap-3 overflow-auto pr-1 [scrollbar-gutter:stable] max-[860px]:grid-cols-1';
 const CONFIG_CONTROL_ROW_CLASS = 'flex items-center gap-3';
 const CONFIG_IMAGE_TITLE_CLASS = 'flex min-w-0 items-center gap-2';
 const CONFIG_EXAMPLE_BUTTON_CLASS = 'grid h-6 w-6 flex-none place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted transition duration-150 hover:scale-[1.06] hover:bg-brand-subtle hover:text-brand focus-visible:scale-[1.06] focus-visible:bg-brand-subtle focus-visible:text-brand focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-brand-subtle';
@@ -693,7 +693,7 @@ function ContentEditPage({
     planning && 'bg-[var(--status-success-bg)]',
     outlineExpanding && 'bg-[var(--status-warning-bg)]',
     contentCorrecting && 'bg-[var(--status-info-bg)]',
-    (illustrationPlanning || illustrationGenerating) && 'bg-[var(--yb-violet)]/10',
+    (illustrationPlanning || illustrationGenerating) && 'bg-[var(--status-info-bg)]',
     taskInFlight && (planning || outlineExpanding || expanding || contentCorrecting || illustrationPlanning || illustrationGenerating)
       && "after:absolute after:inset-0 after:animate-[content-progress-sweep_1.35s_linear_infinite] after:bg-surface after:content-['']",
   );

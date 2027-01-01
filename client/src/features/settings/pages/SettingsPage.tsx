@@ -1455,7 +1455,7 @@ function SettingsPage({ onDeveloperModeChange }: SettingsPageProps) {
                 <img
                   src={draftLogoDataUrl || logoUrl}
                   alt=""
-                  style={{ width: 48, height: 48, objectFit: 'contain', borderRadius: 12, border: '1px solid var(--yb-border-soft)', background: 'var(--bg-surface-subtle)' }}
+                  style={{ width: 48, height: 48, objectFit: 'contain', borderRadius: 12, border: '1px solid var(--border-default)', background: 'var(--bg-surface-subtle)' }}
                 />
                 <input
                   ref={logoInputRef}

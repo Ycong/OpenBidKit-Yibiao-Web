@@ -65,7 +65,7 @@ function DeveloperTokenStatsWindow() {
 
   const statItems = [
     { label: '输入 Token', value: formatInteger(stats.input_tokens), toneClass: 'bg-brand-subtle' },
-    { label: '输出 Token', value: formatInteger(stats.output_tokens), toneClass: 'bg-[var(--yb-violet)]/10' },
+    { label: '输出 Token', value: formatInteger(stats.output_tokens), toneClass: 'bg-[var(--status-info-bg)]' },
     { label: '总 Token', value: formatInteger(stats.total_tokens), toneClass: 'bg-surface-subtle' },
     { label: '缓存 Token', value: formatInteger(stats.cached_tokens), toneClass: 'bg-[var(--status-success-bg)]' },
     { label: '缓存比例', value: formatPercent(stats.cache_ratio), toneClass: 'bg-[var(--status-warning-bg)]' },

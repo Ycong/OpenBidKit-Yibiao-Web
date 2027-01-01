@@ -95,7 +95,7 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
     <Dialog.Root open>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[103] grid max-h-[min(760px,calc(100vh-40px))] w-[min(780px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-lg border border-line bg-surface p-7 text-ink shadow-[var(--yb-shadow-lg)]">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[103] grid max-h-[min(760px,calc(100vh-40px))] w-[min(780px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-lg border border-line bg-surface p-7 text-ink shadow-lg">
           <div className="grid gap-2">
             <Dialog.Title className="m-0 text-[22px] font-semibold leading-[1.25] tracking-[-0.02em] text-ink">需要您确认以下问题</Dialog.Title>
             <Dialog.Description className="m-0 text-[13px] text-ink-muted">
@@ -121,7 +121,7 @@ function AgentQuestionDialog({ question, submitting = false, onSubmit, onDefer }
                 <button
                   type="button"
                   key={optionId}
-                  className={`grid w-full grid-cols-[26px_minmax(0,1fr)] items-start gap-3 rounded-lg border p-4 text-left text-ink transition-[border-color,background-color,box-shadow] duration-[140ms] ${active ? 'border-brand/40 bg-brand-subtle shadow-[var(--yb-shadow-sm)]' : 'border-line bg-surface'} enabled:hover:border-brand/40 enabled:hover:bg-brand-subtle enabled:hover:shadow-[var(--yb-shadow-sm)]`}
+                  className={`grid w-full grid-cols-[26px_minmax(0,1fr)] items-start gap-3 rounded-lg border p-4 text-left text-ink transition-[border-color,background-color,box-shadow] duration-[140ms] ${active ? 'border-brand/40 bg-brand-subtle shadow-sm' : 'border-line bg-surface'} enabled:hover:border-brand/40 enabled:hover:bg-brand-subtle enabled:hover:shadow-sm`}
                   onClick={() => selectOption(optionId)}
                   role="radio"
                   aria-checked={active}

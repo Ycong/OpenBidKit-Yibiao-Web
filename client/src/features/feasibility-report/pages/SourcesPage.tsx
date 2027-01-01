@@ -137,7 +137,7 @@ function SourcesPage({ sourceFiles, busy, onImport, onRemove }: SourcesPageProps
 
       {hasDocumentTabs && (
         <div
-          className="inline-flex w-max max-w-full items-center gap-1 rounded-full border border-line bg-surface-subtle p-1 shadow-[var(--yb-shadow-sm)] max-[860px]:w-full max-[860px]:overflow-x-auto"
+          className="inline-flex w-max max-w-full items-center gap-1 rounded-full border border-line bg-surface-subtle p-1 shadow-sm max-[860px]:w-full max-[860px]:overflow-x-auto"
           role="tablist"
           aria-label="可研资料正文切换"
         >
@@ -147,7 +147,7 @@ function SourcesPage({ sourceFiles, busy, onImport, onRemove }: SourcesPageProps
               type="button"
               className={cn(
                 'inline-flex min-h-[38px] min-w-[116px] items-center justify-center rounded-full border-0 bg-transparent px-[18px] py-[9px] text-center text-ink-secondary transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease] max-[860px]:flex-[1_0_auto]',
-                file.id === activeFile?.id && 'bg-surface text-ink shadow-[var(--yb-shadow-sm)]',
+                file.id === activeFile?.id && 'bg-surface text-ink shadow-sm',
               )}
               role="tab"
               aria-selected={file.id === activeFile?.id}
@@ -162,7 +162,7 @@ function SourcesPage({ sourceFiles, busy, onImport, onRemove }: SourcesPageProps
       )}
 
       <section
-        className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--yb-shadow)] max-[860px]:min-h-[560px]"
+        className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[860px]:min-h-[560px]"
         role={hasDocumentTabs ? 'tabpanel' : undefined}
         id="feasibility-source-document-panel"
         aria-labelledby={hasDocumentTabs && activeFile ? `feasibility-source-tab-${activeFile.id}` : undefined}

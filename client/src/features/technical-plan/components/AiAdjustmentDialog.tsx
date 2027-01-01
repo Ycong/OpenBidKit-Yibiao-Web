@@ -81,7 +81,7 @@ export default function AiAdjustmentDialog({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[103] grid max-h-[min(760px,calc(100vh-40px))] w-[min(760px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-4 overflow-hidden rounded-[10px] border border-line bg-surface p-6 text-ink shadow-[var(--yb-shadow-lg)]">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[103] grid max-h-[min(760px,calc(100vh-40px))] w-[min(760px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] gap-4 overflow-hidden rounded-[10px] border border-line bg-surface p-6 text-ink shadow-lg">
           <div className="grid gap-1.5">
             <Dialog.Title className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-ink">{title}</Dialog.Title>
             <Dialog.Description className="m-0 text-[13px] leading-[1.65] text-ink-secondary">{description}</Dialog.Description>

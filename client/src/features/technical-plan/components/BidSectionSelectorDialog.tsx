@@ -30,7 +30,7 @@ function BidSectionSelectorDialog({
     <Dialog.Root open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !busy) onCancel(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] flex max-h-[min(760px,calc(100vh-40px))] w-[min(680px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 text-ink shadow-[var(--yb-shadow-lg)]">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] flex max-h-[min(760px,calc(100vh-40px))] w-[min(680px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 text-ink shadow-lg">
           <Dialog.Title className="sr-only">选择投标范围</Dialog.Title>
           <Dialog.Description className="sr-only">检测到招标文件包含多个标段或包，请选择本次投标范围。</Dialog.Description>
 
@@ -46,7 +46,7 @@ function BidSectionSelectorDialog({
                 <button
                   key={section.id}
                   type="button"
-                  className={`grid gap-2 rounded-lg border p-4 text-left text-ink transition-[border-color,background-color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-[0.72] ${isSelected ? 'border-brand/35 bg-surface shadow-[var(--yb-shadow-sm)]' : 'border-line bg-surface-subtle'} enabled:hover:border-brand-subtle enabled:hover:bg-surface-subtle`}
+                  className={`grid gap-2 rounded-lg border p-4 text-left text-ink transition-[border-color,background-color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-[0.72] ${isSelected ? 'border-brand/35 bg-surface shadow-sm' : 'border-line bg-surface-subtle'} enabled:hover:border-brand-subtle enabled:hover:bg-surface-subtle`}
                   onClick={() => setSelectedId(section.id)}
                   disabled={busy}
                   role="radio"

@@ -48,15 +48,15 @@ const initialExportProgress = {
 };
 
 const SECTION_KICKER = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
-const MODAL_CARD = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[calc(100vh_-_48px)] w-[min(640px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 gap-3.5 overflow-auto rounded-[10px] border border-line bg-surface p-[22px] shadow-[var(--yb-shadow-modal)]';
-const EXPORT_DIALOG = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[min(780px,calc(100vh_-_48px))] w-[min(1120px,calc(100vw_-_48px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-3.5 overflow-hidden rounded-[10px] border border-line bg-surface p-[18px] shadow-[var(--yb-shadow-modal)] max-[900px]:max-h-[calc(100vh_-_28px)] max-[900px]:w-[calc(100vw_-_28px)]';
+const MODAL_CARD = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[calc(100vh_-_48px)] w-[min(640px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 gap-3.5 overflow-auto rounded-[10px] border border-line bg-surface p-[22px] shadow-lg';
+const EXPORT_DIALOG = 'fixed left-1/2 top-1/2 z-[101] grid max-h-[min(780px,calc(100vh_-_48px))] w-[min(1120px,calc(100vw_-_48px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-3.5 overflow-hidden rounded-[10px] border border-line bg-surface p-[18px] shadow-lg max-[900px]:max-h-[calc(100vh_-_28px)] max-[900px]:w-[calc(100vw_-_28px)]';
 const EXPORT_HEAD = 'flex items-start justify-between gap-4';
 const EXPORT_TITLE = 'mt-[5px] mb-[3px] text-[22px] tracking-[-0.02em] text-ink';
 const EXPORT_DESC = 'm-0 leading-[1.6] text-ink-secondary';
 const CLOSE_BUTTON = 'h-8 w-8 cursor-pointer rounded-full border border-line bg-surface-subtle text-[22px] leading-none text-ink-secondary';
 const EXPORT_BODY = 'grid min-h-0 grid-cols-[minmax(220px,260px)_minmax(0,1fr)] gap-3 overflow-hidden max-[900px]:grid-cols-1 max-[900px]:grid-rows-[minmax(180px,0.42fr)_minmax(280px,0.58fr)]';
 const TEMPLATE_LIST_PANEL = 'grid min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2.5 overflow-hidden rounded-lg border border-line bg-surface-subtle p-3';
-const TEMPLATE_SEARCH = 'h-[38px] w-full rounded-lg border border-line bg-surface px-3 text-ink outline-none focus:border-brand/50 focus:shadow-[var(--yb-focus-ring)]';
+const TEMPLATE_SEARCH = 'h-[38px] w-full rounded-lg border border-line bg-surface px-3 text-ink outline-none focus:border-brand/50 focus:ring-2 focus:ring-[var(--focus-ring)]';
 const TEMPLATE_LIST = 'grid min-h-0 content-start gap-[7px] overflow-auto';
 const TEMPLATE_ROW = 'block min-h-[40px] w-full cursor-pointer rounded-lg border border-line bg-surface px-[11px] py-[9px] text-left text-ink transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease]';
 const TEMPLATE_ROW_NAME = 'block overflow-hidden text-ellipsis whitespace-nowrap text-sm';
@@ -66,7 +66,7 @@ const TEMPLATE_PREVIEW = 'grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] ov
 const TEMPLATE_PREVIEW_HEAD = 'flex items-center justify-between gap-3 border-b border-line bg-surface-subtle px-3.5 py-2.5';
 const TEMPLATE_PREVIEW_NAME = 'overflow-hidden text-ellipsis whitespace-nowrap text-ink';
 const DIALOG_ACTIONS = 'flex flex-none flex-wrap justify-end gap-2.5';
-const PROGRESS_CARD = 'fixed left-1/2 top-1/2 z-[101] flex max-h-[min(680px,calc(100vh_-_40px))] w-[min(560px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-[var(--yb-shadow-lg)]';
+const PROGRESS_CARD = 'fixed left-1/2 top-1/2 z-[101] flex max-h-[min(680px,calc(100vh_-_40px))] w-[min(560px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg';
 const PROGRESS_HEAD = 'grid flex-none gap-2';
 const PROGRESS_TITLE = 'm-0 text-[22px] tracking-[-0.02em] text-ink';
 const PROGRESS_DESC = 'm-0 leading-[1.7] text-ink-secondary';
@@ -770,7 +770,7 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
                           TEMPLATE_ROW,
                           selected
                             ? 'border-brand/35 bg-brand-subtle text-brand shadow-none'
-                            : 'hover:border-brand-subtle hover:shadow-[var(--yb-shadow-sm)]',
+                            : 'hover:border-brand-subtle hover:shadow-sm',
                         )}
                         key={template.template_id}
                         onClick={() => setSelectedExportTemplateId(template.template_id)}

@@ -94,7 +94,7 @@ export default function BusinessTemplateLayoutPreview({ layout, fields, drafts }
   const renderTable = (block: BidTemplateLayoutBlock, key: number) => {
     const columns = block.columns || [];
     return (
-      <div key={key} className="mx-auto mb-3 box-border w-[min(820px,100%)] overflow-x-auto bg-[var(--paper-bg)] px-[18px] py-2.5 shadow-[var(--yb-shadow-xs)]">
+      <div key={key} className="mx-auto mb-3 box-border w-[min(820px,100%)] overflow-x-auto bg-[var(--paper-bg)] px-[18px] py-2.5 shadow-xs">
         <table className="w-full table-fixed border-collapse text-[13px] leading-[1.7]" style={{ minWidth: `${Math.max(1, columns.length) * 4.5}em` }}>
           <colgroup>
             {columns.map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
@@ -138,7 +138,7 @@ export default function BusinessTemplateLayoutPreview({ layout, fields, drafts }
       }
       if (block.type === 'field') {
         nodes.push(
-          <div key={index} className="mx-auto mb-3 box-border w-[min(820px,100%)] bg-[var(--paper-bg)] px-7 py-2.5 shadow-[var(--yb-shadow-xs)]">
+          <div key={index} className="mx-auto mb-3 box-border w-[min(820px,100%)] bg-[var(--paper-bg)] px-7 py-2.5 shadow-xs">
             {block.field_id ? renderField(block.field_id, 'block') : null}
           </div>,
         );

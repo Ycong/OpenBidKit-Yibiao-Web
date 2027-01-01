@@ -295,7 +295,7 @@ export default function BusinessTemplateAttachmentField({
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content
-              className="z-[120] grid max-h-[420px] w-[min(560px,calc(100vw-48px))] grid-rows-[auto_minmax(0,1fr)] rounded-[10px] border border-line bg-surface p-3.5 text-ink shadow-[var(--yb-shadow-sm)]"
+              className="z-[120] grid max-h-[420px] w-[min(560px,calc(100vw-48px))] grid-rows-[auto_minmax(0,1fr)] rounded-[10px] border border-line bg-surface p-3.5 text-ink shadow-sm"
               side="bottom"
               align="start"
               sideOffset={6}

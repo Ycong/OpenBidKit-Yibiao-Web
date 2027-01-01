@@ -100,7 +100,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((item) => (
           <Toast.Root
             className={[
-              'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1.5 rounded-lg border border-line bg-surface py-3 pl-[18px] pr-3.5 text-ink shadow-[var(--yb-shadow-sm)] backdrop-blur-md',
+              'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1.5 rounded-lg border border-line bg-surface py-3 pl-[18px] pr-3.5 text-ink shadow-sm backdrop-blur-md',
               'data-[state=open]:animate-[toast-slide-in_180ms_cubic-bezier(0.16,1,0.3,1)] data-[state=closed]:animate-[toast-hide_120ms_ease-in_forwards]',
               'data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=cancel]:translate-x-0 data-[swipe=cancel]:transition-transform data-[swipe=end]:animate-[toast-swipe-out_120ms_ease-out_forwards]',
               item.type === 'success' ? 'border-[var(--status-success)]' : '',

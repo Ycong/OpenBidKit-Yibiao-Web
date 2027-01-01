@@ -544,7 +544,7 @@ export default function BusinessTemplateFieldsDialog({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[102] grid max-h-[min(760px,calc(100vh-40px))] w-[min(980px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-4 overflow-hidden rounded-[10px] border border-line bg-surface p-7 text-ink shadow-[var(--yb-shadow-lg)] max-[860px]:max-h-[calc(100vh-24px)] max-[860px]:w-[min(760px,calc(100vw-24px))] max-[860px]:p-5">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[102] grid max-h-[min(760px,calc(100vh-40px))] w-[min(980px,calc(100vw-40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-4 overflow-hidden rounded-[10px] border border-line bg-surface p-7 text-ink shadow-lg max-[860px]:max-h-[calc(100vh-24px)] max-[860px]:w-[min(760px,calc(100vw-24px))] max-[860px]:p-5">
           <div className="flex items-start justify-between gap-[18px] max-[860px]:flex-col max-[860px]:items-stretch">
             <div className="grid min-w-0 gap-1.5">
               <Dialog.Title className="m-0 text-[24px] font-semibold leading-[1.2] tracking-[-0.03em] text-ink">填写商务模板字段</Dialog.Title>
@@ -579,7 +579,7 @@ export default function BusinessTemplateFieldsDialog({
                 type="button"
                 role="tab"
                 aria-selected={view === 'form'}
-                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'form' ? 'bg-surface shadow-[var(--yb-shadow-xs)]' : 'bg-transparent'}`}
+                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'form' ? 'bg-surface shadow-xs' : 'bg-transparent'}`}
                 onClick={() => setView('form')}
               >
                 填写字段
@@ -588,7 +588,7 @@ export default function BusinessTemplateFieldsDialog({
                 type="button"
                 role="tab"
                 aria-selected={view === 'preview'}
-                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'preview' ? 'bg-surface shadow-[var(--yb-shadow-xs)]' : 'bg-transparent'}`}
+                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'preview' ? 'bg-surface shadow-xs' : 'bg-transparent'}`}
                 onClick={() => setView('preview')}
               >
                 版式预览
@@ -597,7 +597,7 @@ export default function BusinessTemplateFieldsDialog({
                 type="button"
                 role="tab"
                 aria-selected={view === 'check'}
-                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'check' ? 'bg-surface shadow-[var(--yb-shadow-xs)]' : 'bg-transparent'}`}
+                className={`cursor-pointer rounded-lg border-0 px-3.5 py-[5px] text-xs font-semibold text-brand ${view === 'check' ? 'bg-surface shadow-xs' : 'bg-transparent'}`}
                 onClick={() => {
                   setView('check');
                   if (!layoutCheck && !layoutCheckLoading) runLayoutCheck();

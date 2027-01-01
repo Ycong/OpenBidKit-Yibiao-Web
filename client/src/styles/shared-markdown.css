@@ -28,7 +28,7 @@
 .markdown-viewer h3,
 .markdown-viewer h4 {
   margin: 1.4em 0 0.68em;
-  color: var(--yb-text);
+  color: var(--text-primary);
   line-height: 1.35;
 }
 
@@ -39,7 +39,7 @@
 .markdown-viewer h2 {
   padding-bottom: 10px;
   font-size: 22px;
-  border-bottom: 1px solid var(--yb-border-soft);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .markdown-viewer h3 {
@@ -90,7 +90,7 @@
 
 .markdown-viewer blockquote {
   padding: 12px 16px;
-  color: var(--yb-text-soft);
+  color: var(--text-secondary);
   background: var(--brand-subtle);
   border-left: 4px solid var(--brand);
   border-radius: 0 8px 8px 0;
@@ -101,7 +101,7 @@
   max-height: min(72vh, 680px);
   overflow: auto;
   background: var(--bg-surface);
-  border: 1px solid var(--yb-border-soft);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
   scrollbar-gutter: stable;
 }
@@ -124,8 +124,8 @@
   overflow-wrap: anywhere;
   white-space: normal;
   background: var(--bg-surface);
-  border-right: 1px solid var(--yb-border-soft);
-  border-bottom: 1px solid var(--yb-border-soft);
+  border-right: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .markdown-viewer th:last-child,
@@ -141,7 +141,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  color: var(--yb-text);
+  color: var(--text-primary);
   background: var(--bg-surface-subtle);
 }
 
@@ -149,7 +149,7 @@
 .markdown-viewer td:first-child {
   position: sticky;
   left: 0;
-  box-shadow: 1px 0 0 var(--yb-border-soft);
+  box-shadow: 1px 0 0 var(--border-default);
 }
 
 .markdown-viewer th:first-child {
@@ -204,7 +204,7 @@
   line-height: var(--ef-body-line-height, inherit);
   color: var(--paper-text);
   background: var(--paper-bg);
-  box-shadow: var(--yb-shadow);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 .markdown-viewer.export-format-preview p {
   margin-top: var(--ef-body-spacing-before, 0);
@@ -366,13 +366,13 @@
   place-items: center;
   padding: 18px;
   background: var(--bg-surface);
-  border: 1px solid var(--yb-border-soft);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
-  box-shadow: var(--yb-shadow-sm);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
 .mermaid-preview-card > span {
-  color: var(--yb-text-muted);
+  color: var(--text-muted);
   font-size: 13px;
 }
 
@@ -430,7 +430,7 @@
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-default);
   border-radius: 10px;
-  box-shadow: var(--yb-shadow-lg);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10);
 }
 
 .image-preview-close {
@@ -441,11 +441,11 @@
   width: 34px;
   height: 34px;
   place-items: center;
-  color: var(--yb-text-soft);
+  color: var(--text-secondary);
   font-size: 22px;
   line-height: 1;
   background: var(--bg-surface);
-  border: 1px solid var(--yb-border-soft);
+  border: 1px solid var(--border-default);
   border-radius: 999px;
 }
 
@@ -458,7 +458,7 @@
 .image-preview-card h2 {
   padding-right: 44px;
   margin: 0;
-  color: var(--yb-text);
+  color: var(--text-primary);
   font-size: 18px;
 }
 
@@ -482,14 +482,14 @@
 }
 
 .markdown-empty-state strong {
-  color: var(--yb-text);
+  color: var(--text-primary);
   font-size: 20px;
 }
 
 .markdown-empty-state p {
   max-width: 520px;
   margin: 12px 0 0;
-  color: var(--yb-text-soft);
+  color: var(--text-secondary);
   line-height: 1.8;
 }
 
@@ -521,9 +521,9 @@
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-default);
   border-radius: 999px;
-  box-shadow: var(--yb-shadow-sm);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   cursor: pointer;
-  transition: background var(--yb-duration-fast) ease, border-color var(--yb-duration-fast) ease, color var(--yb-duration-fast) ease, transform var(--yb-duration-fast) ease;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 
 .markdown-fullscreen-trigger:hover:not(:disabled) {
@@ -586,9 +586,9 @@
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-default);
   border-radius: 999px;
-  box-shadow: var(--yb-shadow-sm);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   cursor: pointer;
-  transition: background var(--yb-duration-fast) ease, border-color var(--yb-duration-fast) ease, color var(--yb-duration-fast) ease;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .markdown-fullscreen-close:hover {
@@ -614,7 +614,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: 10px;
-  box-shadow: var(--yb-shadow);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .markdown-fullscreen-content > .markdown-viewer.export-format-preview {
@@ -637,7 +637,7 @@
   gap: 4px;
   padding: 10px 14px;
   background: var(--bg-surface);
-  border-bottom: 1px solid var(--yb-border-soft);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .markdown-editor-toolbar-spacer {
@@ -650,7 +650,7 @@
   justify-content: center;
   width: 34px;
   height: 34px;
-  color: var(--yb-text-soft);
+  color: var(--text-secondary);
   font-size: 14px;
   background: transparent;
   border: 1px solid transparent;
@@ -690,7 +690,7 @@
   min-height: 0;
   flex: 1;
   padding: 18px 20px;
-  color: var(--yb-text);
+  color: var(--text-primary);
   font-family: Consolas, 'Microsoft YaHei UI', monospace;
   font-size: 14px;
   line-height: 1.72;
@@ -702,11 +702,11 @@
 }
 
 .markdown-editor-textarea::placeholder {
-  color: var(--yb-text-muted);
+  color: var(--text-muted);
 }
 
 .markdown-editor-textarea:disabled {
-  color: var(--yb-text-muted);
+  color: var(--text-muted);
   cursor: not-allowed;
   background: var(--bg-surface-subtle);
 }
@@ -724,12 +724,12 @@
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-default);
   border-radius: 10px;
-  box-shadow: var(--yb-shadow-lg);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10);
 }
 
 .content-editor-empty {
   margin: 0;
-  color: var(--yb-text-muted);
+  color: var(--text-muted);
 }
 
 @media (max-width: 860px) {
@@ -760,7 +760,7 @@
   padding: 12px 16px;
   border: 1px dashed var(--border-strong);
   border-radius: 10px;
-  color: var(--yb-text-muted);
+  color: var(--text-muted);
   font-size: 13px;
   background: var(--bg-surface-subtle);
 }

@@ -40,14 +40,14 @@ const statusLabels: Record<TreeStatus, string> = {
 
 const SECTION_KICKER = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
 const PAGE = 'relative grid h-full min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden';
-const COMMAND_BAR = 'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] rounded-lg border border-line bg-surface px-6 py-[22px] shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1 max-[860px]:items-stretch';
+const COMMAND_BAR = 'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] rounded-lg border border-line bg-surface px-6 py-[22px] shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[1100px]:grid-cols-1 max-[860px]:items-stretch';
 const COMMAND_STRONG = 'my-[7px] block text-[24px] tracking-[-0.025em] text-ink';
 const COMMAND_TEXT = 'm-0 text-ink-secondary';
 const COMMAND_STATS = 'flex flex-wrap justify-end gap-2 max-[860px]:justify-start';
 const COMMAND_STAT = 'inline-flex items-baseline gap-[5px] rounded-full border border-brand-subtle bg-brand-subtle px-[11px] py-[9px] text-xs font-extrabold text-ink-secondary';
 const COMMAND_STAT_VALUE = 'm-0 text-base font-bold tracking-normal text-brand';
 const COMMAND_ACTIONS = 'flex items-center gap-2.5 max-[860px]:justify-start';
-const WORKSPACE = 'grid min-h-0 grid-cols-[360px_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1';
+const WORKSPACE = 'grid min-h-0 grid-cols-[360px_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[1100px]:grid-cols-1';
 const OUTLINE_PANEL = 'grid min-w-0 min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] border-r border-line bg-surface max-[1100px]:border-r-0 max-[1100px]:border-b max-[1100px]:border-line';
 const RESULT_HEAD = 'flex min-w-0 items-center justify-between gap-3 border-b border-line px-5 py-[18px]';
 const RESULT_HEAD_STRONG = 'text-[18px] text-ink';
@@ -61,7 +61,7 @@ const STATS_BODY = 'grid gap-2';
 const STATS_MESSAGE = 'm-0 text-xs leading-[1.55] text-ink-muted';
 const STATS_ERROR = 'm-0 text-xs font-extrabold leading-[1.55] text-[var(--status-danger)]';
 const OUTLINE_LIST = 'overflow-auto p-4 max-[1100px]:max-h-[520px]';
-const OUTLINE_ITEM = 'relative mb-2 grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg border border-transparent bg-transparent p-3 text-left transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease] hover:border-brand-subtle hover:bg-surface hover:shadow-[var(--yb-shadow-sm)]';
+const OUTLINE_ITEM = 'relative mb-2 grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg border border-transparent bg-transparent p-3 text-left transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease] hover:border-brand-subtle hover:bg-surface hover:shadow-sm';
 const OUTLINE_DOT = 'h-2.5 w-2.5 rounded-full bg-control shadow-[0_0_0_5px_var(--bg-surface-subtle)]';
 const OUTLINE_TEXT = 'grid min-w-0 gap-1';
 const OUTLINE_TEXT_STRONG = 'overflow-hidden text-ellipsis whitespace-nowrap text-sm text-ink';
@@ -310,7 +310,7 @@ function ContentPage({
           type="button"
           className={cn(
             OUTLINE_ITEM,
-            selectedItemId === item.id && 'border-brand-subtle bg-surface shadow-[var(--yb-shadow-sm)]',
+            selectedItemId === item.id && 'border-brand-subtle bg-surface shadow-sm',
           )}
           onClick={() => { setSelectedItemId(item.id); setEditing(false); }}
         >

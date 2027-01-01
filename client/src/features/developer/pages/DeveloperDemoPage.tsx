@@ -78,7 +78,7 @@ export function isDeveloperDemoSection(sectionId: SectionId): sectionId is Devel
 
 const SECTION_TITLE = 'flex items-center gap-3 px-5 py-5 min-[861px]:px-9';
 const SECTION_TITLE_BAR = 'h-6 w-1 shrink-0 rounded-full bg-brand';
-const PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-6 shadow-[var(--yb-shadow)] max-[860px]:px-5 max-[860px]:py-[22px]';
+const PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[860px]:px-5 max-[860px]:py-[22px]';
 
 function DeveloperDemoPage({ sectionId }: DeveloperDemoPageProps) {
   const config = demoConfigs[sectionId];
@@ -86,8 +86,8 @@ function DeveloperDemoPage({ sectionId }: DeveloperDemoPageProps) {
   return (
     <div className={`${pageShell} h-full min-h-0 overflow-hidden max-[1100px]:overflow-auto`}>
       <PageHeader title={config.title} subtitle={config.description} />
-      <section className="grid grid-cols-[minmax(0,1fr)_minmax(240px,340px)] gap-6 overflow-hidden rounded-lg border border-line bg-surface p-8 shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1 max-[860px]:px-5 max-[860px]:py-[22px]">
-        <div className="grid min-h-[190px] content-end gap-2.5 rounded-lg bg-surface p-6 text-ink shadow-[var(--yb-shadow-lg)]">
+      <section className="grid grid-cols-[minmax(0,1fr)_minmax(240px,340px)] gap-6 overflow-hidden rounded-lg border border-line bg-surface p-8 shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[1100px]:grid-cols-1 max-[860px]:px-5 max-[860px]:py-[22px]">
+        <div className="grid min-h-[190px] content-end gap-2.5 rounded-lg bg-surface p-6 text-ink shadow-lg">
           <span className="text-ink-secondary">演示入口</span>
           <strong className="text-[26px] font-semibold leading-[1.25]">{config.accent}</strong>
           <small className="text-xs text-ink-secondary">用于观察二级菜单页跳转后的页面承载效果。</small>

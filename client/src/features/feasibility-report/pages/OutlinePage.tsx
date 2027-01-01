@@ -90,7 +90,7 @@ function formatDuration(milliseconds: number) {
 
 const templateIds = Object.keys(FEASIBILITY_OUTLINE_TEMPLATE_LABELS) as FeasibilityOutlineTemplate[];
 const SECTION_KICKER = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
-const COMMAND_BAR = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] rounded-lg border border-line bg-surface px-6 py-[22px] shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1';
+const COMMAND_BAR = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] rounded-lg border border-line bg-surface px-6 py-[22px] shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[1100px]:grid-cols-1';
 const COMMAND_STRONG = 'my-[7px] block text-[24px] tracking-[-0.025em] text-ink';
 const COMMAND_TEXT = 'm-0 text-ink-secondary';
 const COMMAND_ACTIONS = 'flex items-center gap-2.5 max-[860px]:justify-start';
@@ -110,21 +110,21 @@ const META = 'flex flex-wrap gap-2';
 const META_ITEM = 'rounded-full border border-line bg-line px-2 py-[5px] text-xs font-extrabold text-ink-muted';
 const LOG_LIST = 'grid content-start gap-3 overflow-auto p-[18px] [scroll-padding-top:18px] [scrollbar-gutter:stable] max-[1100px]:max-h-[520px]';
 const LOG_ITEM = 'm-0 rounded-lg border border-line bg-surface px-3.5 py-3 leading-[1.65] text-ink-secondary';
-const WORKSPACE = 'grid h-auto min-h-0 grid-cols-[300px_minmax(360px,1fr)_340px] overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1';
+const WORKSPACE = 'grid h-auto min-h-0 grid-cols-[300px_minmax(360px,1fr)_340px] overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[1100px]:grid-cols-1';
 const PROGRESS_PANEL = 'grid min-w-0 min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] border-r border-line bg-surface max-[1100px]:border-r-0 max-[1100px]:border-b max-[1100px]:border-line';
 const TREE_PANEL = 'grid min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)]';
 const DETAIL_PANEL = 'grid min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)] border-l border-line bg-surface max-[1100px]:border-l-0 max-[1100px]:border-b max-[1100px]:border-line';
 const TREE_TOOLS = 'flex flex-none flex-wrap justify-end gap-2';
 const TREE_TOOL_BUTTON = 'rounded-full border border-brand-subtle bg-brand-subtle px-2.5 py-[7px] text-xs font-extrabold text-brand disabled:cursor-not-allowed disabled:opacity-[0.48]';
 const TREE_LIST = 'overflow-auto px-3 pt-2.5 pb-3 max-[1100px]:max-h-[520px]';
-const TREE_ITEM = 'relative mb-[3px] grid w-full grid-cols-[26px_minmax(0,1fr)] items-stretch gap-1.5 rounded-[10px] border border-transparent bg-transparent px-[5px] py-[3px] text-left transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease] hover:border-brand-subtle hover:bg-surface hover:shadow-[var(--yb-shadow-xs)]';
+const TREE_ITEM = 'relative mb-[3px] grid w-full grid-cols-[26px_minmax(0,1fr)] items-stretch gap-1.5 rounded-[10px] border border-transparent bg-transparent px-[5px] py-[3px] text-left transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease] hover:border-brand-subtle hover:bg-surface hover:shadow-xs';
 const TREE_TOGGLE = 'inline-flex h-[26px] w-[26px] items-center justify-center rounded-lg border border-brand-subtle bg-brand-subtle text-xs font-black text-brand transition-[transform,background-color] duration-[160ms] ease-[ease] focus-visible:outline-none disabled:cursor-default enabled:hover:bg-brand-subtle';
 const TREE_CONTENT = 'flex min-w-0 items-center justify-between gap-1.5 border-0 bg-transparent py-0.5 pl-0 pr-[3px] text-left transition-[background-color,border-color,box-shadow,color,transform] duration-[140ms] ease-[ease] focus-visible:outline-none';
 const TREE_CONTENT_TEXT = 'min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[13px] leading-[1.35] text-ink';
 const DETAIL_BODY = 'grid max-h-none content-start gap-[18px] overflow-auto p-[22px] max-[1100px]:max-h-[520px]';
 const DETAIL_TEXT = 'm-0 leading-[1.75] text-ink-secondary';
 const DETAIL_ACTIONS = 'flex flex-wrap gap-2.5';
-const CONFIG_CARD = 'fixed left-1/2 top-1/2 z-[101] grid h-[min(820px,calc(100vh_-_40px))] w-[min(1220px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[minmax(0,1fr)_auto] gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-[var(--yb-shadow-lg)] max-[860px]:h-[calc(100vh_-_28px)] max-[860px]:w-[calc(100vw_-_28px)] max-[860px]:gap-3.5 max-[860px]:p-5';
+const CONFIG_CARD = 'fixed left-1/2 top-1/2 z-[101] grid h-[min(820px,calc(100vh_-_40px))] w-[min(1220px,calc(100vw_-_40px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[minmax(0,1fr)_auto] gap-[18px] overflow-hidden rounded-lg border border-line bg-surface p-6 shadow-lg max-[860px]:h-[calc(100vh_-_28px)] max-[860px]:w-[calc(100vw_-_28px)] max-[860px]:gap-3.5 max-[860px]:p-5';
 const CONFIG_BODY = 'grid min-h-0 grid-cols-[minmax(320px,0.92fr)_minmax(0,1fr)] gap-[18px] overflow-hidden max-[860px]:grid-cols-1 max-[860px]:grid-rows-[auto_minmax(360px,1fr)] max-[860px]:overflow-auto';
 const CONFIG_LEFT = 'flex min-h-0 flex-col gap-3.5 overflow-auto pr-1 [scrollbar-gutter:stable] max-[860px]:overflow-visible max-[860px]:pr-0';
 const CONFIG_SECTION = 'grid min-h-0 gap-3';
@@ -302,7 +302,7 @@ function OutlinePage({
         <div
           className={cn(
             TREE_ITEM,
-            selectedItemId === item.id && 'border-brand-subtle bg-surface shadow-[var(--yb-shadow-xs)]',
+            selectedItemId === item.id && 'border-brand-subtle bg-surface shadow-xs',
           )}
         >
           <button
@@ -385,7 +385,7 @@ function OutlinePage({
           <div className={LOG_LIST} ref={logListRef}>
             {progressLogs.length ? progressLogs.map((item, index) => (
               <p
-                className={cn(LOG_ITEM, index === progressLogs.length - 1 && 'border-brand-subtle text-ink shadow-[var(--yb-shadow-sm)]')}
+                className={cn(LOG_ITEM, index === progressLogs.length - 1 && 'border-brand-subtle text-ink shadow-sm')}
                 key={`${item}-${index}`}
               >
                 {item}

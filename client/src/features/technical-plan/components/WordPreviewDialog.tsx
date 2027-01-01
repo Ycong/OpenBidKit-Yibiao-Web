@@ -27,7 +27,7 @@ function WordPreviewDialog({ open, onOpenChange, title, outline, exportFormat, p
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px]" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-[101] flex h-[min(860px,calc(100vh-48px))] w-[min(1180px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-line bg-surface px-5 pb-5 pt-[18px] text-ink shadow-[var(--yb-shadow-lg)]"
+          className="fixed left-1/2 top-1/2 z-[101] flex h-[min(860px,calc(100vh-48px))] w-[min(1180px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-line bg-surface px-5 pb-5 pt-[18px] text-ink shadow-lg"
           aria-describedby={undefined}
         >
           <div className="mb-3 flex items-start justify-between gap-4">

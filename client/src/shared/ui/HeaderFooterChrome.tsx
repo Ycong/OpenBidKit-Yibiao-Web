@@ -85,7 +85,7 @@ export function HeaderFooterStyleThumb({ style, bar, accent }: {
 
   return (
     <span
-      className="flex w-full max-w-[92px] flex-col overflow-hidden rounded-[3px] bg-surface outline outline-1 -outline-offset-1 outline-line transition-[transform,box-shadow] duration-[var(--yb-duration-fast)] motion-reduce:transition-none"
+      className="flex w-full max-w-[92px] flex-col overflow-hidden rounded-[3px] bg-surface outline outline-1 -outline-offset-1 outline-line transition-[transform,box-shadow] duration-[140ms] motion-reduce:transition-none"
       aria-hidden="true"
     >
       {headerSvg ? (

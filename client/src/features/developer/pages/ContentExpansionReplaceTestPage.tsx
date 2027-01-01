@@ -27,7 +27,7 @@ const developerReplaceTestStatusLabels: Record<DeveloperExpansionReplaceTestStat
 
 const SECTION_TITLE = 'flex items-center gap-3 px-5 py-5 min-[861px]:px-9';
 const SECTION_TITLE_BAR = 'h-6 w-1 shrink-0 rounded-full bg-brand';
-const PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-[22px] shadow-[var(--yb-shadow)]';
+const PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-[22px] shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
 const PRE_CLASS = 'mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-surface-subtle bg-brand-subtle p-4 text-xs leading-6 text-brand';
 const PRE_WIDE_CLASS = 'mt-4 max-h-[520px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-surface-subtle bg-brand-subtle p-4 text-xs leading-6 text-brand';
 

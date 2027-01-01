@@ -5,8 +5,8 @@ import { cn } from '../../../shared/lib/cn';
 import type { FeasibilityBackgroundTaskState } from '../types';
 
 const SECTION_KICKER = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
-const COMMAND_BAR = 'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] rounded-lg border border-line bg-surface px-6 py-[22px] shadow-[var(--yb-shadow)] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch';
-const WORKSPACE = 'grid h-[calc(100vh_-_248px)] min-h-[380px] flex-none grid-cols-[minmax(220px,280px)_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--yb-shadow)] max-[900px]:grid-cols-1';
+const COMMAND_BAR = 'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-[18px] rounded-lg border border-line bg-surface px-6 py-[22px] shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[1100px]:grid-cols-1 max-[1100px]:items-stretch';
+const WORKSPACE = 'grid h-[calc(100vh_-_248px)] min-h-[380px] flex-none grid-cols-[minmax(220px,280px)_minmax(0,1fr)] overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[900px]:grid-cols-1';
 const SIDE_PANEL = 'grid h-full min-w-0 min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] border-r border-line bg-surface max-[1100px]:border-r-0 max-[1100px]:border-b max-[1100px]:border-line';
 const RESULT_HEAD = 'flex min-w-0 items-center justify-between gap-3 border-b border-line px-5 py-[18px]';
 const RESULT_HEAD_STRONG = 'text-[18px] text-ink';
@@ -159,7 +159,7 @@ function ParametersPage({
           <div className={LOG_LIST} ref={logListRef}>
             {progressLogs.length ? progressLogs.map((item, index) => (
               <p
-                className={cn(LOG_ITEM, index === progressLogs.length - 1 && 'border-brand-subtle text-ink shadow-[var(--yb-shadow-sm)]')}
+                className={cn(LOG_ITEM, index === progressLogs.length - 1 && 'border-brand-subtle text-ink shadow-sm')}
                 key={`${item}-${index}`}
               >
                 {item}

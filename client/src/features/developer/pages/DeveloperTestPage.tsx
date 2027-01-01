@@ -14,7 +14,7 @@ type RunningMode = 'text' | 'json' | null;
 
 const SECTION_TITLE = 'flex items-center gap-3 px-5 py-5 min-[861px]:px-9';
 const SECTION_TITLE_BAR = 'h-6 w-1 shrink-0 rounded-full bg-brand';
-const TEST_PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-6 shadow-[var(--yb-shadow)] max-[860px]:px-5 max-[860px]:py-[22px]';
+const TEST_PANEL = 'min-w-0 rounded-lg border border-line bg-surface p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[860px]:px-5 max-[860px]:py-[22px]';
 const TEST_PRE = 'mt-[18px] max-h-[300px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-surface-subtle bg-brand-subtle p-4 text-xs leading-6 text-brand';
 
 const sampleTenderContent = `# 金盾测试项目招标文件
@@ -168,7 +168,7 @@ function DeveloperTestPage() {
           </div>
         }
       />
-      <section className="rounded-lg border border-line bg-surface p-[28px_34px] shadow-[var(--yb-shadow)] max-[860px]:px-5 max-[860px]:py-[22px]">
+      <section className="rounded-lg border border-line bg-surface p-[28px_34px] shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-[860px]:px-5 max-[860px]:py-[22px]">
         <div className="max-w-none">
           <ImageAttachmentPicker drafts={attachments} onChange={setAttachments} />
         </div>
