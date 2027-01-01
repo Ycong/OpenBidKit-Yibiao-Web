@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
+import { scrollActiveItemIntoView } from './scrollActiveItem';
 
 export interface TabItem<T extends string = string> {
   id: T;
@@ -28,9 +29,16 @@ export function Tabs<T extends string = string>({
   className,
   ariaLabel,
 }: TabsProps<T>) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (listRef.current) scrollActiveItemIntoView(listRef.current, '[role="tab"][aria-selected="true"]');
+  }, [value, items.length]);
+
   if (variant === 'segmented') {
     return (
       <div
+        ref={listRef}
         role="tablist"
         aria-label={ariaLabel}
         className={cn(
@@ -65,6 +73,7 @@ export function Tabs<T extends string = string>({
 
   return (
     <div
+      ref={listRef}
       role="tablist"
       aria-label={ariaLabel}
       className={cn('flex items-center gap-5 border-b border-line', className)}

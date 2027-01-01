@@ -142,6 +142,9 @@ export function getSectionBreadcrumb(section: SectionId, developerMode: boolean)
   if (section === 'settings') {
     return { groupLabel: undefined, title: '系统设置' };
   }
+  if (section === 'project-summary') {
+    return { groupLabel: undefined, title: '项目摘要' };
+  }
   const parent = getParentMenuItemBySection(section, developerMode);
   const isChild = parent && parent.id !== section;
   return {

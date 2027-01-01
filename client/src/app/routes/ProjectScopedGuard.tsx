@@ -9,6 +9,7 @@ import type { SectionId } from '../../shared/types/navigation';
 
 /** 需要绑定具体项目的业务模块：深链/刷新直达时由本守卫兜底项目上下文。 */
 const PROJECT_SCOPED_SECTIONS: SectionId[] = [
+  'project-summary',
   'technical-plan',
   'feasibility-report',
   'existing-plan-expansion',

@@ -1,5 +1,7 @@
 // 项目汇总页（只读）：仪表盘「查看」已完成全流程项目时进入。
 // 复用 useTechnicalPlanWorkflow() 渲染招标文件解析 / 全局事实 / 技术方案正文三块只读内容。
+import { useParams } from 'react-router-dom';
+import { useProject } from '../../../app/ProjectContext';
 import { MarkdownRenderer } from '../../../shared/ui';
 import { Button, Card, CardBody, CardHeader, PageHeader, Skeleton } from '../../../shared/ui/primitives';
 import { useTechnicalPlanWorkflow } from '../../technical-plan/hooks/useTechnicalPlanWorkflow';
@@ -27,17 +29,19 @@ function OutlineNode({ item, depth }: { item: OutlineItem; depth: number }) {
   );
 }
 
-export default function ProjectSummaryPage({ onSectionChange }: ProjectSummaryPageProps) {
+function SummarySkeleton() {
+  return (
+    <div className="flex flex-col gap-4">
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="h-48 w-full" />
+    </div>
+  );
+}
+
+function ProjectSummaryContent({ onSectionChange }: ProjectSummaryPageProps) {
   const { hydrated, state } = useTechnicalPlanWorkflow();
 
-  if (!hydrated) {
-    return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-48 w-full" />
-      </div>
-    );
-  }
+  if (!hydrated) return <SummarySkeleton />;
 
   const bidItems = Object.values(state.bidAnalysisTasks || {}).filter((task) => task.content?.trim());
   const outline = state.outlineData?.outline || [];
@@ -119,4 +123,20 @@ export default function ProjectSummaryPage({ onSectionChange }: ProjectSummaryPa
       </Card>
     </div>
   );
+}
+
+export default function ProjectSummaryPage({ onSectionChange }: ProjectSummaryPageProps) {
+  const { projectId } = useParams<{ projectId?: string }>();
+  const { resolved, activeProjectId } = useProject();
+  const requestedId = projectId && projectId !== 'current' ? Number(projectId) : null;
+  const requestedIdValid = requestedId == null || Number.isInteger(requestedId);
+  // ProjectUrlSync 会在深链项目与活跃项目不一致时切换项目；等切换落地后再挂载读取。
+  const ready = resolved
+    && activeProjectId != null
+    && requestedIdValid
+    && (requestedId == null || activeProjectId === requestedId);
+
+  if (!ready) return <SummarySkeleton />;
+
+  return <ProjectSummaryContent key={activeProjectId} onSectionChange={onSectionChange} />;
 }

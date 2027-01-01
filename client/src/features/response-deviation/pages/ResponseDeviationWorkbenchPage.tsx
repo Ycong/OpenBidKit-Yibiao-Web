@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../app/ProjectContext';
 import { responseDeviationApi } from '../../../shared/api/response-deviation';
 import MarkdownRenderer from '../../../shared/ui/MarkdownRenderer';
@@ -38,6 +38,7 @@ type ValidationTone = 'empty' | 'error' | 'warning' | 'ok';
 
 const sectionKickerClass = 'inline-flex items-center text-xs font-bold uppercase tracking-[0.18em] text-brand';
 const pillBaseClass = 'inline-flex items-center justify-center rounded-full px-3.5 py-2 text-[13px] font-extrabold';
+const THREE_COLUMN_MIN_WIDTH = 1240;
 const validationPillClass: Record<ValidationTone, string> = {
   empty: `${pillBaseClass} text-ink-secondary`,
   ok: `${pillBaseClass} border border-[var(--status-success)] bg-[var(--status-success-bg)] text-[var(--status-success)]`,
@@ -155,6 +156,19 @@ export default function ResponseDeviationWorkbenchPage() {
   const [selectedRowId, setSelectedRowId] = useState('');
   const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>({});
   const [validationOpen, setValidationOpen] = useState(false);
+  const [singleColumn, setSingleColumn] = useState(false);
+  const layoutRef = useRef<HTMLDivElement | null>(null);
+
+  // 侧栏可折叠，视口断点无法代表实际可用宽度；按布局容器宽度决定三栏/单栏。
+  useLayoutEffect(() => {
+    const node = layoutRef.current;
+    if (!node) return;
+    const measure = () => setSingleColumn(node.clientWidth < THREE_COLUMN_MIN_WIDTH);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   const refresh = useCallback(async () => {
     const [a, w, v] = await Promise.all([
@@ -376,8 +390,11 @@ export default function ResponseDeviationWorkbenchPage() {
         </div>
       ) : null}
 
-      <div className="grid min-h-[620px] max-h-[calc(100vh-260px)] grid-cols-[300px_minmax(640px,1fr)_300px] gap-0 max-[1320px]:grid-cols-1">
-        <aside className="max-h-[calc(100vh-260px)] overflow-y-auto overscroll-contain rounded-l-lg border border-line bg-surface p-[26px] max-[1320px]:rounded-lg">
+      <div
+        ref={layoutRef}
+        className={`grid min-h-[620px] max-h-[calc(100vh-260px)] gap-0 ${singleColumn ? 'grid-cols-1' : 'grid-cols-[300px_minmax(640px,1fr)_300px]'}`}
+      >
+        <aside className={`max-h-[calc(100vh-260px)] overflow-y-auto overscroll-contain border border-line bg-surface p-[26px] ${singleColumn ? 'rounded-lg' : 'rounded-l-lg'}`}>
           <span className={sectionKickerClass}>识别摘要</span>
           <h2 className="mb-2 mt-1 font-black text-ink">{availability?.templateTitle || workspace?.templateTitle || '等待识别表单'}</h2>
           <dl className="my-5 grid gap-3">
@@ -422,7 +439,7 @@ export default function ResponseDeviationWorkbenchPage() {
           </div>
         </aside>
 
-        <main className="overflow-hidden rounded-none border border-line bg-surface max-[1320px]:rounded-lg">
+        <main className={`overflow-hidden border border-line bg-surface ${singleColumn ? 'rounded-lg' : 'rounded-none'}`}>
           <div className="flex items-center justify-between gap-3.5 border-b border-line px-7 py-6">
             <div><span className={sectionKickerClass}>招标原文拆分结果</span><h2 className="mb-2 mt-1 font-black text-ink">技术响应与偏离表</h2></div>
             <small className="text-ink-secondary">表头严格复制招标原表；人工列按原字段名称填写并自动保存</small>
@@ -464,7 +481,7 @@ export default function ResponseDeviationWorkbenchPage() {
           </div>
         </main>
 
-        <aside className="rounded-r-lg border border-line bg-surface p-[26px] max-[1320px]:rounded-lg">
+        <aside className={`border border-line bg-surface p-[26px] ${singleColumn ? 'rounded-lg' : 'rounded-r-lg'}`}>
           <span className={sectionKickerClass}>原文证据</span>
           <h2 className="mb-2 mt-1 font-black tabular-nums text-ink">{selectedRow?.clauseNo || '请选择一行'}</h2>
           {selectedRow ? (

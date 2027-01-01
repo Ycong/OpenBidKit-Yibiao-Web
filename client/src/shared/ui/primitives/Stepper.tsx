@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { scrollActiveItemIntoView } from './scrollActiveItem';
 
 export type StepStatus = 'completed' | 'current' | 'running' | 'locked';
 
@@ -18,8 +20,14 @@ export interface StepperProps {
 }
 
 export function Stepper({ steps, activeId, onSelect, className, ariaLabel = '流程步骤' }: StepperProps) {
+  const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (navRef.current) scrollActiveItemIntoView(navRef.current, '[aria-current="step"]');
+  }, [activeId, steps.length]);
+
   return (
-    <nav aria-label={ariaLabel} className={cn('flex items-center gap-1 overflow-x-auto border-b border-line bg-surface px-4', className)}>
+    <nav ref={navRef} aria-label={ariaLabel} className={cn('flex items-center gap-1 overflow-x-auto border-b border-line bg-surface px-4', className)}>
       {steps.map((step, index) => {
         const status: StepStatus = step.status ?? (step.id === activeId ? 'current' : 'locked');
         const isActive = step.id === activeId;
