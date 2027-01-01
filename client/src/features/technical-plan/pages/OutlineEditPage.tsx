@@ -25,6 +25,7 @@ import type {
 import type { ExportFormatConfig } from '../../../shared/types/exportFormat';
 import { DEFAULT_EXPORT_FORMAT } from '../../../shared/types/exportFormat';
 import { formatOutlineTitle } from '../../../shared/utils/outlineNumbering';
+import { outlineGenerationVersionForWorkflow } from '../services/outlineGenerationVersion';
 
 /** 可自动生成表格正文的商务类叶子内容模式（与服务端 businessTables.ts 保持一致）。 */
 const BUSINESS_TABLE_CONTENT_MODES = new Set(['rule-page', 'bid-opening-summary', 'priced-boq', 'itemized-pricing', 'energy-eco-list', 'product-config-list']);
@@ -1034,6 +1035,7 @@ function OutlineEditPage({
         outlineWordControlOptions: draftOutlineWordControlOptions,
       });
       setGenerationDialogOpen(false);
+      const outlineGenerationVersion = outlineGenerationVersionForWorkflow(workflowKind);
       await window.yibiao?.tasks.startOutlineGeneration({
         reference_knowledge_document_ids: draftKnowledgeDocumentIds,
         outline_mode: draftOutlineMode,
@@ -1041,6 +1043,7 @@ function OutlineEditPage({
         mirror_procurement: draftMirrorProcurement,
         outline_word_control_options: draftOutlineWordControlOptions,
         debug_force_outline_agent_repair: developerMode && draftForceOutlineAgentRepair,
+        ...(outlineGenerationVersion ? { outline_generation_version: outlineGenerationVersion } : {}),
       });
       showToast('目录生成任务已在后台启动', 'success');
     } catch (error) {

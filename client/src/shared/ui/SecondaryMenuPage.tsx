@@ -3,7 +3,8 @@ import { ArrowRight } from 'lucide-react';
 import type { AppMenuItem, AppSubMenuItem, SectionId } from '../types/navigation';
 import { useToast } from './ToastProvider';
 import { useProjectNavigationGuard } from '../../app/routes/useProjectNavigationGuard';
-import { Card, CardBody, PageHeader } from './primitives';
+import { useRemoteContentUnread } from '../api/useRemoteContentUnread';
+import { Badge, Card, CardBody, PageHeader } from './primitives';
 import { pageShell } from './patterns';
 
 interface SecondaryMenuPageProps {
@@ -15,6 +16,7 @@ interface SecondaryMenuPageProps {
 function SecondaryMenuPage({ menuItem }: SecondaryMenuPageProps) {
   const children = menuItem.children ?? [];
   const { showToast } = useToast();
+  const { noticeUnread, changelogUnread } = useRemoteContentUnread(menuItem.id === 'service-center');
   const { navigateToSection, guardDialogs } = useProjectNavigationGuard();
 
   const firstNavigable = children.find((item) => !item.notice);
@@ -48,6 +50,7 @@ function SecondaryMenuPage({ menuItem }: SecondaryMenuPageProps) {
         <CardBody className="flex flex-col gap-2">
           {children.length ? (
             children.map((item) => {
+              const hasUnread = (item.id === 'notices' && noticeUnread) || (item.id === 'changelogs' && changelogUnread);
               return (
                 <button
                   key={item.id}
@@ -58,6 +61,7 @@ function SecondaryMenuPage({ menuItem }: SecondaryMenuPageProps) {
                   <span className="flex flex-col gap-0.5">
                     <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
                       {item.label}
+                      {hasUnread ? <Badge tone="info">未读</Badge> : null}
                     </span>
                     {item.description ? <span className="text-xs text-ink-secondary">{item.description}</span> : null}
                   </span>

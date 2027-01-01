@@ -4,14 +4,15 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  BookOpen, Building2, Calculator, Check, ChevronDown, ChevronRight,
+  Bell, BookOpen, Building2, Calculator, Check, ChevronDown, ChevronRight,
   ClipboardCheck, Copy, EyeOff, FilePlus2, FileQuestion, FileText, Files, FlaskConical,
-  FolderKanban, Image, LayoutDashboard, Library,
-  PanelLeftClose, PanelLeftOpen, Plus, ScanText, Search, Settings2, ShieldAlert,
+  FolderKanban, History, Image, LayoutDashboard, Library, LifeBuoy, Package,
+  PanelLeftClose, PanelLeftOpen, Plus, Puzzle, ScanText, Search, Settings2, ShieldAlert,
   ShieldCheck, Table2, Terminal, Users, Wrench, X,
 } from 'lucide-react';
 import { useAuth } from '../shared/api/auth';
 import { useSystemSettings } from '../shared/api/system-settings';
+import { useRemoteContentUnread } from '../shared/api/useRemoteContentUnread';
 import { useToast } from '../shared/ui';
 import { useProject } from '../app/ProjectContext';
 import { useProjectNavigationGuard } from '../app/routes/useProjectNavigationGuard';
@@ -83,6 +84,11 @@ const navigationIcons: Record<SectionId, IconComponent> = {
   'developer-expansion-replace-test': FlaskConical,
   'developer-opencode-agent-test': FlaskConical,
   settings: Settings2,
+  'service-center': LifeBuoy,
+  notices: Bell,
+  changelogs: History,
+  'featured-resources': Package,
+  'plugin-guide': Puzzle,
   'user-management': Users,
   'prompt-management': Terminal,
 };
@@ -119,6 +125,7 @@ function Sidebar({ activeSection, developerMode, onSectionChange, mobileOpen = f
   const { showToast } = useToast();
   const { user } = useAuth();
   const { data: systemSettings } = useSystemSettings();
+  const { noticeUnread, changelogUnread } = useRemoteContentUnread();
   const { navigateToSection, guardDialogs } = useProjectNavigationGuard();
   const menuItems = getAppMenuItems(developerMode, user?.role, user?.modules);
   const activeParent = getParentMenuItemBySection(activeSection, developerMode);
@@ -182,6 +189,8 @@ function Sidebar({ activeSection, developerMode, onSectionChange, mobileOpen = f
     closeMobileNav();
     void navigateToSection(section);
   };
+
+  const hasUnread = (id: SectionId) => id === 'service-center' && (noticeUnread || changelogUnread);
 
   const subItemButton = (child: AppSubMenuItem, compact = false) => {
     const Icon = navigationIcons[child.id];
@@ -308,6 +317,7 @@ function Sidebar({ activeSection, developerMode, onSectionChange, mobileOpen = f
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{item.label}</span>
+                  {hasUnread(item.id) ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-danger)]" aria-label="有未读内容" /> : null}
                 </button>
               );
             }
@@ -325,6 +335,7 @@ function Sidebar({ activeSection, developerMode, onSectionChange, mobileOpen = f
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {hasUnread(item.id) ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-danger)]" aria-label="有未读内容" /> : null}
                   {expanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />}
                 </button>
                 {expanded ? (

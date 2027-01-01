@@ -28,6 +28,7 @@ import { illustrationRoutes } from './routes/illustrations';
 import { eventRoutes } from './routes/events';
 import { taskRoutes } from './routes/tasks';
 import { promptReadRoutes, promptAdminRoutes } from './routes/prompts';
+import { remoteContentMediaRoutes, remoteContentRoutes } from './routes/remote-content';
 import { agentRoutes } from './routes/agent';
 import { verifyToken, createRequireAdmin, createRequireProject } from './auth/middleware';
 import { createRequireModule } from './auth/permissions';
@@ -148,6 +149,8 @@ await app.register(multipart, {
 // 公开路由
 await app.register(authRoutes, { prefix: '/api' });
 await app.register(systemSettingsPublicRoutes, { prefix: '/api' });
+// 公告图片代理：公开路由但要求公告接口签发的短期令牌，供浏览器 <img> 直接加载。
+await app.register(remoteContentMediaRoutes, { prefix: '/api' });
 // 受保护路由（统一 onRequest 鉴权）
 await app.register(
   async (protectedApp) => {
@@ -166,6 +169,8 @@ await app.register(
     await protectedApp.register(eventRoutes, { prefix: '/api' });
     // 提示词目录只读：任何登录用户可读（招标解析页需拉任务列表）。promptText 正文见 admin 路由。
     await protectedApp.register(promptReadRoutes, { prefix: '/api' });
+    // 远端公告/更新日志/精选资源：登录可读，服务端代理外部公共接口并做缓存降级。
+    await protectedApp.register(remoteContentRoutes, { prefix: '/api' });
     // Agent sidecar 运维：status 登录可读，self-check/restart 路由内 admin 校验。
     await protectedApp.register(agentRoutes, { prefix: '/api' });
     // 模块门禁：格式管理（ExportTemplate CRUD）。普通用户需 modules 含 template-settings。
