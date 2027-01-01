@@ -52,16 +52,6 @@
   --paper-text: #111827;
   --paper-surface-subtle: #f1f5f9;
   --paper-border: #e2e8f0;
-
-  /* 旧兼容变量别名（原 compat 样式引用但曾未定义） */
-  --border-subtle: var(--border-default);
-  --surface-secondary: var(--bg-surface-subtle);
-  --success: var(--status-success);
-  --success-bg: var(--status-success-bg);
-  --warning: var(--status-warning);
-  --warning-bg: var(--status-warning-bg);
-  --danger: var(--status-danger);
-  --danger-bg: var(--status-danger-bg);
 }
 
 /* 深色语义令牌：与浅色语义变量一一对应，由主题开关切换。 */
@@ -93,7 +83,6 @@ html[data-theme='soc-dark'] {
   --paper-text: #111827;
   --paper-surface-subtle: #f1f5f9;
   --paper-border: #e2e8f0;
-
 }
 
 /* Word / 模板纸张预览隔离区：无论浅色或深色主题始终保持白纸黑字。
