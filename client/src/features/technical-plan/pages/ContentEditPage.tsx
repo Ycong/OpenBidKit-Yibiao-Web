@@ -4,7 +4,7 @@ import * as Popover from '@radix-ui/react-popover';
 import * as Switch from '@radix-ui/react-switch';
 import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ImageAttachmentPicker, MarkdownEditor, MarkdownFullscreenViewer, MarkdownRenderer, useToast } from '../../../shared/ui';
-import { Button, Card } from '../../../shared/ui/primitives';
+import { Button, Card, Select } from '../../../shared/ui/primitives';
 import { cn } from '../../../shared/lib/cn';
 import {
   releaseImageAttachments,
@@ -1607,7 +1607,7 @@ function ContentEditPage({
                 <span>
                   <strong>正文框架</strong>
                 </span>
-                <select
+                <Select
                   className={CONFIG_CONTROL_CLASS}
                   value={draftGenerationOptions.contentFramework || 'legacy'}
                   disabled={generationStrategyLocked}
@@ -1619,7 +1619,7 @@ function ContentEditPage({
                 >
                   <option value="legacy">标准（兼容旧流程）</option>
                   <option value="v2">v2 框架（实验：调度/专用模式）</option>
-                </select>
+                </Select>
               </label>
               <div className={CONFIG_NOTE_CLASS}>
                 v2 框架启用声明式调度、商务表专用生成（rule-page / priced-boq 等）、一致性审计与格式自检；遇到已有方案扩写、字数控制、局部重生成、Agent 一致性修复或非 heavy 表格需求时会自动回退标准流程。默认保持标准流程。
@@ -1647,14 +1647,14 @@ function ContentEditPage({
                 <span>
                   <strong>表格需求</strong>
                 </span>
-                <select
+                <Select
                   className={CONFIG_CONTROL_CLASS}
                   value={draftGenerationOptions.tableRequirement}
                   disabled={generationStrategyLocked}
                   onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, tableRequirement: event.target.value as ContentTableRequirement }))}
                 >
                   {tableRequirementOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
-                </select>
+                </Select>
               </label>
               <div className={CONFIG_NOTE_CLASS}>
                 全文字数、最多字数和每小节字数由 STEP 03「目录生成配置」统一控制；如需调整，请回到 STEP 03 修改并重新生成目录后再生成正文。
@@ -1678,14 +1678,14 @@ function ContentEditPage({
                   <span>
                     <strong>一致性修复方式</strong>
                   </span>
-                  <select
+                  <Select
                     className={CONFIG_CONTROL_CLASS}
                     value={draftGenerationOptions.consistencyRepairMode}
                     disabled={generationStrategyLocked}
                     onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, consistencyRepairMode: event.target.value as ConsistencyRepairMode }))}
                   >
                     {consistencyRepairModeOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
-                  </select>
+                  </Select>
                 </label>
               )}
               {isExpansionWorkflow && (
@@ -1709,14 +1709,14 @@ function ContentEditPage({
                       <span>
                         <strong>原方案覆盖修复方式</strong>
                       </span>
-                      <select
+                      <Select
                         className={CONFIG_CONTROL_CLASS}
                         value={draftGenerationOptions.originalPlanCoverageRepairMode}
                         disabled={generationStrategyLocked}
                         onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, originalPlanCoverageRepairMode: event.target.value as OriginalPlanCoverageRepairMode }))}
                       >
                         {originalPlanCoverageRepairModeOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
-                      </select>
+                      </Select>
                     </label>
                   )}
                 </>
@@ -1852,7 +1852,7 @@ function ContentEditPage({
               )}
               <label className={CONFIG_ROW_CLASS}>
                 <span><strong>配图比例</strong></span>
-                <select
+                <Select
                   className={CONFIG_CONTROL_CLASS}
                   value={draftGenerationOptions.imageQuantity}
                   disabled={generationStrategyLocked}
@@ -1861,7 +1861,7 @@ function ContentEditPage({
                   {IMAGE_QUANTITY_OPTIONS.map((quantity) => (
                     <option value={quantity} key={quantity}>{quantity}%</option>
                   ))}
-                </select>
+                </Select>
               </label>
               {draftGenerationOptions.imageQuantity > 0 && (
                 <>

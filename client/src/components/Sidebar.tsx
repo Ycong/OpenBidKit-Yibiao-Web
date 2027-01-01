@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from 
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen, Building2, Calculator, Check, ChevronDown, ChevronRight,
-  ClipboardCheck, Copy, EyeOff, FilePlus2, FileText, Files, FlaskConical,
+  ClipboardCheck, Copy, EyeOff, FilePlus2, FileQuestion, FileText, Files, FlaskConical,
   FolderKanban, Image, LayoutDashboard, Library,
   PanelLeftClose, PanelLeftOpen, Plus, ScanText, Search, Settings2, ShieldAlert,
   ShieldCheck, Table2, Terminal, Users, Wrench, X,
@@ -50,6 +50,7 @@ function useMediaQuery(query: string) {
 const navigationIcons: Record<SectionId, IconComponent> = {
   dashboard: LayoutDashboard,
   'project-summary': FolderKanban,
+  'not-found': FileQuestion,
   'bid-generation': Files,
   'technical-plan': FileText,
   'feasibility-report': FileText,

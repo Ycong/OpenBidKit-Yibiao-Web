@@ -32,6 +32,7 @@ import FeasibilityReportHome from '../features/feasibility-report/pages/Feasibil
 import SecondaryMenuPage from '../shared/ui/SecondaryMenuPage';
 import ResponseDeviationWorkbenchPage from '../features/response-deviation/pages/ResponseDeviationWorkbenchPage';
 import DualLayerPdfPage from '../features/dual-layer-pdf/pages/DualLayerPdfPage';
+import NotFoundPage from './routes/NotFoundPage';
 
 interface AppRouterProps {
   activeSection: SectionId;
@@ -76,6 +77,8 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <DashboardPage onSectionChange={onSectionChange} />;
     case 'project-summary':
       return <ProjectSummaryPage onSectionChange={onSectionChange} />;
+    case 'not-found':
+      return <NotFoundPage />;
     case 'user-management':
       return <UserManagementPage />;
     case 'prompt-management':

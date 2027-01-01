@@ -2,7 +2,7 @@ import { Profiler, startTransition, useEffect, useLayoutEffect, useMemo, useRef,
 import { ArrowLeft, Folder, GripVertical, Search, Upload } from 'lucide-react';
 import { isLibreOfficeRequiredMessage, MarkdownFullscreenViewer, MarkdownRenderer, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
-import { Badge, Button, DialogContent, Input, PageHeader } from '../../../shared/ui/primitives';
+import { Badge, Button, DialogContent, Input, PageHeader, TextInputDialog } from '../../../shared/ui/primitives';
 import { pageShell, panelCard, textAction, textActionDanger, toolbarBar } from '../../../shared/ui/patterns';
 import type { KnowledgeAnalysisSnapshot, KnowledgeBaseIndex, KnowledgeBaseMigrationStatus, KnowledgeBaseSearchPage, KnowledgeBaseSearchResult, KnowledgeDocument, KnowledgeItem } from '../types';
 
@@ -324,6 +324,7 @@ function KnowledgeBasePage() {
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [renameFolderTarget, setRenameFolderTarget] = useState<{ id: string; name: string } | null>(null);
   const [retryingDocumentIds, setRetryingDocumentIds] = useState<Set<string>>(() => new Set());
   const [visibleDocumentCount, setVisibleDocumentCount] = useState(documentRenderBatchSize);
   const [dragPayload, setDragPayload] = useState<KnowledgeDragPayload | null>(null);
@@ -677,25 +678,24 @@ function KnowledgeBasePage() {
     }
   };
 
-  const renameFolder = async (folderId: string, currentName: string) => {
+  const openRenameFolderDialog = (folderId: string, folderName: string) => {
     if (migrationRunning) {
       showToast('知识库迁移中，请稍候', 'info');
       return;
     }
-    const name = window.prompt('请输入新的文件夹名称', currentName)?.trim();
-    if (!name || name === currentName) return;
+    setRenameFolderTarget({ id: folderId, name: folderName });
+  };
 
-    try {
-      const folder = await window.yibiao?.knowledgeBase.renameFolder(folderId, name);
-      if (!folder) return;
-      setIndex((prev) => ({
-        ...prev,
-        folders: prev.folders.map((item) => (item.id === folder.id ? folder : item)),
-      }));
-      showToast('文件夹已重命名', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '重命名文件夹失败', 'error');
-    }
+  const confirmRenameFolder = async (name: string) => {
+    const target = renameFolderTarget;
+    if (!target) return;
+    const folder = await window.yibiao?.knowledgeBase.renameFolder(target.id, name);
+    if (!folder) throw new Error('重命名文件夹失败');
+    setIndex((prev) => ({
+      ...prev,
+      folders: prev.folders.map((item) => (item.id === folder.id ? folder : item)),
+    }));
+    showToast('文件夹已重命名', 'success');
   };
 
   const deleteFolder = async (folderId: string, folderName: string) => {
@@ -1131,7 +1131,7 @@ function KnowledgeBasePage() {
                             </button>
                           </div>
                           <div className="mt-1 flex items-center gap-3 pl-6">
-                            <button type="button" className={textAction} onClick={() => void renameFolder(folder.id, folder.name)} disabled={migrationRunning}>重命名</button>
+                            <button type="button" className={textAction} onClick={() => openRenameFolderDialog(folder.id, folder.name)} disabled={migrationRunning}>重命名</button>
                             <button type="button" className={textActionDanger} onClick={() => void deleteFolder(folder.id, folder.name)} disabled={migrationRunning}>删除</button>
                           </div>
                         </article>
@@ -1231,6 +1231,16 @@ function KnowledgeBasePage() {
       </div>
       {migrationDialog}
       {confirmDialog}
+      <TextInputDialog
+        open={Boolean(renameFolderTarget)}
+        onOpenChange={(open) => { if (!open) setRenameFolderTarget(null); }}
+        title="重命名文件夹"
+        description="输入新的文件夹名称，保存后立即生效。"
+        label="文件夹名称"
+        initialValue={renameFolderTarget?.name || ''}
+        confirmText="保存"
+        onConfirm={confirmRenameFolder}
+      />
     </>
   );
 }

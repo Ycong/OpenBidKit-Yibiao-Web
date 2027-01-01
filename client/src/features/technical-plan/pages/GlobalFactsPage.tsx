@@ -34,6 +34,7 @@ interface GlobalFactsPageProps {
   tenderMarkdown: string;
   subjectIdentityPromptKey?: string;
   subjectIdentityOpenSignal?: number;
+  suppressSubjectIdentityPrompt?: boolean;
   onBidderNameChange: (value: string) => Promise<void> | void;
   onSubjectReplacementsChange: (list: SubjectReplacement[]) => Promise<void> | void;
   onGlobalFactsSaved: (globalFacts: GlobalFactGroupState[]) => Promise<void> | void;
@@ -84,6 +85,7 @@ function GlobalFactsPage({
   tenderMarkdown,
   subjectIdentityPromptKey,
   subjectIdentityOpenSignal = 0,
+  suppressSubjectIdentityPrompt = false,
   onBidderNameChange,
   onSubjectReplacementsChange,
   onGlobalFactsSaved,
@@ -280,6 +282,7 @@ function GlobalFactsPage({
   // 主动弹窗：进入 STEP 04 时若本项目尚未确认过主体身份，提示用户统一确认投标主体身份。
   const seedAttemptedRef = useRef(false);
   useEffect(() => {
+    if (suppressSubjectIdentityPrompt) return;
     if (seedAttemptedRef.current) return;
     const promptStatus = subjectIdentityPromptKey
       ? window.localStorage.getItem(subjectIdentityPromptKey)
@@ -293,7 +296,7 @@ function GlobalFactsPage({
     })) return;
     seedAttemptedRef.current = true;
     setIdentityDialogOpen(true);
-  }, [subjectReplacements, bidderName, bidAnalysisBuyerName, tenderMarkdown, subjectIdentityPromptKey]);
+  }, [subjectReplacements, bidderName, bidAnalysisBuyerName, tenderMarkdown, subjectIdentityPromptKey, suppressSubjectIdentityPrompt]);
 
   const confirmSubjectIdentity = async () => {
     const bidder = bidderNameDraft.trim();

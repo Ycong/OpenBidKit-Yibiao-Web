@@ -4,7 +4,6 @@ import App from '../../App';
 import LoginPage from '../LoginPage';
 import AppProviders from '../providers/AppProviders';
 import WorkspaceDatabaseGate from '../WorkspaceDatabaseGate';
-import NotFoundPage from './NotFoundPage';
 import { getSectionBreadcrumb, safeRedirectPath, SECTION_PATHS } from './sectionRoutes';
 import type { SectionId } from '../../shared/types/navigation';
 
@@ -72,7 +71,6 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'login', element: <LoginPage /> },
       ...buildSectionRoutes(),
-      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]);

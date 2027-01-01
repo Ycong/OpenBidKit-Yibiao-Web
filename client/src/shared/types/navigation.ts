@@ -1,6 +1,7 @@
 export type SectionId =
   | 'dashboard'
   | 'project-summary'
+  | 'not-found'
   | 'bid-generation'
   | 'technical-plan'
   | 'feasibility-report'

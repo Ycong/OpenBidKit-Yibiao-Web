@@ -12,6 +12,8 @@ export { Tabs } from './Tabs';
 export type { TabItem, TabsProps } from './Tabs';
 export { ConfirmDialog, Dialog, DialogClose, DialogContent, DialogTrigger, Drawer } from './Dialog';
 export type { ConfirmDialogProps, DialogContentProps, DrawerProps } from './Dialog';
+export { TextInputDialog } from './TextInputDialog';
+export type { TextInputDialogProps } from './TextInputDialog';
 export { PageHeader } from './PageHeader';
 export type { PageHeaderProps } from './PageHeader';
 export { Stepper } from './Stepper';

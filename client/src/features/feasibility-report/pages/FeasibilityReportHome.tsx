@@ -99,6 +99,8 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
   const { showToast } = useToast();
   const [state, setState] = useState<FeasibilityReportState>(emptyState);
   const stateRef = useRef<FeasibilityReportState>(emptyState);
+  const [stateLoaded, setStateLoaded] = useState(false);
+  const lastBlockedProjectNameToastAtRef = useRef(0);
   const [draftProjectInfo, setDraftProjectInfo] = useState<FeasibilityProjectInfo>(DEFAULT_FEASIBILITY_PROJECT_INFO);
   const [analysisDraft, setAnalysisDraft] = useState('');
   const [parametersDraft, setParametersDraft] = useState('');
@@ -166,10 +168,14 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
     });
     void feasibilityReportApi.loadState()
       .then((next) => {
-        if (mounted) applyLoadedState(next);
+        if (!mounted) return;
+        applyLoadedState(next);
+        setStateLoaded(true);
       })
       .catch((error) => {
-        if (mounted) showToast(feasibilityErrorMessage(error, '读取可研状态失败'), 'error');
+        if (!mounted) return;
+        showToast(feasibilityErrorMessage(error, '读取可研状态失败'), 'error');
+        setStateLoaded(true);
       });
     return () => {
       mounted = false;
@@ -218,7 +224,12 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
 
   const switchStep = async (step: FeasibilityReportStep, options?: { replace?: boolean }) => {
     if (step !== 'materials' && !draftProjectInfo.projectName.trim()) {
-      showToast('请先填写项目名称', 'info');
+      const now = Date.now();
+      if (now - lastBlockedProjectNameToastAtRef.current > 800) {
+        lastBlockedProjectNameToastAtRef.current = now;
+        showToast('请先填写项目名称', 'info');
+      }
+      onStepChange?.('materials', { replace: true });
       return;
     }
     const movingForward = FEASIBILITY_STEPS.indexOf(step) > activeIndex;
@@ -245,14 +256,14 @@ function FeasibilityReportHome({ registerLeaveGuard, urlStep, onStepChange }: Fe
     ? (urlStep as FeasibilityReportStep)
     : null;
   useEffect(() => {
-    if (!validStep || validStep === state.step) return;
+    if (!stateLoaded || !validStep || validStep === state.step) return;
     void switchStep(validStep, { replace: true });
-  }, [validStep, state.step]);
+  }, [validStep, state.step, stateLoaded]);
 
   useEffect(() => {
-    if (!onStepChange || (validStep && validStep !== state.step)) return;
+    if (!stateLoaded || !onStepChange || (validStep && validStep !== state.step)) return;
     onStepChange(state.step, { replace: true });
-  }, [onStepChange, validStep, state.step]);
+  }, [onStepChange, validStep, state.step, stateLoaded]);
 
   const goToOffset = async (offset: number) => {
     const next = FEASIBILITY_STEPS[activeIndex + offset];

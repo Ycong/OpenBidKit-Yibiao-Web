@@ -79,6 +79,7 @@ export const SECTION_PATHS: Record<SectionId, string> = {
   settings: '/settings/:tab?',
   'user-management': '/admin/users',
   'prompt-management': '/admin/prompts',
+  'not-found': '*',
 };
 
 /** 将模板路径中的动态段替换为实际值；未提供可选段时自动裁剪。 */
@@ -144,6 +145,9 @@ export function getSectionBreadcrumb(section: SectionId, developerMode: boolean)
   }
   if (section === 'project-summary') {
     return { groupLabel: undefined, title: '项目摘要' };
+  }
+  if (section === 'not-found') {
+    return { groupLabel: undefined, title: '页面不存在' };
   }
   const parent = getParentMenuItemBySection(section, developerMode);
   const isChild = parent && parent.id !== section;

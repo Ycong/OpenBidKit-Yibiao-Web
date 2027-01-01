@@ -1414,6 +1414,7 @@ function TechnicalPlanHome({ workflowKind, registerLeaveGuard, onSectionChange, 
           tenderMarkdown={tenderMarkdown}
           subjectIdentityPromptKey={subjectIdentityPromptKey}
           subjectIdentityOpenSignal={subjectIdentityOpenSignal}
+          suppressSubjectIdentityPrompt={workflowKind !== state.workflowKind || Boolean(workflowSwitchRequest) || switchingWorkflow}
           onBidderNameChange={handleBidderNameChange}
           onSubjectReplacementsChange={handleSubjectReplacementsChange}
           onGlobalFactsSaved={saveGlobalFacts}

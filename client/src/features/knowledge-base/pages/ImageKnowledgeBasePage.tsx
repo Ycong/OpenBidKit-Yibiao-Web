@@ -3,7 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowLeft, Folder, Plus, Search, Upload } from 'lucide-react';
 import { useToast } from '../../../shared/ui';
 import { useConfirm } from '../../../shared/ui/useConfirm';
-import { Button, Input, PageHeader } from '../../../shared/ui/primitives';
+import { Button, Input, PageHeader, TextInputDialog } from '../../../shared/ui/primitives';
 import { pageShell, panelCard, textAction, textActionDanger, toolbarBar } from '../../../shared/ui/patterns';
 import type { KnowledgeFolder, KnowledgeImage } from '../types';
 
@@ -34,6 +34,8 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [renameFolderTarget, setRenameFolderTarget] = useState<{ id: string; name: string } | null>(null);
+  const [renameImageTarget, setRenameImageTarget] = useState<KnowledgeImage | null>(null);
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchResults, setSearchResults] = useState<KnowledgeImage[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -199,17 +201,17 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
     }
   };
 
-  const renameFolder = async (folderId: string, currentName: string) => {
-    const name = window.prompt('请输入新的文件夹名称', currentName)?.trim();
-    if (!name || name === currentName) return;
-    try {
-      const folder = await window.yibiao?.knowledgeImage.renameFolder(folderId, name);
-      if (!folder) return;
-      setFolders((prev) => prev.map((item) => (item.id === folder.id ? folder : item)));
-      showToast('文件夹已重命名', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '重命名文件夹失败', 'error');
-    }
+  const openRenameFolderDialog = (folderId: string, folderName: string) => {
+    setRenameFolderTarget({ id: folderId, name: folderName });
+  };
+
+  const confirmRenameFolder = async (name: string) => {
+    const target = renameFolderTarget;
+    if (!target) return;
+    const folder = await window.yibiao?.knowledgeImage.renameFolder(target.id, name);
+    if (!folder) throw new Error('重命名文件夹失败');
+    setFolders((prev) => prev.map((item) => (item.id === folder.id ? folder : item)));
+    showToast('文件夹已重命名', 'success');
   };
 
   const deleteFolder = async () => {
@@ -241,18 +243,18 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
     setEditImage((prev) => (prev?.id === updated.id ? updated : prev));
   };
 
-  const renameImage = async (image: KnowledgeImage) => {
-    const name = window.prompt('请输入新的图片名称', image.name)?.trim();
-    if (!name || name === image.name) return;
-    try {
-      const updated = await window.yibiao?.knowledgeImage.update(image.id, { name });
-      if (!updated) return;
-      replaceImage(updated);
-      showToast('图片已重命名', 'success');
-      if (normalizedKeyword) setSearchVersion((version) => version + 1);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '重命名图片失败', 'error');
-    }
+  const openRenameImageDialog = (image: KnowledgeImage) => {
+    setRenameImageTarget(image);
+  };
+
+  const confirmRenameImage = async (name: string) => {
+    const image = renameImageTarget;
+    if (!image) return;
+    const updated = await window.yibiao?.knowledgeImage.update(image.id, { name });
+    if (!updated) throw new Error('重命名图片失败');
+    replaceImage(updated);
+    showToast('图片已重命名', 'success');
+    if (normalizedKeyword) setSearchVersion((version) => version + 1);
   };
 
   const openEdit = (image: KnowledgeImage) => {
@@ -381,7 +383,7 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
           </div>
           <div className="flex items-center gap-3 border-t border-line px-3.5 py-2">
             <button type="button" className={textAction} onClick={() => openPreview(image)}>预览</button>
-            <button type="button" className={textAction} onClick={() => void renameImage(image)}>重命名</button>
+            <button type="button" className={textAction} onClick={() => openRenameImageDialog(image)}>重命名</button>
             <button type="button" className={textAction} onClick={() => openEdit(image)}>编辑</button>
             <button type="button" className={textActionDanger} onClick={() => void deleteImage(image)}>删除</button>
           </div>
@@ -442,7 +444,7 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
                       </span>
                     </button>
                     <div className="mt-1 pl-6">
-                      <button type="button" className={textAction} onClick={() => void renameFolder(folder.id, folder.name)}>重命名</button>
+                      <button type="button" className={textAction} onClick={() => openRenameFolderDialog(folder.id, folder.name)}>重命名</button>
                     </div>
                   </article>
                 );
@@ -561,6 +563,26 @@ function ImageKnowledgeBasePage({ onBack }: ImageKnowledgeBasePageProps) {
         </Dialog.Portal>
       </Dialog.Root>
       {confirmDialog}
+      <TextInputDialog
+        open={Boolean(renameFolderTarget)}
+        onOpenChange={(open) => { if (!open) setRenameFolderTarget(null); }}
+        title="重命名文件夹"
+        description="输入新的文件夹名称，保存后立即生效。"
+        label="文件夹名称"
+        initialValue={renameFolderTarget?.name || ''}
+        confirmText="保存"
+        onConfirm={confirmRenameFolder}
+      />
+      <TextInputDialog
+        open={Boolean(renameImageTarget)}
+        onOpenChange={(open) => { if (!open) setRenameImageTarget(null); }}
+        title="重命名图片"
+        description="输入新的图片名称，保存后立即生效。"
+        label="图片名称"
+        initialValue={renameImageTarget?.name || ''}
+        confirmText="保存"
+        onConfirm={confirmRenameImage}
+      />
     </div>
   );
 }
