@@ -33,6 +33,11 @@ export type SectionId =
   | 'developer-expansion-replace-test'
   | 'developer-opencode-agent-test'
   | 'settings'
+  | 'service-center'
+  | 'notices'
+  | 'changelogs'
+  | 'featured-resources'
+  | 'plugin-guide'
   | 'user-management'
   | 'prompt-management';
 

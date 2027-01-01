@@ -32,6 +32,10 @@ import FeasibilityReportHome from '../features/feasibility-report/pages/Feasibil
 import SecondaryMenuPage from '../shared/ui/SecondaryMenuPage';
 import ResponseDeviationWorkbenchPage from '../features/response-deviation/pages/ResponseDeviationWorkbenchPage';
 import DualLayerPdfPage from '../features/dual-layer-pdf/pages/DualLayerPdfPage';
+import NoticesPage from '../features/remote-content/pages/NoticesPage';
+import ChangelogsPage from '../features/remote-content/pages/ChangelogsPage';
+import FeaturedResourcesPage from '../features/remote-content/pages/FeaturedResourcesPage';
+import PluginGuidePage from '../features/remote-content/pages/PluginGuidePage';
 
 interface AppRouterProps {
   activeSection: SectionId;
@@ -159,6 +163,14 @@ function AppRouter({ activeSection, developerMode, onDeveloperModeChange, onSect
       return <OpenCodeAgentTestPage />;
     case 'settings':
       return <SettingsPage onDeveloperModeChange={onDeveloperModeChange} />;
+    case 'notices':
+      return <NoticesPage />;
+    case 'changelogs':
+      return <ChangelogsPage />;
+    case 'featured-resources':
+      return <FeaturedResourcesPage />;
+    case 'plugin-guide':
+      return <PluginGuidePage onSectionChange={onSectionChange} />;
     default:
       return null;
   }

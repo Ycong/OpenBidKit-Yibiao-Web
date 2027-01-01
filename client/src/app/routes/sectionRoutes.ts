@@ -77,6 +77,11 @@ export const SECTION_PATHS: Record<SectionId, string> = {
   'developer-expansion-replace-test': '/developer/expansion-replace-test',
   'developer-opencode-agent-test': '/developer/opencode-agent-test',
   settings: '/settings/:tab?',
+  'service-center': '/service-center',
+  notices: '/service-center/notices',
+  changelogs: '/service-center/changelogs',
+  'featured-resources': '/service-center/featured-resources',
+  'plugin-guide': '/service-center/plugin-guide',
   'user-management': '/admin/users',
   'prompt-management': '/admin/prompts',
 };

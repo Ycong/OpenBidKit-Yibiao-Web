@@ -1,15 +1,16 @@
 # OpenBidKit_Yibiao 上游基线与增量核对
 
-> 记录时间：2026-12-31
+> 记录时间：2026-12-31（2027-01-01 合并状态校正）
 > 桌面参考仓库：`/Users/zhouqiao/Desktop/yibiao/OpenBidKit_Yibiao`（`origin` 指向 `github.com/Ycong/OpenBidKit_Yibiao.git`，原项目为 `FB208/OpenBidKit_Yibiao`）
 > 当前上游基线：`90f842c7`（2026-12-31 14:21:12 +0800）
 > 本次核对起点：`4ddb5895`（2026-12-29 12:39）
+> 2027-01-01 再次核对：`git fetch origin --prune` 后 `origin/main` 仍为 `90f842c7`，没有超出基线的新提交。
 
 本文件记录桌面仓库到 `90f842c7` 为止的增量核对结果，供下一次 `git fetch` 后对照。**基线更新只表示已核对并登记，不代表所有提交都已移植。**
 
 本次核对期间上游先到 `b65e893a`（`4ddb5895..b65e893a`，7 个提交），在准备记录时再次 `git fetch` 发现又新增 6 个提交，已补核并更新到 `90f842c7`。两批合计 13 个提交。
 
-> 移植状态（2026-12-31 追加）：`13f981c6`（JSON 部分）、`da68838e`、`11d5f9c4` 与 `90f842c7` 的 `openxmlhelper` 重编已在独立 worktree 分支 `port/upstream-90f842c7` 完成并验证（Task 1–6 提交 `2a401d3`、`72318e1`、`c5b2feb`、`f1327e5`、`0f60c95`、`e93b57b`；Task 7 重编二进制未提交）。**尚未合并、push 或部署**。最终受影响测试 31 个文件/205 项全过；server `tsc --noEmit` 16 行错误全部位于历史 `technical-plan/store.ts`，本次修改文件 0 新增错误。
+> 移植状态（2027-01-01 校正）：`13f981c6`（JSON 部分）、`da68838e`、`11d5f9c4` 与 `90f842c7` 的 `openxmlhelper` 重编已在独立 worktree 分支 `port/upstream-90f842c7` 完成并验证（Task 1–6 提交 `2a401d3`、`72318e1`、`c5b2feb`、`f1327e5`、`0f60c95`、`e93b57b`；Task 7 重编二进制未提交）。该分支已由 `fa03de6` 合入 main 并推送，当前 `main`/`origin/main` 为 `2051cb5`；原分支与 worktree 已清理，部署状态未在本次修复中重新核对。最终受影响测试 31 个文件/205 项全过；server `tsc --noEmit` 16 行错误全部位于历史 `technical-plan/store.ts`，本次修改文件 0 新增错误。
 
 ## 1. 本次核对范围
 
@@ -107,4 +108,4 @@ git log --oneline --decorate 90f842c7..origin/main
 
 - 上游 `OpenBidKit_Yibiao` 本地 `origin/main` 为 `90f842c7`（本次记录基线）；本地签出的 `main`/`HEAD` 仍为 `b65e893a`，核对过程中未改动参考仓库。工作区没有已修改的跟踪文件，仅有既有未跟踪 `.codegraph/`、`.worktrees/`。
 - 本次只做只读核对和 Web 文档记录，未修改产品代码、未重编 `openxmlhelper`、未部署。
-- 本轮移植执行（2026-12-31 追加）：在独立 worktree `/Users/zhouqiao/Desktop/yibiao/OpenBidKit-Yibiao-Web/.worktrees/port-upstream-90f842c7`、分支 `port/upstream-90f842c7` 完成；未合并、push 或部署；桌面参考仓库未改动。`openxmlhelper` 重编产物仅位于 worktree 忽略路径与测试机 `/opt/yibiao-headless/openxmlhelper-90f842c7-publish/`，未复制到 `/opt/yibiao-web` 或运行容器。
+- 本轮移植执行（2026-12-31 追加；2027-01-01 合并状态校正）：在独立 worktree `/Users/zhouqiao/Desktop/yibiao/OpenBidKit-Yibiao-Web/.worktrees/port-upstream-90f842c7`、分支 `port/upstream-90f842c7` 完成；后由 `fa03de6` 合入 main 并推送，当前 `main`/`origin/main` 为 `2051cb5`，原 worktree 已清理；部署状态未重新核对。桌面参考仓库未改动。`openxmlhelper` 重编产物不提交 git；主工作区 `server/vendor/openxml-tools/linux-x64/openxmlhelper` 的 SHA-256 为 `5bbd68c8c9358b05db818ff3171609c9f390434074db50efc83b76af2bcf3131`。
